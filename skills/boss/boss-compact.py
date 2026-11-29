@@ -38,6 +38,8 @@ import boss_store  # noqa: E402
 import objective  # noqa: E402
 import tracker  # noqa: E402
 
+SKILL = Path(__file__).resolve().parent / "SKILL.md"
+
 BOUND = 6 * 1024   # whole additionalContext, in bytes. Claude Code persisted a
                    # 10.1 KB one to a file and showed the model a 2 KB preview
                    # (measured 2026-11-29); the exact threshold was not measured.
@@ -68,8 +70,6 @@ RESTORE_HEAD = (
     "context: the skill came back cut at 20,000 characters, and Contents names "
     "every section with its trigger.\n\n"
 )
-
-SKILL = Path(__file__).resolve().parent / "SKILL.md"
 
 GOAL_HEAD = "--- {name}: the objective, excerpt ---\n"
 LIVE_HEAD = "\n--- {name}: live state, excerpt ---\n"

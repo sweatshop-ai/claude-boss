@@ -235,12 +235,20 @@ class ContentsSurvivesTheCompaction(unittest.TestCase):
         fence = False
         below = body[body.index("\n## Contents\n"):]
         for line in below.splitlines():
-            if line.startswith("```"):
+            if line.lstrip().startswith("```"):
                 fence = not fence
             if fence or not re.match(r"^###? ", line) or line == "## Contents":
                 continue
             with self.subTest(heading=line):
                 self.assertIn("`%s`" % line, listed)
+
+    def test_every_listed_heading_exists(self):
+        body = self.body()
+        listed = re.findall(r"^- `(#{2,3} [^`]+)`:", self.contents(body).group(1), re.M)
+        headings = set(re.findall(r"^#{2,3} .*$", body, re.M))
+        for h in listed:
+            with self.subTest(heading=h):
+                self.assertIn(h, headings)
 
 
 if __name__ == "__main__":

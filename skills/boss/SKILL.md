@@ -64,9 +64,9 @@ Code puts on every session's PATH.
 
 ## Contents
 
-After a compaction this skill comes back cut at 20,000 characters, so the sections
-below the cut are gone from context. Read a section with `Read` on this file, found
-by its heading, when its trigger is your next action:
+After a compaction this skill comes back cut at 20,000 characters; read a section
+below the cut with `Read` on this file, found by its heading, when its trigger is
+your next action:
 
 - `## Cardinal Rule — the PM does not implement`: before running anything that is not coordination.
 - `## Carriers — worker, subagent or Monitor`: choosing who or what does a job.
@@ -82,7 +82,7 @@ by its heading, when its trigger is your next action:
 - `### 4. Waiting. Every wake-up re-reads your whole context.`: arming a wait, a park or a wakeup.
 - `## Objective — what you are for`: choosing the next ticket, ticking Done when, or a pause.
 - `## Tracker — live state small, history archived`: writing to or archiving the tracker.
-- `## Protocols`: the index of P6 to P17 below.
+- `## Protocols`: a protocol named by its number (P6, P8, P9, P11 to P17).
 - `### P6. Intelligent dispatch`: dispatching a ticket, a review or a merge.
 - `### P8. Conflict detection and branch strategy`: two workers near the same repo or branch.
 - `### P9. Degradation`: a worker repeating errors or forgetting instructions.
@@ -95,7 +95,7 @@ by its heading, when its trigger is your next action:
 - `### What you say to the owner`: before writing anything to the owner.
 - `### Messaging discipline`: sending many messages, or repeating one.
 - `## Routing`: reading `$ARGUMENTS`.
-- `## Phase A: Status`: the owner asks for status.
+- `## Phase A: Status`: the owner asks for status, or the restore after a compaction.
 - `## Phase B: Dispatch`: `dispatch <task> [worker]`.
 - `## Phase C: Report`: the owner asks for the board report.
 - `## Phase D: Monitor`: each pulse, a worker message, or a worker going idle.
