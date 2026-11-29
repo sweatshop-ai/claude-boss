@@ -367,9 +367,10 @@ harness compacts you before you reach the 250k line. The band was 400–500k unt
 every wake-up and were 25% of the fleet's spend. You cannot trigger it
 earlier — there is no programmatic `/compact`. **After a compaction, redo the
 session-start ritual**: `boss-lifecycle.sh list --mine`, then plain `list`. A
-`SessionStart` hook (`boss-compact.py`) injects your tracker's live state into
-the fresh context as soon as the compaction lands, provided step 2 wrote your
-track into the marker; the tracker is what the compaction summary cannot lose.
+`SessionStart` hook (`boss-compact.py`) injects the objective's Outcome, Done
+when and Pause when and the tracker's Roster and Open blockers as soon as the
+compaction lands, provided step 2 wrote your track into the marker, and names
+both files for the rest: read them as it says before your next action.
 Open blockers listed there are still live — resume their ladders from the
 recorded T+0.
 

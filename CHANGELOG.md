@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.1
+
+- **The compaction restore reaches the model (compact-restore 01, 2026-11-29).** `boss-compact.py` pasted the objective and the tracker whole, 24–26 KB; Claude Code saves an `additionalContext` over its limit (10.1 KB was refused) to a file and shows the model a 2 KB preview, so on 42 measured compactions the boss saw only the restore head and the top of the ticket graph, and never opened the saved file. The restore now carries inline the objective's Outcome, Done when and Pause when and the tracker's Roster and Open blockers, in that order and verbatim; it names both files with when to read them (the tracker before dispatching or answering about a ticket, the objective before choosing the next ticket) and says when the restore is done. A missing section is named as missing; an unreadable file keeps the old message. The whole injection stays under 6 KB, cut at a line with `[cut at 6 KB: read <path>]` when the inline set is bigger. On today's files: 3.6 to 5.1 KB.
+
 ## 0.32.0
 
 - **A park no pulse reads is refused (tooling-defects 01, 2026-11-26).** A boss whose marker still named its previous, closed track parked three workers on PR merges of its new track; the pulse reads only the marker's track, so the parks were never checked and a worker sat idle for hours after its PR merged. `boss-park --until` now refuses (exit 2, nothing written) a park on a track no boss marker names, and says what to run: `boss-marker register <track>` (by this boss when its marker still names its previous track, else by the track's boss), then park again. A track another live boss is marked with is still accepted. `--list` warns on stderr.
