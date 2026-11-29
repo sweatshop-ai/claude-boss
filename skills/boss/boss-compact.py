@@ -35,13 +35,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import boss_store  # noqa: E402
+import objective  # noqa: E402
+import tracker  # noqa: E402
 
 BOUND = 6 * 1024   # whole additionalContext, in bytes. Claude Code persisted a
                    # 10.1 KB one to a file and showed the model a 2 KB preview
                    # (measured 2026-11-29); the exact threshold was not measured.
 
-GOAL_INLINE = ("## Outcome", "## Done when", "## Pause when")
-TRACKER_INLINE = ("## Roster", "## Open blockers")
+GOAL_INLINE = ("Outcome", "Done when", "Pause when")
+TRACKER_INLINE = ("Roster", "Open blockers")
+CUT = "\n[cut at %d KB: read {path}]\n" % (BOUND // 1024)
+CUT_IN_GOAL = ("\n[cut at %d KB: read {path}, then Roster and Open blockers in {tracker}]\n"
+               % (BOUND // 1024))
 
 RESTORE_HEAD = (
     "You are the /boss of track `{track}`, just compacted. The compaction "
@@ -65,56 +70,35 @@ GOAL_HEAD = "--- {name}: the objective, excerpt ---\n"
 LIVE_HEAD = "\n--- {name}: live state, excerpt ---\n"
 
 
-def sections(text):
-    """`[(heading_line, section_text)]` for each `## ` heading outside a code fence."""
-    out, cur, fence = [], None, False
-    for line in text.splitlines(keepends=True):
-        if line.lstrip().startswith("```"):
-            fence = not fence
-        if not fence and line.startswith("## "):
-            cur = [line.rstrip("\n"), line]
-            out.append(cur)
-        elif cur is not None:
-            cur[1] += line
-    return [(h, body) for h, body in out]
-
-
-def pick(text, path, names):
-    """The sections whose heading starts with each of `names`, in that order.
-
-    A heading matches on its prefix (`## Roster (2026-11-22 17:15)` is the
-    Roster), as long as the next character does not extend the word. A section
-    that is not there is named as missing, never dropped in silence.
-    """
-    found = sections(text)
+def inline_sections(text, path, names, excerpt):
+    """The sections `names` of `text`, verbatim and in that order, read by `excerpt`
+    (objective.excerpt or tracker.excerpt, so the hook parses a file the way its
+    module does). A section that is not there is named as missing, never dropped."""
     parts = []
     for name in names:
-        body = next((b for h, b in found
-                     if h.startswith(name)
-                     and not h[len(name):len(name) + 1].isalnum()), None)
-        if body is None:
-            body = f"{name}\n(missing: {path} has no `{name}` section)\n\n"
-        elif not body.endswith("\n"):
-            body += "\n"
-        parts.append(body)
+        part = excerpt(text, name)
+        if part is None:
+            part = f"## {name}\n(missing: {path} has no `## {name}` section)\n"
+        parts.append(part if part.endswith("\n") else part + "\n")
     return "".join(parts)
 
 
-def bound(out, cut_at, goal_path, tracker_path):
+def fit(out, tracker_start, goal_path, tracker_path):
     """`out` whole when under BOUND, else cut at a line boundary with a pointer.
 
-    `cut_at` is where the tracker part starts: a cut before it names the goal file.
+    `tracker_start` is where the tracker part begins: a cut before it also lost
+    Roster and Open blockers, so its pointer sends the boss to the tracker as well.
     """
     if len(out.encode("utf-8")) < BOUND:
         return out
-    marker = "\n[cut at 6 KB: read {path}]\n"
-    room = BOUND - len(marker.format(path=max(str(goal_path), str(tracker_path),
-                                              key=len)).encode("utf-8")) - 1
+    marker = CUT_IN_GOAL.format(path=goal_path, tracker=tracker_path)
+    room = BOUND - len(marker.encode("utf-8")) - 1
     head = out.encode("utf-8")[:room].decode("utf-8", "ignore")
     if "\n" in head:
         head = head[:head.rindex("\n") + 1]
-    path = goal_path if len(head) < cut_at else tracker_path
-    return head + marker.format(path=path)
+    if len(head) < tracker_start:
+        return head + marker
+    return head + CUT.format(path=tracker_path)
 
 
 def track_for(sid):
@@ -163,19 +147,19 @@ def main():
             goal = (f"(no objective file for {track} — run `boss-goal init {track}` "
                     f"and fill it in before dispatching anything else)\n")
         else:
-            goal = pick(goal, goal_path, GOAL_INLINE)
+            goal = inline_sections(goal, goal_path, GOAL_INLINE, objective.excerpt)
 
-        body = boss_store.read_tracker(track)
-        if body is None:
-            body = (f"(tracker {tracker_path} could not be read"
+        live = boss_store.read_tracker(track)
+        if live is None:
+            live = (f"(tracker {tracker_path} could not be read"
                     f" — run boss-tracker show {track})\n")
         else:
-            body = pick(body, tracker_path, TRACKER_INLINE)
+            live = inline_sections(live, tracker_path, TRACKER_INLINE, tracker.excerpt)
 
         head = (RESTORE_HEAD.format(track=track, goal=goal_path, tracker=tracker_path)
                 + GOAL_HEAD.format(name=goal_path.name) + goal)
-        out = head + LIVE_HEAD.format(name=tracker_path.name) + body
-        out = bound(out, len(head), goal_path, tracker_path)
+        out = head + LIVE_HEAD.format(name=tracker_path.name) + live
+        out = fit(out, len(head), goal_path, tracker_path)
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "SessionStart",
             "additionalContext": out,

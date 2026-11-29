@@ -241,6 +241,20 @@ def section(text: str, title: str) -> str:
     return m.group(1).strip() if m else ""
 
 
+def excerpt(text: str, title: str):
+    """`## <title>` with its body as written, up to the next `## `, or None.
+
+    The heading matches on its prefix up to a word boundary (`## Done when<!-- … -->`,
+    `## Pause when (owner)`); a `## ` line inside a sheaf comment is not a heading."""
+    lines, seen = text.split("\n"), _masked(text).split("\n")
+    head = re.compile(r"^##\s+%s\b" % re.escape(title))
+    at = next((i for i, ln in enumerate(seen) if head.match(ln)), None)
+    if at is None:
+        return None
+    end = next((i for i in range(at + 1, len(seen)) if re.match(r"^##\s", seen[i])), len(seen))
+    return "\n".join(lines[at:end]) + ("\n" if end < len(lines) else "")
+
+
 def _section_span(lines, title):
     """(first, end) line indices of `## <title>`'s body, or None."""
     head = re.compile(r"^##\s+%s\s*%s\s*$" % (re.escape(title), HEAD_TAIL))

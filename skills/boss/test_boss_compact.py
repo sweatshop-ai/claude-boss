@@ -152,19 +152,25 @@ class CompactRestore(unittest.TestCase):
         self.assertIn(section("## Open blockers", 100), ctx)
 
     def test_a_heading_that_only_shares_a_prefix_is_not_matched(self):
-        goal = document("Objective", [("## Outcomes archive", 200), ("## Outcome", 150)])
+        goal = document("Objective", [("## Outcomes archive", 200), ("## Outcome_old", 120),
+                                      ("## Outcome", 150)])
         self.install("delta", goal, document("PM Tracker", [("## Roster", 80)]))
         ctx = self.restore()
         self.assertIn(section("## Outcome", 150), ctx)
         self.assertNotIn("## Outcomes archive", ctx)
+        self.assertNotIn("## Outcome_old", ctx)
 
-    def test_a_heading_inside_a_code_fence_is_not_a_section(self):
-        goal = ("# Objective\n\n## Ticket graph\n```mermaid\n## Outcome fake\n```\n\n"
+    def test_a_heading_inside_a_sheaf_comment_does_not_end_the_section(self):
+        thread = ('<!-- sheaf-comment id=c1 by="owner" at=2026-11-24T10:20 status=open\n'
+                  "## Outcome quoted in a thread\n-->\n")
+        goal = ("# Objective\n\n## Done when<!-- sheaf-comment id=c2 status=open -->\n"
+                "- [ ] first criterion\n" + thread + "- [ ] second criterion\n\n"
                 "## Outcome\nShip the real thing.\n")
         self.install("delta", goal, document("PM Tracker", [("## Roster", 80)]))
         ctx = self.restore()
         self.assertIn("## Outcome\nShip the real thing.\n", ctx)
-        self.assertNotIn("Outcome fake", ctx)
+        self.assertIn("- [ ] first criterion\n" + thread + "- [ ] second criterion\n", ctx)
+        self.assertLess(ctx.index("Ship the real thing."), ctx.index("second criterion"))
 
     def test_unreadable_files_keep_the_old_message(self):
         self.install("delta")
@@ -194,7 +200,9 @@ class CompactRestore(unittest.TestCase):
         self.install("delta", goal, document("PM Tracker", [("## Roster", 80)]))
         ctx = self.restore()
         self.assertLess(len(ctx.encode("utf-8")), BOUND)
-        self.assertTrue(ctx.endswith(f"[cut at 6 KB: read {self.pm / 'delta.goal.md'}]\n"))
+        self.assertTrue(ctx.endswith(
+            f"[cut at 6 KB: read {self.pm / 'delta.goal.md'}, then Roster and Open blockers"
+            f" in {self.pm / 'delta.md'}]\n"), ctx[-300:])
 
     def test_other_sessions_and_sources_stay_silent(self):
         self.install_shape("alpha")
