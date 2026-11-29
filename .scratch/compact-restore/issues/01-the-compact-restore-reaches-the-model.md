@@ -45,13 +45,18 @@ trackers above are over their 15 KB cap (`boss-tracker archive`).
 
 **Status:** ready-for-agent
 
-- [ ] `skills/boss/test_boss_compact.py`, red first: the injection for each fixture is under 6 KB, carries Outcome,
+- [x] `skills/boss/test_boss_compact.py`, red first: the injection for each fixture is under 6 KB, carries Outcome,
       Done when, Pause when, Roster and Open blockers verbatim and in that order, and names both files with their
       trigger; Ticket graph and Provisional GO are absent
-- [ ] Fixtures copied from the shapes of the three real goal and tracker files (sections and sizes, no client
+- [x] Fixtures copied from the shapes of the three real goal and tracker files (sections and sizes, no client
       names or content: the repo is public; run the history check before pushing)
-- [ ] A missing section, an unreadable file and an over-bound inline set each have a test
-- [ ] `test_config_dir.py` still passes; the non-boss and non-compact paths stay silent
+- [x] A missing section, an unreadable file and an over-bound inline set each have a test
+- [x] `test_config_dir.py` still passes; the non-boss and non-compact paths stay silent
 - [ ] Live check: after the next autocompact of a running boss, the transcript's `hook_additional_context` for
       `boss-compact` is inline (no `<persisted-output>`), and its size is recorded here
-- [ ] CHANGELOG entry and a patch release
+- [x] CHANGELOG entry and a patch release
+
+Implemented in PR #185, released as 0.32.1 (merged 2026-11-29). Measured on the live files at merge time:
+3.6, 4.0 and 4.8 KB for the three shapes; a tracker with 22 KB of open blockers is cut at 5.7 KB. These
+include the restore head with absolute paths, which is why they sit above the 2.6–3.8 KB estimated above.
+Open: the live check after the next real autocompact.
