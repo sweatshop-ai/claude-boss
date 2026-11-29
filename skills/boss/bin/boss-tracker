@@ -84,7 +84,8 @@ archive)
     printf '%s: ## %s -> %s, live now %s B\n' "$out" "$4" "$a" "$(stat -c%s "$f")"
     exit 0
   fi
-  { printf '\n<!-- archived %s -->\n' "$(date -Is)"; cat; } >> "$a"
+  # Under the live file's lock, as a section move is, so the two never interleave.
+  flock "$PM/.$t.md.lock" sh -c 'printf "\n<!-- archived %s -->\n" "$(date -Is)" >> "$1"; cat >> "$1"' _ "$a"
   printf 'archived into %s (%s B)\n' "$a" "$(stat -c%s "$a")" ;;
 
 check)

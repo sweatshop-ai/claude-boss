@@ -11,7 +11,8 @@ Who reads and writes them:
 
   boss-pulse.py        reads the Open blockers
   boss_ladder_core.py  reads them, rewrites last= and next= under the lock
-  bin/boss-tracker     writes the section template (bash), appends under the lock
+  bin/boss-tracker     writes the section template (bash), appends under the lock;
+                       calls `tracker.py move` and `largest` to move history out
 
 The bash tools keep their own templates; test_tracker.py runs them and reads
 what they wrote with this module, so the two cannot drift apart unnoticed.
@@ -31,6 +32,7 @@ what they wrote with this module, so the two cannot drift apart unnoticed.
     update(path, fn, deadline)  the one locked, stat-checked, renamed write
     add_line(path, title, line, tag, deadline)   one line under a section, once
     sections(text)              (heading, bytes) per `## ` section, largest first
+    largest(track, text)        the three largest, with the command that moves each
     move_section(path, archive, title, deadline)  a section's body into the archive
 
 Marker, appended to a `## Open blockers` line:
@@ -63,11 +65,16 @@ import errno
 import fcntl
 import os
 import re
+import shlex
+import sys
 import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import objective  # noqa: E402  the sheaf comment format lives there
 
 # ---------------------------------------------------------------- the lock
 
@@ -319,10 +326,16 @@ def open_blockers(text: str) -> list[str]:
     return out
 
 
+def title_re(title: str) -> "re.Pattern[str]":
+    """`## <title>` at the start of a heading, ended by anything but a word
+    character: `## Roster (2026-11-22)` and `## Log (older)` match, `## Outcome_old`
+    does not match `Outcome`."""
+    return re.compile(r"^##\s+%s(?!\w)" % re.escape(title))
+
+
 def _section(lines: list[str], title: str):
     """(head, end): the heading's line index and the index where its section ends, or None."""
-    head = next((i for i, ln in enumerate(lines)
-                 if re.match(r"^##\s+%s\b" % re.escape(title), ln)), None)
+    head = next((i for i, ln in enumerate(lines) if title_re(title).match(ln)), None)
     if head is None:
         return None
     end = next((i for i in range(head + 1, len(lines)) if NEXT_H2_RE.match(lines[i])), len(lines))
@@ -366,7 +379,8 @@ def insert_in_section(body: str, title: str, line: str) -> str:
 
 # ---------------------------------------------------------------- the writer
 
-def update(path: Path, fn: Callable[[str], Optional[str]], deadline: float) -> str:
+def update(path: Path, fn: Callable[[str], Optional[str]], deadline: float,
+           before_rename: Optional[Callable[[], None]] = None) -> str:
     """The one write to a tracker: lock, read, `fn(text)`, temp file, rename.
 
     Takes the sibling lock until `deadline` (a time.monotonic() value), polling
@@ -381,6 +395,10 @@ def update(path: Path, fn: Callable[[str], Optional[str]], deadline: float) -> s
     "failed: the tracker is a symbolic link", and the target is left as it was (the old code never wrote
     through a link; it read the target and turned the link into a regular file). A symlink put there between the
     read and the rename shows as a changed inode, and the pass is redone.
+
+    `before_rename`, when given, runs once, under the lock, after the identity check of
+    the pass that is kept and before its rename: the place for a write that must not
+    repeat when `fn` is redone (an archive append).
 
     Returns "done", "done (no change)" or "failed: <reason>" and never raises
     for those; an exception from `fn` is not swallowed (the lock is let go, the
@@ -423,6 +441,8 @@ def update(path: Path, fn: Callable[[str], Optional[str]], deadline: float) -> s
                     if ((now.st_ino, now.st_mtime_ns, now.st_size)
                             != (before.st_ino, before.st_mtime_ns, before.st_size)):
                         continue
+                    if before_rename is not None:
+                        before_rename()
                     os.replace(tmp, path)
                     return "done"
                 finally:
@@ -486,52 +506,77 @@ def add_line(path: Path, title: str, line: str, tag: str, deadline: float) -> st
 
 # ---------------------------------------------------------------- history out
 
-# Sections a tool reads or writes by name: they stay in the live file.
+# Sections a tool or the boss reads by name: they stay in the live file. A heading
+# that starts with one of these names is kept, whatever follows (`## Open
+# blockers_urgent` is still read by BLOCKERS_RE).
 KEPT = {
-    "Roster": "the roster `boss-lifecycle.sh` and the compaction restore read",
-    "Open blockers": "the escalation ladder and the pulse",
+    "Roster": "boss-lifecycle.sh and the compaction restore (boss-compact.py)",
+    BLOCKERS: "the escalation ladder, the pulse and the compaction restore",
     "Provisional GO": "boss_recheck.py, which removes an entry once Codex says GO",
-    "Decisions in force": "the compaction restore and every dispatch",
-    "Pending": "the pulse's unassigned work",
+    "Decisions in force": "codex_blocker.py, which records and reads choices there",
+    "Pending": "the boss when it picks the next dispatch",
 }
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
 
 def _headings(text: str) -> list[tuple[int, str]]:
-    """(line index, heading) of each `## ` line outside a sheaf comment."""
-    import objective  # the sheaf comment format lives there
-    masked = objective._masked(text).split("\n")
-    return [(i, ln) for i, ln in enumerate(masked) if NEXT_H2_RE.match(ln)]
+    """(line index, heading without sheaf comments) of each `## ` line outside a
+    sheaf comment and outside a fenced code block."""
+    out, fence = [], None
+    for i, ln in enumerate(objective._masked(text).split("\n")):
+        m = FENCE_RE.match(ln)
+        if m:
+            fence = None if fence == m.group(1) else (fence or m.group(1))
+        elif fence is None and NEXT_H2_RE.match(ln):
+            out.append((i, ln.rstrip()))
+    return out
+
+
+def _bounds(lines: list[str], heads: list[tuple[int, str]], n: int) -> int:
+    """The line index where section `heads[n]` ends."""
+    return heads[n + 1][0] if n + 1 < len(heads) else len(lines)
+
+
+def _title(heading: str) -> str:
+    return re.sub(r"^##\s+", "", heading).strip()
 
 
 def _span(lines: list[str], heads: list[tuple[int, str]], title: str):
-    """(head, start, stop) for section `title`: its heading, then the body
-    lines to move, the trailing blank lines left in place. None if absent."""
-    pat = re.compile(r"^##\s+%s(?!\w)" % re.escape(title))
-    for n, (i, ln) in enumerate(heads):
-        if pat.match(ln):
-            end = heads[n + 1][0] if n + 1 < len(heads) else len(lines)
-            stop = end
-            while stop > i + 1 and not lines[stop - 1].strip():
-                stop -= 1
-            return i, i + 1, stop
-    return None
+    """(n, start, stop) for section `title`: its index in `heads`, then the body lines
+    to move, the trailing blank lines left in place. A heading equal to `title` wins;
+    else the one heading that starts with it. "missing" or "ambiguous" otherwise."""
+    pat = title_re(title)
+    hits = [n for n, (_, h) in enumerate(heads) if pat.match(h)]
+    exact = [n for n in hits if _title(heads[n][1]) == title.strip()]
+    if len(exact) == 1:
+        hits = exact
+    if not hits:
+        return "missing"
+    if len(hits) > 1:
+        return "ambiguous"
+    n = hits[0]
+    i = heads[n][0]
+    stop = _bounds(lines, heads, n)
+    while stop > i + 1 and not lines[stop - 1].strip():
+        stop -= 1
+    return n, i + 1, stop
 
 
 def sections(text: str) -> list[tuple[str, int]]:
-    """(heading, size in bytes with its heading) of every `## ` section, largest first."""
+    """(heading without sheaf comments, size in bytes with its heading) of every
+    `## ` section, largest first."""
     lines = text.split("\n")
     heads = _headings(text)
     out = []
-    for n, (i, ln) in enumerate(heads):
-        end = heads[n + 1][0] if n + 1 < len(heads) else len(lines)
-        out.append((lines[i], len("\n".join(lines[i:end]).encode("utf-8")) + 1))
+    for n, (i, h) in enumerate(heads):
+        out.append((h, len("\n".join(lines[i:_bounds(lines, heads, n)]).encode("utf-8")) + 1))
     return sorted(out, key=lambda hs: -hs[1])
 
 
 def kept_by(heading: str) -> Optional[str]:
     """Who reads `heading` by name, or None when it may move."""
     for name, reader in KEPT.items():
-        if re.match(r"^##\s+%s(?!\w)" % re.escape(name), heading):
+        if re.match(r"^##\s+%s" % re.escape(name), heading):
             return reader
     return None
 
@@ -539,66 +584,73 @@ def kept_by(heading: str) -> Optional[str]:
 def move_section(path: Path, archive: Path, title: str, deadline: float) -> str:
     """The body of section `title` appended to `archive`, then cut from the live
     file under its lock; the heading stays, empty, so a writer that adds to it
-    still finds it. The archive is written before the live file is renamed, so a
-    failure leaves the text in both, never in neither.
+    still finds it. The append runs once, after update()'s identity check and
+    before its rename, so a failure leaves the text in both files, never in
+    neither, and a redone pass does not append twice.
 
-    Returns "done (<n> B)", "done (empty)", "missing: ...", "kept: <reader>" or
-    update()'s "failed: <reason>"."""
-    seen = {}
+    Returns "done (<n> B)", "done (empty)", "missing: ...", "ambiguous: ...",
+    "kept: <reader>" or update()'s "failed: <reason>"."""
+    seen: dict = {}
 
     def fn(text: str) -> Optional[str]:
         lines = text.split("\n")
-        found = _span(lines, _headings(text), title)
-        if found is None:
-            seen["state"] = "missing: no `## %s` heading outside a sheaf comment" % title
+        heads = _headings(text)
+        found = _span(lines, heads, title)
+        if found == "missing":
+            seen["state"] = "missing: no `## %s` heading outside a sheaf comment or code block" % title
             return None
-        head, start, stop = found
-        reader = kept_by(lines[head])
+        if found == "ambiguous":
+            seen["state"] = "ambiguous: several headings start with `## %s`; give the whole heading" % title
+            return None
+        n, start, stop = found
+        heading = heads[n][1]
+        reader = kept_by(heading)
         if reader:
-            seen["state"] = "kept: " + reader
+            seen["state"] = "kept: read by " + reader
             return None
         body = "\n".join(lines[start:stop])
         if not body.strip():
             seen["state"] = "done (empty)"
             return None
-        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
-        with open(archive, "a", encoding="utf-8") as fh:
-            fh.write(f"\n<!-- archived {stamp} from {lines[head]} -->\n{body}\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        seen["entry"] = "\n<!-- archived %s from %s -->\n%s\n" % (
+            datetime.now().astimezone().isoformat(timespec="seconds"), heading, body)
         seen["state"] = f"done ({len(body.encode('utf-8')) + 1} B)"
         return "\n".join(lines[:start] + lines[stop:])
 
-    got = update(path, fn, deadline)
+    def append() -> None:
+        with open(archive, "a", encoding="utf-8") as fh:
+            fh.write(seen["entry"])
+            fh.flush()
+            os.fsync(fh.fileno())
+
+    got = update(path, fn, deadline, before_rename=append)
     return got if got.startswith("failed") else seen.get("state", got)
 
 
-def _main(argv: list[str]) -> int:
-    import sys
+def largest(track: str, text: str, top: int = 3) -> list[str]:
+    """The `top` largest sections, each with the command that moves it or its reader."""
+    out = []
+    for heading, size in sections(text)[:top]:
+        reader = kept_by(heading)
+        todo = ("kept: read by " + reader if reader else
+                "boss-tracker archive %s --section %s" % (track, shlex.quote(_title(heading))))
+        out.append(f"  {size:>7} B  {heading}  ->  {todo}")
+    return out
+
+
+def main(argv: list[str]) -> int:
+    """`move LIVE ARCHIVE TITLE` and `largest TRACK LIVE`, for bin/boss-tracker."""
     if len(argv) == 4 and argv[0] == "move":
-        live, archive, title = Path(argv[1]), Path(argv[2]), argv[3]
-        got = move_section(live, archive, title, time.monotonic() + 10)
+        got = move_section(Path(argv[1]), Path(argv[2]), argv[3], time.monotonic() + 10)
         print(got)
         return 0 if got.startswith("done") else 1
-    if len(argv) == 2 and argv[0] == "sections":
-        for heading, size in sections(Path(argv[1]).read_text(encoding="utf-8")):
-            print(f"{size}\t{'kept' if kept_by(heading) else 'movable'}\t{heading}")
-        return 0
     if len(argv) == 3 and argv[0] == "largest":
-        import shlex
         print("largest sections:")
-        for heading, size in sections(Path(argv[2]).read_text(encoding="utf-8"))[:3]:
-            reader = kept_by(heading)
-            title = re.sub(r"^##\s+", "", heading)
-            todo = ("kept: read by " + reader if reader else
-                    "boss-tracker archive %s --section %s" % (argv[1], shlex.quote(title)))
-            print(f"  {size:>7} B  {heading}  ->  {todo}")
+        print("\n".join(largest(argv[1], Path(argv[2]).read_text(encoding="utf-8"))))
         return 0
-    print("usage: tracker.py move LIVE ARCHIVE TITLE | sections LIVE | largest TRACK LIVE", file=sys.stderr)
+    print("usage: tracker.py move LIVE ARCHIVE TITLE | largest TRACK LIVE", file=sys.stderr)
     return 2
 
 
 if __name__ == "__main__":
-    import sys
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    sys.exit(_main(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))

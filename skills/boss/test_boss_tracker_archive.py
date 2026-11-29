@@ -65,12 +65,74 @@ class Archive(unittest.TestCase):
         self.assertIn(" from ## Resolved blockers -->\n", archived)
         self.assertTrue(archived.endswith(HISTORY), archived[-200:])
 
-
     def test_a_title_ending_in_punctuation_moves(self):
         self.write(HEAD + "## Log (older)\n" + HISTORY + TAIL)
         r = self.tool("archive", "alpha", "--section", "Log (older)")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.live.read_text(), HEAD + "## Log (older)\n" + TAIL)
+
+    def test_a_heading_equal_to_the_title_wins_over_a_longer_one(self):
+        self.write(HEAD + "## Log (older)\n- small\n\n## Log\n" + HISTORY + TAIL)
+        r = self.tool("archive", "alpha", "--section", "Log")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.live.read_text(), HEAD + "## Log (older)\n- small\n\n## Log\n" + TAIL)
+
+    def test_two_longer_headings_are_ambiguous_and_nothing_moves(self):
+        text = HEAD + "## Log (older)\n- a\n\n## Log (2026)\n- b\n" + TAIL
+        self.write(text)
+        r = self.tool("archive", "alpha", "--section", "Log")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ambiguous", r.stderr)
+        self.assertEqual(self.live.read_text(), text)
+
+    def test_a_heading_that_starts_with_a_kept_name_is_kept(self):
+        text = HEAD + "## Open blockers_urgent\n- b2\n" + TAIL
+        self.write(text)
+        r = self.tool("archive", "alpha", "--section", "Open blockers_urgent")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ladder", r.stderr)
+        self.assertEqual(self.live.read_text(), text)
+
+    def test_a_heading_inside_a_code_block_does_not_end_the_section(self):
+        body = "- one\n```\n## Example\n```\n- two\n"
+        self.write(HEAD + "## Log\n" + body + TAIL)
+        r = self.tool("archive", "alpha", "--section", "Log")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.live.read_text(), HEAD + "## Log\n" + TAIL)
+        self.assertTrue(self.arch.read_text().endswith(body))
+
+    def test_the_command_check_prints_for_a_commented_heading_works(self):
+        self.write(HEAD + '## Log<!-- sheaf-comment id=c3 status=open -->\n' + HISTORY * 20 + TAIL)
+        out = self.tool("check", "alpha").stdout
+        cmd = next(ln for ln in out.splitlines() if "## Log" in ln).split("->  ")[1]
+        self.assertEqual(cmd, "boss-tracker archive alpha --section Log")
+        r = self.tool("archive", "alpha", "--section", "Log")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_redone_pass_appends_to_the_archive_once(self):
+        import sys
+        sys.path.insert(0, str(HERE))
+        import tracker
+        self.write(HEAD + "## Log\n" + HISTORY + TAIL)
+        real = tracker._headings
+        calls = []
+
+        def edit_once(text):
+            # The boss's Edit tool, which takes no lock, lands during the first pass.
+            if not calls:
+                self.live.write_text(text + "- edited\n", encoding="utf-8")
+            calls.append(1)
+            return real(text)
+
+        tracker._headings = edit_once
+        try:
+            got = tracker.move_section(self.live, self.arch, "Log", __import__("time").monotonic() + 5)
+        finally:
+            tracker._headings = real
+        self.assertTrue(got.startswith("done"), got)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.arch.read_text().count("item 1:"), 1)
+        self.assertEqual(self.live.read_text(), HEAD + "## Log\n" + TAIL + "- edited\n")
 
     def test_a_heading_that_only_shares_a_prefix_is_not_moved(self):
         text = HEAD + "## Resolved blockers_old\n- kept\n\n## Resolved blockersX\n- kept too\n" + TAIL
@@ -92,8 +154,8 @@ class Archive(unittest.TestCase):
     def test_a_section_the_tooling_reads_is_refused_with_its_reader(self):
         text = HEAD + "## Provisional GO\n" + HISTORY + "\n## Pending / next up\n- t5\n" + TAIL
         for title, reader in (("Roster", "boss-lifecycle"), ("Open blockers", "ladder"),
-                              ("Provisional GO", "boss_recheck.py"), ("Decisions in force", "dispatch"),
-                              ("Pending", "pulse")):
+                              ("Provisional GO", "boss_recheck.py"), ("Decisions in force", "codex_blocker.py"),
+                              ("Pending", "next dispatch")):
             with self.subTest(title=title):
                 self.write(text)
                 r = self.tool("archive", "alpha", "--section", title)
