@@ -139,6 +139,13 @@ class CompactRestore(unittest.TestCase):
         self.assertIn(f"Read `{goal}` before choosing the next ticket", ctx)
         self.assertIn("The restore is done when you have run `boss-lifecycle.sh list --mine`", ctx)
 
+    def test_the_skill_contents_is_named_for_what_the_compaction_cut(self):
+        """compact-restore 02: the skill comes back cut at 20,000 characters."""
+        self.install_shape("alpha")
+        ctx = self.restore()
+        skill = Path(__file__).resolve().parent / "SKILL.md"
+        self.assertIn(f"Read `## Contents` in `{skill}` when a section of the skill is not in context", ctx)
+
     def test_a_missing_section_is_named_as_missing(self):
         goal = document("Objective", [("## Outcome", 200), ("## Done when", 300)])
         tracker = document("PM Tracker", [("## Open blockers", 100)])

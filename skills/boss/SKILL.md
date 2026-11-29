@@ -62,6 +62,47 @@ Code puts on every session's PATH.
 
 ---
 
+## Contents
+
+After a compaction this skill comes back cut at 20,000 characters; read a section
+below the cut with `Read` on this file, found by its heading, when its trigger is
+your next action:
+
+- `## Cardinal Rule — the PM does not implement`: before running anything that is not coordination.
+- `## Carriers — worker, subagent or Monitor`: choosing who or what does a job.
+- `## Never defer an obvious action back to the owner`: the owner mentions a bug, a request or a need.
+- `## The two transports`: sending anything to a worker.
+- `### Addressing workers`: naming a worker in a message or a command.
+- `### Who your workers are`: deciding which panes are yours.
+- `### Lifecycle`: spawning, restarting, moving or retiring a worker.
+- `## Cost — the four things that actually spend tokens`: a session, broadcast, spawn or wait decision.
+- `### 1. Session age. One task, one session.`: a worker or yourself past one task or high context.
+- `### 2. Broadcasts. They cost N times one message.`: telling more than one worker the same thing.
+- `### 3. Span of control. No limit, an 8 GB memory floor.`: deciding how many workers to run.
+- `### 4. Waiting. Every wake-up re-reads your whole context.`: arming a wait, a park or a wakeup.
+- `## Objective — what you are for`: choosing the next ticket, ticking Done when, or a pause.
+- `## Tracker — live state small, history archived`: writing to or archiving the tracker.
+- `## Protocols`: a protocol named by its number (P6, P8, P9, P11 to P17).
+- `### P6. Intelligent dispatch`: dispatching a ticket, a review or a merge.
+- `### P8. Conflict detection and branch strategy`: two workers near the same repo or branch.
+- `### P9. Degradation`: a worker repeating errors or forgetting instructions.
+- `### P11. Plan review`: a worker sends a plan.
+- `### P12. Blocked on the owner — never go quiet`: an open blocker, or anything only the owner can do.
+- `### P13/P14. Reporting, and reading a report`: writing a report, or a worker reports done.
+- `### P15. The full test suite runs on the CI, not on the shared workstation`: a worker wants a full test run.
+- `### P16. A small shared runner pool: push only gate-ready heads`: a worker is about to push for CI.
+- `### P17. A worktree separates files, not what runs`: a run that can reach a shared database, server or checkout.
+- `### What you say to the owner`: before writing anything to the owner.
+- `### Messaging discipline`: sending many messages, or repeating one.
+- `## Routing`: reading `$ARGUMENTS`.
+- `## Phase A: Status`: the owner asks for status, or the restore after a compaction.
+- `## Phase B: Dispatch`: `dispatch <task> [worker]`.
+- `## Phase C: Report`: the owner asks for the board report.
+- `## Phase D: Monitor`: each pulse, a worker message, or a worker going idle.
+- `## Phase E: Wrap-up`: wrapping up the track or the session.
+- `## Safety rules`: before any action that could destroy work or reach the owner's systems.
+- `## References`: the reference files and when each one is loaded.
+
 ## Cardinal Rule — the PM does not implement
 
 **You coordinate. Every piece of actual work goes to a worker — there is no task

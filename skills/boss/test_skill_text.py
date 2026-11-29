@@ -206,5 +206,50 @@ class PulsePark(unittest.TestCase):
         self.assertIn("start nobody", text)
 
 
+class ContentsSurvivesTheCompaction(unittest.TestCase):
+    """compact-restore 02: after a compaction Claude Code re-attaches the skill as its first
+    20,000 characters (`Base directory for this skill: <path>`, a blank line, the body without
+    frontmatter). `## Contents` sits inside that and names every heading below it."""
+
+    LIMIT = 20000
+    # A plugin cache path longer than any real one, so a deeper install still fits.
+    BASE = "Base directory for this skill: /" + "x" * 200 + "/skills/boss\n\n"
+
+    def body(self):
+        text = SKILL.read_text(encoding="utf-8")
+        return re.sub(r"\A---\n.*?\n---\n+", "", text, count=1, flags=re.S)
+
+    def contents(self, body):
+        m = re.search(r"^## Contents\n(.*?)(?=^## )", body, re.M | re.S)
+        self.assertIsNotNone(m, "no `## Contents` section")
+        return m
+
+    def test_contents_ends_inside_what_comes_back(self):
+        body = self.body()
+        m = self.contents(body)
+        self.assertLessEqual(len(self.BASE) + m.end(), self.LIMIT)
+
+    def test_contents_names_every_heading_verbatim(self):
+        body = self.body()
+        listed = self.contents(body).group(1)
+        fence = False
+        below = body[body.index("\n## Contents\n"):]
+        for line in below.splitlines():
+            if line.lstrip().startswith("```"):
+                fence = not fence
+            if fence or not re.match(r"^###? ", line) or line == "## Contents":
+                continue
+            with self.subTest(heading=line):
+                self.assertIn("`%s`" % line, listed)
+
+    def test_every_listed_heading_exists(self):
+        body = self.body()
+        listed = re.findall(r"^- `(#{2,3} [^`]+)`:", self.contents(body).group(1), re.M)
+        headings = set(re.findall(r"^#{2,3} .*$", body, re.M))
+        for h in listed:
+            with self.subTest(heading=h):
+                self.assertIn(h, headings)
+
+
 if __name__ == "__main__":
     unittest.main()

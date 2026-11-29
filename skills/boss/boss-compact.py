@@ -38,6 +38,8 @@ import boss_store  # noqa: E402
 import objective  # noqa: E402
 import tracker  # noqa: E402
 
+SKILL = Path(__file__).resolve().parent / "SKILL.md"
+
 BOUND = 6 * 1024   # whole additionalContext, in bytes. Claude Code persisted a
                    # 10.1 KB one to a file and showed the model a 2 KB preview
                    # (measured 2026-11-29); the exact threshold was not measured.
@@ -63,7 +65,10 @@ RESTORE_HEAD = (
     "Read `{tracker}` before dispatching or answering about a ticket "
     "(decisions in force, in flight, pending, provisional GO).\n"
     "Read `{goal}` before choosing the next ticket "
-    "(ticket graph, next in priority order, constraints, deliverables).\n\n"
+    "(ticket graph, next in priority order, constraints, deliverables).\n"
+    "Read `## Contents` in `{skill}` when a section of the skill is not in "
+    "context: the skill came back cut at 20,000 characters, and Contents names "
+    "every section with its trigger.\n\n"
 )
 
 GOAL_HEAD = "--- {name}: the objective, excerpt ---\n"
@@ -156,7 +161,8 @@ def main():
         else:
             live = inline_sections(live, tracker_path, TRACKER_INLINE, tracker.excerpt)
 
-        head = (RESTORE_HEAD.format(track=track, goal=goal_path, tracker=tracker_path)
+        head = (RESTORE_HEAD.format(track=track, goal=goal_path, tracker=tracker_path,
+                                   skill=SKILL)
                 + GOAL_HEAD.format(name=goal_path.name) + goal)
         out = head + LIVE_HEAD.format(name=tracker_path.name) + live
         out = fit(out, len(head), goal_path, tracker_path)
