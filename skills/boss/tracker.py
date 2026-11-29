@@ -327,6 +327,17 @@ def _section(lines: list[str], title: str):
     return head, end
 
 
+def excerpt(body: str, title: str):
+    """`## <title>` with its section as written, up to the next `## `, or None.
+    The heading matches on its prefix (`## Roster (2026-11-22 17:15)`)."""
+    lines = body.split("\n")
+    found = _section(lines, title)
+    if found is None:
+        return None
+    head, end = found
+    return "\n".join(lines[head:end]) + ("\n" if end < len(lines) else "")
+
+
 def insert_in_section(body: str, title: str, line: str) -> str:
     """`line` at the end of section `title`, before its trailing blank lines.
     A missing section is created at the end of the file. The line goes in with the
