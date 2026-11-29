@@ -643,8 +643,15 @@ boss-tracker show <track>          # read at session start; warns if over cap
 boss-tracker init <track> <name>   # new track
 boss-tracker append <track>        # stdin -> live state
 boss-tracker archive <track>       # stdin -> history
-boss-tracker check <track>         # size report
+boss-tracker archive <track> --section "<title>"   # a section's body -> history, heading stays
+boss-tracker check <track>         # size report; over cap, the three largest sections
 ```
+
+**Over the cap, move history out the same turn.** `check` and `show` name the three largest
+sections with the `archive --section` command for each one that can move; run it for the
+history sections (`Resolved blockers`, a `Log`, notes) until `check` reports under the cap.
+Roster, Open blockers, Provisional GO, Decisions in force and Pending stay: the tooling reads
+them by name, and the command refuses them.
 
 `<track>` is the short human name of your mission (`acme-a2`, `example-course`),
 derived from what the owner asked you to run, never from a session id. They find every
