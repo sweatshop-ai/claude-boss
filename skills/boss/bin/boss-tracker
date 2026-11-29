@@ -21,6 +21,7 @@
 set -euo pipefail
 # The hooks read $CLAUDE_CONFIG_DIR/pm; so must every tool that writes there.
 PM="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/pm"
+HERE="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)"
 CAP=15360          # 15 KB. Past this the live file is carrying history.
 mkdir -p "$PM"
 
@@ -59,8 +60,10 @@ show)
   cat "$f"
   sz=$(stat -c%s "$f")
   if (( sz > CAP )); then
-    printf '\n<!-- %s is %s B, over the %s B cap. Archive resolved items: boss-tracker archive %s -->\n' \
-      "$(basename "$f")" "$sz" "$CAP" "$t" >&2
+    { printf '\n<!-- %s is %s B, over the %s B cap. Move history out, one section at a time:\n' \
+        "$(basename "$f")" "$sz" "$CAP"
+      python3 "$HERE/../tracker.py" largest "$t" "$f"
+      printf -- '-->\n'; } >&2
   fi ;;
 
 append)
@@ -72,8 +75,15 @@ append)
   printf 'appended to %s (%s B)\n' "$f" "$(stat -c%s "$f")" ;;
 
 archive)
-  t=${2:-}; [[ -n "$t" ]] || die "usage: archive <track>  (body on stdin)"
+  t=${2:-}; [[ -n "$t" ]] || die "usage: archive <track>  (body on stdin) | archive <track> --section <title>"
   a=$(arch "$t")
+  if [[ "${3:-}" == "--section" ]]; then
+    [[ -n "${4:-}" ]] || die "usage: archive <track> --section <title>"
+    f=$(live "$t"); [[ -f "$f" ]] || die "no such track: $t"
+    out=$(python3 "$HERE/../tracker.py" move "$f" "$a" "$4") || die "## $4 not moved: $out"
+    printf '%s: ## %s -> %s, live now %s B\n' "$out" "$4" "$a" "$(stat -c%s "$f")"
+    exit 0
+  fi
   { printf '\n<!-- archived %s -->\n' "$(date -Is)"; cat; } >> "$a"
   printf 'archived into %s (%s B)\n' "$a" "$(stat -c%s "$a")" ;;
 
@@ -87,6 +97,7 @@ check)
   if (( ls > CAP )); then
     printf 'OVER CAP by %s B — roughly %sk tokens read on every turn.\n' \
       "$((ls - CAP))" "$(( (ls - CAP) / 4000 ))"
+    python3 "$HERE/../tracker.py" largest "$t" "$f"
     exit 1
   fi
   printf 'within cap (%s B)\n' "$CAP" ;;

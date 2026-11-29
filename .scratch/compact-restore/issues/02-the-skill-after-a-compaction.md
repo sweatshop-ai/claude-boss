@@ -21,10 +21,10 @@ inside its 6 KB bound.
 Out of scope: rewriting or splitting `SKILL.md` into references (it changes how every boss behaves, a separate
 ticket if wanted).
 
-**Status:** ready-for-agent
+**Status:** done (0.32.2, PR #187)
 
-- [ ] `test_skill_text.py`, red first: every `## ` and `### ` heading below `## Contents` appears verbatim in
+- [x] `test_skill_text.py`, red first: every `## ` and `### ` heading below `## Contents` appears verbatim in
       `## Contents`, and `## Contents` ends within the first 20,000 characters of what Claude Code re-attaches
       (the `Base directory` line with a long plugin cache path, then the body without frontmatter)
-- [ ] `test_boss_compact.py`: the restore names the skill's `## Contents`, and every fixture stays under 6 KB
-- [ ] CHANGELOG entry and a patch release
+- [x] `test_boss_compact.py`: the restore names the skill's `## Contents`, and every fixture stays under 6 KB
+- [x] CHANGELOG entry and a patch release
