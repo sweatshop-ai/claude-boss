@@ -794,10 +794,10 @@ launch_bg() {
   fi
   # At once, so the naming hook finds the assignment and tells the worker that name.
   if [[ -n "$name" ]] && command -v agent-name >/dev/null; then agent-name set "$sid" "$name" >/dev/null 2>&1 || true; fi
-  BG_PID=""
+  BG_PID="" BG_SOCK=""
   for ((i = 1; i <= tries; i++)); do
     if row=$(bg_py live "$sid"); then
-      IFS=$'\t' read -r BG_PID n <<<"$row"
+      IFS=$'\t' read -r BG_PID n BG_SOCK <<<"$row"
       [[ "$n" == "-" ]] || break          # "-": still claude's own label
     fi
     (( i == tries )) || sleep 1
@@ -809,7 +809,7 @@ launch_bg() {
     n=${given:-$n}
   fi
   BG_STARTED=${n:-$name}       # empty when nothing named it; never a made-up name
-  if ! bg_py add "$track" "$sid" "$BG_JOB" "$BG_STARTED" "$dir" "$model" "$ac"; then
+  if ! bg_py add "$track" "$sid" "$BG_JOB" "$BG_STARTED" "$dir" "$model" "$ac" "${BG_SOCK:--}"; then
     bg_discard "$BG_JOB"
     die "cannot write the ledger of track $track for the worker just started: $BG_FATE"
   fi
