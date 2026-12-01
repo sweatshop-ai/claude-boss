@@ -791,6 +791,23 @@ class RoundsOut(Base):
         self.no_go(3, since=OTHER, files=["a.py"])
         self.assertEqual(self.run_out(dry_run=True), 0, self.err)
 
+    def test_a_redacted_ticket_name_keeps_the_number_and_class(self):
+        self.no_go(findings=1)
+        with mock.patch.object(bm.boss_review, "redact", return_value="[redacted]"):
+            self.assertEqual(self.run_out(minor=self.minor("c")), 0, self.err)
+        (comment,) = self.comments()
+        self.assertIn("finding 1: class c, ticket [redacted]", comment.argv[comment.argv.index("--body") + 1])
+
+    def test_a_size_read_for_another_head_decides_nothing(self):
+        self.no_go()
+        real = bm._gh_json
+
+        def moved(args, io_timeout):
+            data = real(args, io_timeout)
+            return dict(data, headRefOid=OTHER) if "additions,headRefOid,baseRefName" in args else data
+        with mock.patch.object(bm, "_gh_json", moved):
+            self.assertRefused(self.run_out(), 7, "gh-read-failed")
+
     def test_the_comment_goes_before_the_base_is_read_again(self):
         self.no_go()
         self.assertEqual(self.run_out(), 0, self.err)

@@ -726,8 +726,11 @@ def parse_minor(items: list[str]) -> list[Minor]:
     return found
 
 
-def read_additions(repo: str, pr: int, io_timeout: float) -> int:
-    data = _gh_json(["pr", "view", str(pr), "--repo", repo, "--json", "additions"], io_timeout)
+def read_additions(repo: str, pr: int, head: str, base: str, io_timeout: float) -> int:
+    """The PR's added lines, from an answer that still names the head and base being decided."""
+    data = _gh_json(["pr", "view", str(pr), "--repo", repo, "--json", "additions,headRefOid,baseRefName"], io_timeout)
+    if (data.get("headRefOid"), data.get("baseRefName")) != (head, base):
+        raise GhRead("the PR's head or base changed while it was read; run again")
     added = data.get("additions")
     if type(added) is not int or added < 0:
         raise GhRead("gh pr view gave no number of added lines")
@@ -769,7 +772,7 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
             return refuse("serious-finding", "finding %d is class %s: it goes back to the worker" % (m.n, m.cls))
         if not (m.ticket.endswith(".md") and os.path.isfile(m.ticket)):
             return refuse("no-ticket-file", "finding %d: %s is not a .md file on disk" % (m.n, m.ticket))
-    added = read_additions(repo, seen.number, io_timeout)
+    added = read_additions(repo, seen.number, seen.head, seen.base, io_timeout)
     if added > SPLIT_PR:
         return refuse("too-large", "%d added lines: over %d is split, not merged this way" % (added, SPLIT_PR))
     limit = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS
@@ -785,17 +788,16 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
 
 def post_rounds_out(repo: str, pr: int, head: str, number: int, call: dict, io_timeout: float) -> bool:
     """The PR comment that records the class call, before the merge: ticket file names only, redacted."""
-    lines = "\n".join("finding %d: class %s, ticket %s" % (f["n"], f["class"], os.path.basename(f["ticket"]))
-                      for f in call["findings"])
-    try:
-        listed = boss_review.redact(lines)
+    try:        # each name alone: a rule that hits one must not take the finding's number and class with it
+        lines = ["finding %d: class %s, ticket %s" % (
+            f["n"], f["class"], boss_review.redact(os.path.basename(f["ticket"]))) for f in call["findings"]]
     except OSError as exc:
         _say("the comment cannot be made safe to publish: %s" % exc)
         return False
     body = ("Merge with the review rounds run out: round %d is a NO-GO on %s (%d of %d rounds, %d added lines, "
             "sensitive %s). The boss calls every open finding minor and the gate goes on to merge this head:\n\n%s" % (
                 number, head, call["rounds"], call["limit"], call["added"], "yes" if call["sensitive"] else "no",
-                "\n".join("    " + boss_review._written_out(line) for line in listed.split("\n"))))
+                "\n".join("    " + boss_review._written_out(line) for line in lines)))
     run = boss_review._spawn(["gh", "pr", "comment", str(pr), "--repo", repo, "--body", body], io_timeout)
     if run.timed_out or run.code != 0:
         _say("the comment was not posted: %s" % ("ran past %ss" % io_timeout if run.timed_out
