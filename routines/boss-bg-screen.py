@@ -4,7 +4,7 @@
 `claude logs` prints the terminal stream, not the screen. Words are placed by
 cursor moves ("Do", column 5, "you"), so deleting the escape codes would glue
 them together and keep every overwritten frame. This replays the sequences the
-TUI emits (cursor moves, erase) on a grid and prints what is left on it. Colours
+TUI emits (cursor moves, erase, scroll) on a grid and prints what is left on it. Colours
 and other modes are ignored.
 """
 import re
@@ -72,6 +72,10 @@ def render(stream):
             elif final in "Hf":
                 r = min(n, rows) - 1
                 c = min((a[1] if len(a) > 1 else 0) or 1, cols) - 1
+            elif final in "ST":
+                n = min(n, rows)
+                blank = [[" "] * cols for _ in range(n)]
+                grid = grid[n:] + blank if final == "S" else blank + grid[:-n]
             elif final == "J":
                 if a[0] == 0:
                     grid[r][c:] = [" "] * (cols - c)

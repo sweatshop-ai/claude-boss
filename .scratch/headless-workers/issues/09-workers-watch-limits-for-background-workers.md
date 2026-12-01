@@ -13,7 +13,7 @@ Review findings of ticket 04, left until background workers are measured (06):
 - Only the permission dialog and a mid-turn screen come from a real stream; the API error and
   retry screens in the tests are drawn by hand. Whether `claude logs` keeps only the end of a long
   stream, so that a still dialog could scroll out of it, is not measured.
-- The renderer ignores insert, delete and scroll sequences and gives a wide character one cell.
+- The renderer ignores insert, delete and scroll-region sequences and gives a wide character one cell.
 - The unit's description and timeout comment, and the `fleet.py` text on `MemoryTmux`, still
   speak of tmux only.
 

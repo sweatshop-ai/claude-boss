@@ -39,6 +39,8 @@ set -uo pipefail
 DRY_RUN="${DRY_RUN:-}"
 FAKE_PANES="${FAKE_PANES:-}"
 FAKE_CAP_DIR="${FAKE_CAP_DIR:-}"
+# `claude logs` needs the native install's directory, which a unit's PATH may lack.
+PATH="$PATH:$HOME/.local/bin"
 
 # Code sits beside this script (the plugin); state and logs are state, so they
 # stay in the Claude config dir and survive a plugin reinstall.
@@ -91,7 +93,8 @@ bg_capture() {  # $1=jobId
     local out
     # Reads are sequential and each may hang: stop in time for the alerts and the state.
     [ "$SECONDS" -lt "${BOSS_WATCH_BG_BUDGET:-30}" ] || return 1
-    out=$(set -o pipefail; timeout 5 claude logs "$1" 2>/dev/null | python3 -I "$HERE/boss-bg-screen.py") || return 1
+    out=$(set -o pipefail; timeout -k 2 5 claude logs "$1" 2>/dev/null \
+          | timeout -k 2 5 python3 -I "$HERE/boss-bg-screen.py") || return 1
     [ -n "$out" ] && printf '%s' "$out"
 }
 
@@ -109,7 +112,8 @@ threshold_for() {
 }
 
 PANES=$(panes_list)
-BG=$(bg_list)
+# Shuffled: when hung reads spend the run's time, another worker is last next minute.
+BG=$(bg_list | shuf)
 [ -n "$BG" ] && PANES+="${PANES:+$'\n'}$BG"
 if [ -z "$PANES" ]; then
     # No pane and no background worker — nothing to watch, stay silent.
@@ -126,13 +130,21 @@ while IFS=$'\t' read -r id idx cmd path role name; do
     cond="none"
     cap=""
 
-    if [[ "$cmd" =~ ^(claude|node|bg)$ ]]; then
-        if [ "$cmd" != "bg" ]; then
+    # A background row is known by its id: a pane may run a program named "bg" or "gone".
+    kind="$cmd"
+    if [[ "$id" == bg:* ]]; then
+        kind="worker-$cmd"
+    fi
+
+    if [[ "$kind" =~ ^(claude|node|worker-bg)$ ]]; then
+        if [ "$kind" != "worker-bg" ]; then
             cap=$(capture "$id")
         elif ! cap=$(bg_capture "${id#bg:}"); then
-            # Unread this run: keep what was known, claim neither way.
-            line=$(awk -F'\t' -v p="$id" '$1==p{print; exit}' "$STATE")
-            [ -n "$line" ] && NEW_STATE+="$line"$'\n'
+            # Unread this run: keep an alerted condition, claim neither way. A count
+            # not yet alerted starts over: its samples would not be consecutive.
+            line=$(awk -F'\t' -v p="$id" '$1==p && $4==1{print; exit}' "$STATE")
+            [ -n "$line" ] || continue
+            NEW_STATE+="$line"$'\n'
             line=$(awk -F'\t' -v p="$id" '$1==p{print; exit}' "$HASHES")
             [ -n "$line" ] && NEW_HASHES+="$line"$'\n'
             continue
@@ -195,7 +207,7 @@ while IFS=$'\t' read -r id idx cmd path role name; do
         # A named worker pane back at a shell: crashed, or retired without
         # cleanup. Worth one alert either way; the boss knows which it was.
         cond="at-shell"
-    elif [ "$cmd" = "gone" ]; then
+    elif [ "$kind" = "worker-gone" ]; then
         cond="gone"
     fi
 

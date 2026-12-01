@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -297,6 +298,41 @@ class BackgroundCase(unittest.TestCase):
         self.assertEqual("".join(self.runs(2)), "")
         self.assertFalse((self.tmp / "calls").exists())
 
+    def test_claude_in_the_native_install_dir_is_found_when_path_lacks_it(self):
+        home = self.tmp / "home"
+        (home / ".local" / "bin").mkdir(parents=True)
+        shutil.move(str(self.tmp / "bin" / "claude"), str(home / ".local" / "bin" / "claude"))
+        tools = self.tmp / "tools"  # what the script needs, and no claude
+        tools.mkdir()
+        for tool in ("bash sh env python3 mkdir touch stat tail mv md5sum cut awk tr grep sed date cat "
+                     "timeout dirname shuf").split():
+            (tools / tool).symlink_to(shutil.which(tool))
+        self.env.update(HOME=str(home), PATH=str(tools))
+        self.screen(self.fixture("bg-dialog.raw"))
+        self.assertIn("*permission-prompt*", self.runs(2)[1])
+
+    def test_a_read_that_ignores_the_timeout_is_killed(self):
+        stub = self.tmp / "bin" / "claude"
+        stub.write_text("#!/bin/bash\ntrap '' TERM\nfor i in $(seq 40); do sleep 1; done\n")
+        began = time.monotonic()  # a real timeout is the point
+        self.run_once()
+        self.assertLess(time.monotonic() - began, 20)
+
+    def test_samples_either_side_of_a_failed_read_are_not_consecutive(self):
+        self.screen(self.fixture("bg-dialog.raw"))
+        self.run_once()
+        (self.tmp / "logs" / "ab12cd34").unlink()
+        self.run_once()
+        self.screen(self.fixture("bg-dialog.raw"))
+        self.assertEqual(self.run_once(), "")
+        self.assertIn("*permission-prompt*", self.run_once())
+
+    def test_a_pane_running_a_program_named_like_a_worker_state_is_no_worker(self):
+        self.ledger()
+        (self.tmp / "panes").write_text("%7\t1\tgone\t/w/api\t-\t\n%8\t2\tbg\t/w/api\t-\t\n")
+        (self.tmp / "8.txt").write_text("API Error: not a claude pane\n")
+        self.assertEqual("".join(self.runs(3)), "")
+
     def test_a_job_id_that_is_not_a_plain_word_never_reaches_claude(self):
         self.ledger({"sid": self.SID, "jobId": "--help", "name": "Wren"})
         self.runs(2)
@@ -325,6 +361,10 @@ class ScreenCase(unittest.TestCase):
         wide = "\u2500" * 240
         stream = ("%s\x1b[60;1Hfirst\x1b[61;1Hsecond" % wide).encode()
         self.assertEqual([line for line in self.render(stream).splitlines() if line], [wide, "first", "second"])
+
+    def test_what_scrolled_off_is_not_on_the_screen(self):
+        self.assertEqual(self.render(b"API Error\x1b[2;1Hkept\x1b[1S"), "kept\n")
+        self.assertEqual(self.render(b"top\x1b[1T"), "\ntop\n")
 
     def test_a_character_set_switch_leaves_no_letter(self):
         self.assertEqual(self.render(b"\x1b(Bhello"), "hello\n")
