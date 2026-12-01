@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""routines/boss-workers-watch.sh against fake panes: DRY_RUN, a scratch state
+"""routines/boss-workers-watch.sh against fake panes and background workers: DRY_RUN, a scratch state
 dir and a throwaway CLAUDE_CONFIG_DIR, so nothing real is read or sent.
 
 Run: python3 skills/boss/test_workers_watch.py
 """
+import json
 import os
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[2] / "routines" / "boss-workers-watch.sh"
+RENDER = SCRIPT.with_name("boss-bg-screen.py")
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "watch"
 LIFECYCLE = Path(__file__).resolve().parent / "boss-lifecycle.sh"
 
@@ -158,6 +160,154 @@ class WatchCase(unittest.TestCase):
         # A fresh pane leaves blank rows under the dialog; they are not part of the window.
         _, second = self.run_watch(self.fixture("edit", 25) + "\n" * 20, role="concierge")
         self.assertIn("permission-prompt", second)
+
+
+# Background workers have no pane: the watch lists them from the track's ledger and reads
+# `claude logs`. bg-dialog.raw is the stream of a real `claude --bg` session (Claude Code
+# 2.1.330, prompt invented) stopped on a permission dialog; bg-working.raw is its beginning,
+# mid-turn. The error screens are that beginning plus lines drawn the way the TUI draws.
+def drawn(*lines):
+    """Stream bytes placing each word with a cursor move, from row 10 down."""
+    out = b""
+    for row, line in enumerate(lines, 10):
+        col = 2
+        out += b"\x1b[%d;1H\x1b[K" % row
+        for word in line.split(" "):
+            out += b"\x1b[%dG%s" % (col, word.encode())
+            col += len(word) + 1
+    return out
+
+
+class BackgroundCase(unittest.TestCase):
+    SID = "5f0c0000-0000-4000-8000-000000000001"
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="boss-watch-bg-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.cfg = self.tmp / "cfg"
+        (self.cfg / "pm").mkdir(parents=True)
+        (self.cfg / "sessions").mkdir()
+        (self.tmp / "logs").mkdir()
+        (self.tmp / "bin").mkdir()
+        stub = self.tmp / "bin" / "claude"
+        stub.write_text('#!/bin/sh\necho "$@" >> "%s/calls"\n[ "$1" = logs ] && cat "%s/logs/$2"\n'
+                        % (self.tmp, self.tmp))
+        stub.chmod(0o755)
+        (self.tmp / "panes").write_text("")
+        self.env = dict(os.environ, DRY_RUN="1", CLAUDE_CONFIG_DIR=str(self.cfg),
+                        PATH="%s:%s" % (self.tmp / "bin", os.environ["PATH"]),
+                        WATCH_STATE_DIR=str(self.tmp / "state"), FAKE_PANES=str(self.tmp / "panes"),
+                        FAKE_CAP_DIR=str(self.tmp), BOSS_REAP=str(self.tmp / "none"))
+        self.env.pop("BOSS_ROUTINE_STATE", None)
+        self.ledger({"sid": self.SID, "jobId": "ab12cd34", "name": "Wren", "cwd": "/w/api"})
+        self.record()
+
+    def ledger(self, *rows):
+        (self.cfg / "pm" / "demo.bg-workers").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    def record(self):
+        """A live peer record: this test process stands for the session."""
+        start = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
+        (self.cfg / "sessions" / ("%d.json" % os.getpid())).write_text(json.dumps(
+            {"pid": os.getpid(), "procStart": start, "sessionId": self.SID, "kind": "bg"}))
+
+    def end_session(self):
+        (self.cfg / "sessions" / ("%d.json" % os.getpid())).unlink()
+
+    def screen(self, stream):
+        (self.tmp / "logs" / "ab12cd34").write_bytes(stream)
+
+    def fixture(self, name):
+        return (FIXTURES / name).read_bytes()
+
+    def run_once(self):
+        r = subprocess.run(["bash", str(SCRIPT)], env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def runs(self, n):
+        return [self.run_once() for _ in range(n)]
+
+    def test_a_permission_dialog_alerts_on_the_second_run_and_reads_the_job(self):
+        self.screen(self.fixture("bg-dialog.raw"))
+        first, second = self.runs(2)
+        self.assertEqual(first, "")
+        self.assertIn("bg ab12cd34 (Wren) \u2014 api: *permission-prompt*", second)
+        self.assertIn("Do you want to proceed?", second)
+        self.assertIn("logs ab12cd34", (self.tmp / "calls").read_text())
+
+    def test_an_api_error_alerts_on_the_second_run(self):
+        self.screen(self.fixture("bg-working.raw") + drawn("API Error: Connection error."))
+        first, second = self.runs(2)
+        self.assertEqual(first, "")
+        self.assertIn("*api-error*", second)
+        self.assertIn("API Error: Connection error.", second)
+
+    def test_a_retry_alerts_on_the_fifth_run(self):
+        self.screen(self.fixture("bg-working.raw") + drawn("API Error \u00b7 Retrying in 20 seconds"))
+        out = self.runs(5)
+        self.assertEqual("".join(out[:4]), "")
+        self.assertIn("*api-retrying*", out[4])
+
+    def test_a_still_screen_mid_turn_is_frozen_and_a_moving_one_is_not(self):
+        working = self.fixture("bg-working.raw")
+        self.screen(working)
+        out = self.runs(4)
+        self.assertEqual("".join(out[:3]), "")
+        self.assertIn("*frozen*", out[3])
+        shutil.rmtree(self.tmp / "state")
+        for second in range(5):
+            self.screen(working + drawn("(%ds)" % second))
+            self.assertEqual(self.run_once(), "")
+
+    def test_a_session_gone_while_its_ledger_line_stands_alerts_once(self):
+        self.screen(self.fixture("bg-working.raw"))
+        self.end_session()
+        first, second, third = self.runs(3)
+        self.assertEqual((first, third), ("", ""))
+        self.assertIn("bg ab12cd34 (Wren) \u2014 api: *gone*", second)
+        self.record()
+        self.assertIn("recovered (was gone)", self.run_once())
+
+    def test_a_worker_the_boss_retired_raises_nothing(self):
+        # Retiring removes the ledger line.
+        self.end_session()
+        self.ledger()
+        self.assertEqual("".join(self.runs(3)), "")
+
+    def test_unreadable_logs_keep_the_condition_instead_of_claiming_a_recovery(self):
+        self.screen(self.fixture("bg-dialog.raw"))
+        self.runs(2)
+        (self.tmp / "logs" / "ab12cd34").unlink()
+        self.assertNotIn("recovered", "".join(self.runs(2)))
+        self.screen(self.fixture("bg-dialog.raw"))
+        self.assertEqual(self.run_once(), "")  # still the alerted condition
+        self.screen(self.fixture("bg-working.raw"))
+        self.assertIn("recovered (was permission-prompt)", self.run_once())
+
+    def test_a_job_id_that_is_not_a_plain_word_never_reaches_claude(self):
+        self.ledger({"sid": self.SID, "jobId": "--help", "name": "Wren"})
+        self.runs(2)
+        self.assertFalse((self.tmp / "calls").exists())
+
+
+class ScreenCase(unittest.TestCase):
+    def render(self, stream):
+        r = subprocess.run(["python3", str(RENDER)], input=stream, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.decode()
+
+    def test_words_placed_by_cursor_moves_read_as_the_screen_shows_them(self):
+        screen = self.render((FIXTURES / "bg-dialog.raw").read_bytes())
+        for line in (" Do you want to proceed?\n", "   2. Yes, and always allow access to /tmp from this project\n",
+                     " Esc to cancel \u00b7 Tab to amend\n"):
+            self.assertIn(line, screen)
+
+    def test_what_was_overwritten_or_erased_is_not_on_the_screen(self):
+        self.assertEqual(self.render(b"API Error\r\x1b[Kfine"), "fine\n")
+        self.assertEqual(self.render(b"old\x1b[2J\x1b[Hnew"), "new\n")
+        # The dialog's turn replaced the spinner of the turn's start.
+        self.assertNotIn("SessionStart hooks", self.render((FIXTURES / "bg-dialog.raw").read_bytes()))
 
 
 @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")

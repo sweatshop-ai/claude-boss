@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # boss-workers-watch (body) — fired by boss-workers-watch.timer, every minute.
 #
-# External watchdog for Claude sessions running in tmux panes (boss + workers).
+# External watchdog for Claude sessions: tmux panes (boss + workers) and the
+# background workers (`claude --bg`) of a track's ledger.
 # The /boss skill's Phase D is deliberately event-driven: a worker that dies on
 # an API error emits no event, so nothing re-invokes the boss — and after a
 # blackout the boss is usually frozen on the same error. So this check lives
 # OUTSIDE Claude entirely: pure bash + tmux, no LLM anywhere in the detection
 # path, because the failure it exists to catch is "the Claude API is down".
 #
-# Detects, per claude/node pane (last 40 visible lines):
+# Detects, per claude/node pane (last 40 visible lines) and per background
+# worker (the screen its `claude logs` stream draws, boss-bg-screen.py):
 #   api-error          error banner, not retrying        → alert after 2 runs
 #   api-retrying       auto-retry in progress            → alert after 5 runs
 #   permission-prompt  a tool-permission dialog waiting  → alert after 2 runs
@@ -16,6 +18,9 @@
 #                      content identical across runs     → alert after 3 runs
 #   at-shell           a pane with @worker_name back at
 #                      a shell (crashed or retired)      → alert after 2 runs
+#   gone               a background worker's ledger line stands but its
+#                      session does not (retiring removes
+#                      the line)                          → alert after 2 runs
 #
 # Alerts once per pane+condition (Slack #claude-ops + desktop notify-send, the
 # latter works even with no internet), posts a recovery note when it clears.
@@ -60,6 +65,34 @@ panes_list() {
         2>/dev/null
 }
 
+# The background workers as panes_list rows, from the same fleet view the boss
+# reads: id "bg:<jobId>", command "bg" while its session is live, else "gone".
+# No tmux is asked, so they are watched with no tmux server too.
+bg_list() {
+    python3 -I - "$HERE/../skills/boss" "$CFG" <<'PY'
+import re, sys
+sys.path.insert(0, sys.argv[1])
+import fleet, registry
+
+def field(v):
+    return re.sub(r"[\t\r\n]", " ", v) or "-"
+
+for s in fleet.view(fleet.MemoryTmux([]), registry.live(sys.argv[2]), sys.argv[2]):
+    # The id reaches `claude logs` as an argument: a plain word only.
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", s.job):
+        p = s.pane
+        print("\t".join(["bg:" + s.job, "-", p.command, field(p.path), field(p.role), p.mirror.replace("\t", " ")]))
+PY
+}
+
+# Fails when there is nothing to read, so an unanswered `claude logs` is not
+# taken for a healthy screen.
+bg_capture() {  # $1=jobId
+    local out
+    out=$(set -o pipefail; timeout 5 claude logs "$1" 2>/dev/null | python3 -I "$HERE/boss-bg-screen.py") || return 1
+    [ -n "$out" ] && printf '%s' "$out"
+}
+
 capture() {
     if [ -n "$FAKE_CAP_DIR" ]; then cat "$FAKE_CAP_DIR/${1#%}.txt" 2>/dev/null; return; fi
     tmux capture-pane -p -t "$1" -S -40 2>/dev/null
@@ -74,8 +107,10 @@ threshold_for() {
 }
 
 PANES=$(panes_list)
+BG=$(bg_list)
+[ -n "$BG" ] && PANES+="${PANES:+$'\n'}$BG"
 if [ -z "$PANES" ]; then
-    # No tmux server (or nothing running) — nothing to watch, stay silent.
+    # No pane and no background worker — nothing to watch, stay silent.
     exit 0
 fi
 
@@ -87,9 +122,19 @@ RECOVERIES=""
 while IFS=$'\t' read -r id idx cmd path role name; do
     [ -n "$id" ] || continue
     cond="none"
+    cap=""
 
-    if [[ "$cmd" =~ ^(claude|node)$ ]]; then
-        cap=$(capture "$id")
+    if [[ "$cmd" =~ ^(claude|node|bg)$ ]]; then
+        if [ "$cmd" != "bg" ]; then
+            cap=$(capture "$id")
+        elif ! cap=$(bg_capture "${id#bg:}"); then
+            # Unread this run: keep what was known, claim neither way.
+            line=$(awk -F'\t' -v p="$id" '$1==p{print; exit}' "$STATE")
+            [ -n "$line" ] && NEW_STATE+="$line"$'\n'
+            line=$(awk -F'\t' -v p="$id" '$1==p{print; exit}' "$HASHES")
+            [ -n "$line" ] && NEW_HASHES+="$line"$'\n'
+            continue
+        fi
         hash=$(printf '%s' "$cap" | md5sum | cut -d' ' -f1)
         prev_hash=$(awk -F'\t' -v p="$id" '$1==p{print $2}' "$HASHES")
         NEW_HASHES+="$id"$'\t'"$hash"$'\n'
@@ -148,13 +193,17 @@ while IFS=$'\t' read -r id idx cmd path role name; do
         # A named worker pane back at a shell: crashed, or retired without
         # cleanup. Worth one alert either way; the boss knows which it was.
         cond="at-shell"
+    elif [ "$cmd" = "gone" ]; then
+        cond="gone"
     fi
 
     prev_line=$(awk -F'\t' -v p="$id" '$1==p{print; exit}' "$STATE")
     prev_cond=$(cut -f2 <<<"$prev_line")
     prev_count=$(cut -f3 <<<"$prev_line")
     prev_alerted=$(cut -f4 <<<"$prev_line")
-    label="pane $idx${name:+ ($name)} — ${path##*/}"
+    label="pane $idx"
+    [[ "$id" == bg:* ]] && label="bg ${id#bg:}"
+    label+="${name:+ ($name)} — ${path##*/}"
 
     if [ "$cond" = "none" ]; then
         if [ "${prev_alerted:-0}" = "1" ]; then
@@ -173,7 +222,7 @@ while IFS=$'\t' read -r id idx cmd path role name; do
 
     if [ "$alerted" = "0" ] && [ "$count" -ge "$(threshold_for "$cond")" ]; then
         detail=$(grep -E 'API Error|overloaded_error|rate_limit_error|Retrying in|Request timed out|Connection|Do you want' \
-                 <<<"$(capture "$id")" | tail -2 | sed 's/^[[:space:]]*//')
+                 <<<"${cap:-$(capture "$id")}" | tail -2 | sed 's/^[[:space:]]*//')
         ALERTS+="• $label: *${cond}* (${count} min)${detail:+ — ${detail}}"$'\n'
         alerted=1
     fi

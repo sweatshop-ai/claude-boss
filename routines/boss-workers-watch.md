@@ -14,7 +14,7 @@ power/network blackout, 2026-08-10 incident) emits no message and no idle event
 same API error. So the watchdog must live **outside every Claude session**, in
 plain bash, with no dependency on the Claude API, Claude Code, or any MCP.
 
-## What it checks (per tmux pane, last 40 visible lines)
+## What it checks (per tmux pane, last 40 visible lines, and per background worker)
 
 | Condition | Signal | Alert after |
 |---|---|---|
@@ -23,9 +23,21 @@ plain bash, with no dependency on the Claude API, Claude Code, or any MCP.
 | `permission-prompt` | a tool-permission dialog sitting unanswered (`Do you want to proceed/allow/…`, or an `❯ 1. Yes` option). On a pane with `@worker_role=concierge` the `❯ 1. Yes` option does not count, and the header and option wording is read only in the last 7 non-blank lines (the footer `Tab to amend` and the trust prompt in the last 15), wraps joined: its own AskUserQuestion options may start with Yes and its question may read like a dialog | 2 consecutive minutes |
 | `frozen` | `esc to interrupt` shown but pane content hash identical across runs (a live TUI redraws its spinner constantly) | 3 consecutive minutes |
 | `at-shell` | a pane with `@worker_name` set (spawned by `boss-lifecycle.sh`) back at a bare shell — crashed or retired | 2 consecutive minutes |
+| `gone` | a background worker whose ledger line stands while its session does not. Retiring a worker removes the line, so this is a stop the boss did not make | 2 consecutive minutes |
 
-Silent when healthy; no tmux server running → immediate silent exit, so the
-timer costs nothing outside boss sessions.
+Silent when healthy; no pane and no background worker → immediate silent exit, so
+the timer costs nothing outside boss sessions.
+
+## Background workers
+
+A `claude --bg` worker has no pane. The watch lists them from `fleet.view()`, so
+from the ledgers `pm/<track>.bg-workers`, with or without a tmux server, and
+reads `claude logs <jobId>`. That output is the terminal stream, with words placed
+by cursor moves, so `boss-bg-screen.py` draws it on a 50 by 200 grid and the
+checks above read the drawn screen. A run where `claude logs` fails, hangs for 5
+seconds or draws nothing keeps the worker's last known condition and reports no
+recovery. `at-shell` does not apply; `gone` takes its place. The fixtures
+`skills/boss/fixtures/watch/bg-*.raw` are a real stream (Claude Code 2.1.330).
 
 ## Alerting
 
