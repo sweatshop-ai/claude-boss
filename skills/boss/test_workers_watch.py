@@ -285,6 +285,18 @@ class BackgroundCase(unittest.TestCase):
         self.screen(self.fixture("bg-working.raw"))
         self.assertIn("recovered (was permission-prompt)", self.run_once())
 
+    def test_a_gone_worker_is_never_asked_of_tmux(self):
+        self.end_session()
+        (self.tmp / "bg:ab12cd34.txt").write_text("API Error: from a pane capture\n")
+        self.assertNotIn("from a pane capture", self.runs(2)[1])
+
+    def test_reading_stops_when_the_runs_time_for_it_is_spent(self):
+        # Hung reads must not push the run past the unit's timeout, which would lose every alert.
+        self.screen(self.fixture("bg-dialog.raw"))
+        self.env["BOSS_WATCH_BG_BUDGET"] = "0"
+        self.assertEqual("".join(self.runs(2)), "")
+        self.assertFalse((self.tmp / "calls").exists())
+
     def test_a_job_id_that_is_not_a_plain_word_never_reaches_claude(self):
         self.ledger({"sid": self.SID, "jobId": "--help", "name": "Wren"})
         self.runs(2)
@@ -308,6 +320,14 @@ class ScreenCase(unittest.TestCase):
         self.assertEqual(self.render(b"old\x1b[2J\x1b[Hnew"), "new\n")
         # The dialog's turn replaced the spinner of the turn's start.
         self.assertNotIn("SessionStart hooks", self.render((FIXTURES / "bg-dialog.raw").read_bytes()))
+
+    def test_a_terminal_larger_than_the_default_keeps_its_lines_apart(self):
+        wide = "\u2500" * 240
+        stream = ("%s\x1b[60;1Hfirst\x1b[61;1Hsecond" % wide).encode()
+        self.assertEqual([line for line in self.render(stream).splitlines() if line], [wide, "first", "second"])
+
+    def test_a_character_set_switch_leaves_no_letter(self):
+        self.assertEqual(self.render(b"\x1b(Bhello"), "hello\n")
 
 
 @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")

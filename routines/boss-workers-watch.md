@@ -35,7 +35,7 @@ from the ledgers `pm/<track>.bg-workers`, with or without a tmux server, and
 reads `claude logs <jobId>`. That output is the terminal stream, with words placed
 by cursor moves, so `boss-bg-screen.py` draws it on a 50 by 200 grid and the
 checks above read the drawn screen. A run where `claude logs` fails, hangs for 5
-seconds or draws nothing keeps the worker's last known condition and reports no
+seconds or draws nothing, or comes after the run has spent 30 seconds, keeps the worker's last known condition and reports no
 recovery. `at-shell` does not apply; `gone` takes its place. The fixtures
 `skills/boss/fixtures/watch/bg-*.raw` are a real stream (Claude Code 2.1.330).
 
@@ -58,3 +58,6 @@ DRY_RUN=1 FAKE_PANES=<tsv> FAKE_CAP_DIR=<dir> ~/.claude/routines/boss-workers-wa
 `FAKE_CAP_DIR` contains `<pane-id-without-%>.txt` captures. `DRY_RUN` prints
 would-be notifications and leaves state untouched. Log:
 `~/.claude/routines/logs/boss-workers-watch.log` (self-rotating at 512K).
+Background workers are faked with a ledger and peer record under a throwaway
+`CLAUDE_CONFIG_DIR` and a stub `claude` on `PATH`; `BOSS_WATCH_BG_BUDGET` sets
+the seconds spent reading them.

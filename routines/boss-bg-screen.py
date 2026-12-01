@@ -11,11 +11,20 @@ import re
 import sys
 
 ROWS, COLS = 50, 200    # the size of a `claude --bg` terminal
+LARGEST = 1000          # a larger one, from the stream itself, up to this
 
-TOKEN = re.compile(r"\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|(.))|([\x00-\x1f\x7f])|([^\x00-\x1f\x7f\x1b]+)")
+TOKEN = re.compile(r"\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|([()].|.))|([\x00-\x1f\x7f])|([^\x00-\x1f\x7f\x1b]+)")
 
 
-def render(stream, rows=ROWS, cols=COLS):
+def size(stream):
+    """Rows and columns: the default, grown to the lowest row addressed and the longest rule drawn."""
+    rows = max([ROWS] + [int(n) for n in re.findall(r"\x1b\[(\d+);\d*H", stream)])
+    cols = max([COLS] + [len(run) for run in re.findall("\u2500+", stream)])
+    return min(rows, LARGEST), min(cols, LARGEST)
+
+
+def render(stream):
+    rows, cols = size(stream)
     grid = [[" "] * cols for _ in range(rows)]
     r = c = 0
     saved = (0, 0)

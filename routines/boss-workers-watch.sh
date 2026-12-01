@@ -89,6 +89,8 @@ PY
 # taken for a healthy screen.
 bg_capture() {  # $1=jobId
     local out
+    # Reads are sequential and each may hang: stop in time for the alerts and the state.
+    [ "$SECONDS" -lt "${BOSS_WATCH_BG_BUDGET:-30}" ] || return 1
     out=$(set -o pipefail; timeout 5 claude logs "$1" 2>/dev/null | python3 -I "$HERE/boss-bg-screen.py") || return 1
     [ -n "$out" ] && printf '%s' "$out"
 }
@@ -221,8 +223,10 @@ while IFS=$'\t' read -r id idx cmd path role name; do
     fi
 
     if [ "$alerted" = "0" ] && [ "$count" -ge "$(threshold_for "$cond")" ]; then
+        # A pane back at a shell was not captured above; a bg id is never asked of tmux.
+        [ -n "$cap" ] || [[ "$id" == bg:* ]] || cap=$(capture "$id")
         detail=$(grep -E 'API Error|overloaded_error|rate_limit_error|Retrying in|Request timed out|Connection|Do you want' \
-                 <<<"${cap:-$(capture "$id")}" | tail -2 | sed 's/^[[:space:]]*//')
+                 <<<"$cap" | tail -2 | sed 's/^[[:space:]]*//')
         ALERTS+="• $label: *${cond}* (${count} min)${detail:+ — ${detail}}"$'\n'
         alerted=1
     fi
