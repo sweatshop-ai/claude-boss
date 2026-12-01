@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.2
+
+- **A worker with a refused job id keeps its seat (headless-workers 17, 2026-12-01).** 0.37.2 dropped a ledger row whose job id was not a plain word from the roster, so the worker left the team size and memory estimate, its parks woke as finished, a second concierge could be spawned, and `boss-lifecycle.sh list` said nothing. The row now stays: counted, listed with a `refused-id` flag and a `bg:-` coordinate, reached by its name; only the id is withheld from commands and park names. The workers watch reads ids over 40 characters again (any plain word is safe in `claude logs`). The pulse takes the refused lines from the same roster read as the team, names every line of the sid (removing only the last would bring an older row back) and says how many more than 12 there are; an unmarked NEXT item is no longer held back while a row is refused.
+
 ## 0.37.2
 
 - **A job id of an unusual shape is refused and reported (headless-workers 10, 2026-12-01).** The ledger took any non-empty job id: one such as `j7.1` got no retire command of its own in the pulse's advice, and a nameless worker whose id held a colon or ran over 40 characters was called by a name `boss-park` refuses. A ledger row now counts only when its job id is letters, digits, `_` and `-`, at most 40, starting with a letter or digit. Such a worker is not listed, and the pulse says which line of `pm/<track>.bg-workers` to fix, without repeating the id.
