@@ -1,6 +1,8 @@
 # 18: Question card: edge cases left by the review
 
-**Status:** open
+**Claimed by:** Nia 2026-12-01 22:54
+
+**Status:** in-progress
 
 **Blocked by:** 11
 
