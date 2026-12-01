@@ -689,7 +689,7 @@ class BackgroundWorkers(PulseCase):
         proc = subprocess.Popen(["sleep", "60"])
         self.addCleanup(lambda: (proc.kill(), proc.wait()))
         sid = "s-" + name
-        rec = {"pid": proc.pid, "procStart": registry._stat(proc.pid, "/proc")[19], "sessionId": sid,
+        rec = {"pid": proc.pid, "procStart": registry.process(proc.pid)["start"], "sessionId": sid,
                "kind": "bg", "jobId": job, "tmux": None, "name": name, "status": status, "startedAt": 1}
         (self.tmp / "sessions" / (sid + ".json")).write_text(json.dumps(rec))
         (self.tmp / "pm/.pulse" / (self.sid + ".pulse")).unlink(missing_ok=True)
@@ -701,7 +701,7 @@ class BackgroundWorkers(PulseCase):
         super().register(status, waiting_for)
         path = self.tmp / "sessions" / (self.sid + ".json")
         rec = json.loads(path.read_text())
-        rec["procStart"] = registry._stat(os.getpid(), "/proc")[19]
+        rec["procStart"] = registry.process(os.getpid())["start"]
         path.write_text(json.dumps(rec))
 
     def stop(self):
@@ -926,6 +926,75 @@ class DueRungs(unittest.TestCase):
         self.assertEqual(self.due(100, {key: 90}), [])
         self.assertEqual(self.due(100, {key: 60}), [])
         self.assertEqual(self.due(130, {key: 90})[0][1], 120)
+
+
+
+class ReportedCloses(PulseCase):
+    """Ticket 31: a worker's "done" report is read against the ticket on origin/main."""
+
+    def setUp(self):
+        super().setUp()
+        env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+               "GIT_COMMITTER_EMAIL": "t@t", "PATH": os.environ["PATH"]}
+        self.git = lambda *a: subprocess.run(["git", "-C", str(self.repo), *a], check=True, env=env,
+                                             capture_output=True, text=True).stdout.strip()
+        origin, self.repo = self.tmp / "origin.git", self.tmp / "repo"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+        subprocess.run(["git", "clone", "-q", str(origin), str(self.repo)], check=True, capture_output=True)
+        self.issues = self.repo / "issues"
+        self.issues.mkdir()
+        (self.tmp / "pm" / (TRACK + ".goal.md")).write_text(
+            "# Objective\n\n_Status: OPEN_\n\n## Outcome\nShip.\n\n## Tickets\n%s\n\n"
+            "## Next, in priority order\n- x\n" % self.issues, encoding="utf-8")
+        self.transcript = self.tmp / "boss.jsonl"
+
+    def push(self, msg):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", msg)
+        self.git("push", "-q", "origin", "HEAD:main")
+        return self.git("rev-parse", "--short", "HEAD")
+
+    def report(self, text, uuid="u1"):
+        rec = {"type": "user", "uuid": uuid, "message": {"role": "user", "content":
+               '<cross-session-message from="uds:/x.sock" from-name="Wren">\n%s\n</cross-session-message>' % text}}
+        with open(self.transcript, "a") as fh:
+            fh.write(json.dumps(rec) + "\n")
+
+    def stop_here(self):
+        payload = {"session_id": self.sid, "hook_event_name": "Stop", "stop_hook_active": False,
+                   "transcript_path": str(self.transcript), "cwd": str(self.repo)}
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.tmp), BOSS_MEMINFO=str(self.meminfo))
+        res = subprocess.run([sys.executable, str(PULSE)], input=json.dumps(payload),
+                             capture_output=True, text=True, env=env, timeout=20)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return spoken(res.stdout.strip())
+
+    def test_a_commit_that_adds_a_different_ticket_is_said_to_the_boss(self):
+        (self.issues / "27-a.md").write_text(ticket("27", "A"))
+        self.push("one")
+        (self.issues / "28-b.md").write_text(ticket("28", "B"))
+        sha = self.push("adds 28")
+        self.report("Ticket 27 done, pushed %s" % sha)
+        out = self.stop_here()
+        self.assertIn("close of ticket 27", out)
+        self.assertIn(sha, out)
+
+    def test_a_close_that_matches_is_silent(self):
+        (self.issues / "27-a.md").write_text(ticket("27", "A", status="done"))
+        sha = self.push("closes 27")
+        self.report("Ticket 27 done, pushed %s" % sha)
+        self.assertEqual(self.stop_here(), "")
+
+    def test_a_mismatch_is_said_once(self):
+        (self.issues / "27-a.md").write_text(ticket("27", "A"))
+        sha = self.push("one")
+        self.report("Ticket 27 done, pushed %s" % sha)
+        self.assertIn("close of ticket 27", self.stop_here())
+        for f in (self.tmp / "pm/.pulse").glob(self.sid + ".json"):
+            st = json.loads(f.read_text())
+            st["last"] = 0
+            f.write_text(json.dumps(st))
+        self.assertNotIn("close of ticket 27", self.stop_here())
 
 
 if __name__ == "__main__":

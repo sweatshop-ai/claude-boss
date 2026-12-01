@@ -823,6 +823,20 @@ class RestartKeepsName(unittest.TestCase):
         return subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh")] + list(args),
                               env=env, capture_output=True, text=True, timeout=60)
 
+    def test_a_surviving_concierge_holding_a_question_cannot_be_stopped(self):
+        # A pane that kept @worker_role=concierge across the upgrade: stopping it erases the question.
+        (self.tmp / "role").write_text("concierge\n")
+        for args in (["retire", "%5"], ["restart", "%5"]):
+            r = self.run_lifecycle(*args)
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertIn("question", r.stderr)
+
+    def test_a_surviving_concierge_stuck_on_a_prompt_can_be_stopped(self):
+        (self.tmp / "role").write_text("concierge\n")
+        os.environ["STUB_WAITING"] = "permission prompt"
+        self.addCleanup(os.environ.pop, "STUB_WAITING", None)
+        self.assertEqual(self.run_lifecycle("retire", "%5").returncode, 0)
+
     def test_a_worker_waiting_on_a_prompt_can_still_be_retired(self):
         self.assertEqual(self.run_lifecycle("retire", "%5").returncode, 0)
 
@@ -966,6 +980,15 @@ class ListAndFields(unittest.TestCase):
     def test_list_mine_keeps_only_the_boss_and_its_panes(self):
         r = self.call("list", "--mine")
         self.assertEqual([ln.split("\t")[0] for ln in r.stdout.splitlines()[1:]], ["%1", "%5"])
+
+    def test_a_pane_still_marked_concierge_is_not_in_the_roster(self):
+        (self.tmp / "panes").write_text(
+            "%1\tboss:0.0\t%1\tclaude\t/w/boss\t-\t-\n"
+            "%5\tboss:0.1\t%1\tclaude\t/w/api\tWanda\tconcierge\n")
+        mine = self.call("list", "--mine").stdout.splitlines()[1:]
+        self.assertEqual([ln.split("\t")[0] for ln in mine], ["%1"])
+        rows = {ln.split("\t")[0]: ln.split("\t")[6] for ln in self.call("list").stdout.splitlines() if ln.startswith("%")}
+        self.assertEqual(rows["%5"], "concierge")
 
     def test_an_owner_tmux_cannot_list_refuses_instead_of_reading_as_unowned(self):
         self.session("s-wanda", "%5", "Wanda", 1000)

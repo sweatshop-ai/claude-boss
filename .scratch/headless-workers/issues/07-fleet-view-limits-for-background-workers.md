@@ -2,7 +2,7 @@
 
 **Claimed by:** Wanda 2026-12-02 00:09
 
-**Status:** in-progress
+**Status:** done (PR 212, merge 1e067d2)
 
 **Blocked by:** 06
 
@@ -17,4 +17,4 @@ Two review findings of ticket 01, left until background workers are measured (06
 
 ## Done when
 
-- [ ] Each of the two is fixed with a test, or closed with the reason
+- [x] Each of the two is fixed with a test, or closed with the reason
