@@ -1,6 +1,8 @@
 # 31: boss checks every reported close against the ticket on main
 
-**Status:** ready-for-agent
+**Claimed by:** Renzo 2026-12-02 00:10
+
+**Status:** in-progress
 
 **Blocked by:** none
 
