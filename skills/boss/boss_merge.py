@@ -74,7 +74,10 @@ that gave a verdict on this base have reached the limit of its size (1 under 100
 else 3). The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
 `rounds_out` of its `merges.jsonl` lines and in a PR comment posted before the merge (no comment, no merge). No GO
 round is written, so a later run without the flag still refuses. CI, the merge queue, the base's tip and the head pin
-are the gate's, as on every path. The reason of a merge is `rounds-out-minor`.
+are the gate's, as on every path. A waived round is not a review and is not counted. The comment is posted before
+the base's tip is read again, so it stays if the merge then does not happen. The reason of a merge is
+`rounds-out-minor`; the refusals are `deploying-base`, `no-go-above`, `findings-unknown`, `wrong-findings`,
+`finding-without-ticket`, `serious-finding`, `no-ticket-file`, `rounds-left` and `comment-failed`.
 """
 from __future__ import annotations
 
@@ -115,7 +118,7 @@ STATUSES = ("posted", "head-moved", "no-verdict", "post-failed", "list-failed")
 NOT_A_REVIEW = ("head-moved", "no-verdict", "list-failed")      # rounds that decide nothing
 
 ROUNDS_OUT_REASON = "rounds-out-minor"
-SMALL_PR, SMALL_ROUNDS, ROUNDS = 100, 1, 3      # SKILL.md "How many rounds": added lines, and the rounds allowed
+SMALL_PR, SMALL_ROUNDS, ROUNDS = 100, 1, 3      # a copy of SKILL.md "How many rounds": change both
 
 _MINOR = re.compile(r"([0-9]{1,4}):([a-d])=(.+)")     # --minor: the finding's number, its class, its ticket
 _ROUND_FILE = re.compile(r"round([0-9]+)\.json")
@@ -762,7 +765,7 @@ def rounds_out_rule(rounds: list[Round], got: Decision, seen: Pr, deploy: Deploy
     added = read_additions(repo, seen.number, io_timeout)
     limit = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS
     done = sum(1 for r in rounds if (rec := _valid(r, owner)) is not None and rec["base"] == seen.base
-               and rec["verdict"] is not None and rec["status"] not in NOT_A_REVIEW)
+               and rec["verdict"] is not None and rec["status"] not in NOT_A_REVIEW and rec.get("kind") != "waived")
     if done < limit:
         return refuse("rounds-left", "%d of %d rounds used (%d added lines, sensitive %s)" % (
             done, limit, added, "yes" if sensitive else "no"))
@@ -781,7 +784,7 @@ def post_rounds_out(repo: str, pr: int, head: str, number: int, call: dict, io_t
         _say("the comment cannot be made safe to publish: %s" % exc)
         return False
     body = ("Merge with the review rounds run out: round %d is a NO-GO on %s (%d of %d rounds, %d added lines, "
-            "sensitive %s). The boss calls every open finding minor:\n\n%s" % (
+            "sensitive %s). The boss calls every open finding minor and the gate goes on to merge this head:\n\n%s" % (
                 number, head, call["rounds"], call["limit"], call["added"], "yes" if call["sensitive"] else "no",
                 "\n".join("    " + boss_review._written_out(line) for line in listed.split("\n"))))
     run = boss_review._spawn(["gh", "pr", "comment", str(pr), "--repo", repo, "--body", body], io_timeout)
@@ -820,8 +823,8 @@ def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None
             raise ValueError("--rounds-out is not given with --test-only-since or --merged-base-since")
     elif minor or sensitive is not None:
         raise ValueError("--minor and --sensitive go with --rounds-out")
-    calls = parse_minor(minor or [])
-    call = None         # the class call of a --rounds-out that holds
+    findings_called = parse_minor(minor or [])
+    record = None       # what a --rounds-out that holds records
 
     def finish(code: int, reason: str, decision: str, note: str = "") -> int:
         line.update(decision=decision, exit=code, reason=reason)
@@ -870,12 +873,12 @@ def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None
             got, note = merged_base(everything, merged_since, seen, deploy, (key, pr), repo, io_timeout)
         if rounds_out and got.reason == "no-go":
             try:
-                got, note, call = rounds_out_rule(everything, got, seen, deploy, (key, pr), calls, sensitive, repo,
+                got, note, record = rounds_out_rule(everything, got, seen, deploy, (key, pr), findings_called, sensitive, repo,
                                                   io_timeout)
             except GhRead as exc:
                 return finish(EXIT_GH_READ, "gh-read-failed", "refused", str(exc))
-            if call:
-                line["rounds_out"] = call
+            if record:
+                line["rounds_out"] = record
         elif rounds_out and got.exit != EXIT_MERGED:
             note = "; ".join(filter(None, (note, "--rounds-out needs a posted NO-GO on the live head")))
         line.update(round=got.round, kind=got.kind)
@@ -897,6 +900,8 @@ def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None
             return finish(EXIT_GH_READ if queued[0] == "gh-read-failed" else EXIT_REFUSED, queued[0], "refused", queued[1])
         if dry_run:
             return finish(EXIT_MERGED, got.reason, "allowed")
+        if record and not post_rounds_out(repo, pr, seen.head, got.round, record, io_timeout):
+            return finish(EXIT_MERGE_FAILED, "comment-failed", "refused", "nothing merged")
         try:        # no gh option pins the base: if it moved since the compares, they say nothing about this merge
             tip = read_base_sha(repo, seen.base, io_timeout)
         except GhRead as exc:
@@ -907,8 +912,6 @@ def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None
         # the intent first: a merge that GitHub accepted and a crash then hid would leave no line at all; no line, no merge
         if not _log(dict(line, decision="merging", reason=got.reason)):
             return finish(EXIT_MERGE_FAILED, "log-failed", "refused", "nothing merged")
-        if call and not post_rounds_out(repo, pr, seen.head, got.round, call, io_timeout):
-            return finish(EXIT_MERGE_FAILED, "comment-failed", "refused", "nothing merged")
         run = boss_review._spawn(["gh", "pr", "merge", str(pr), "--repo", repo, "--merge",
                                   "--match-head-commit", seen.head], io_timeout)
     finally:

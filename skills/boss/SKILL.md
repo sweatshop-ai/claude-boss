@@ -870,7 +870,8 @@ of three treated every PR alike. Added lines are those of the PR's diff.
 - 100 to 500 added lines and not sensitive: up to three rounds, and the stop rule below can end them earlier.
 - Sensitive: up to three rounds.
 - Every PR (the stop rule): when a round brings only tests, docs, style or far-fetched cases, those
-  become tickets and the PR closes: it merges on its last GO, the open findings are not owed a fix.
+  become tickets and the PR closes: it merges on its last GO, the open findings are not owed a fix. With no GO
+  to merge on and the rounds run out, it merges through `--rounds-out` (below), on a branch that deploys nothing.
 - Over 500 added lines, sensitive or not: split before review.
 - The standards review (`code-review`) runs once per PR, not on every head.
 
@@ -878,7 +879,7 @@ Classes. **a**: a security property broken, data loss, or wrong behaviour on a n
 **b**: wrong behaviour on an unusual but realistic path (a crash mid-way, a transient
 failure, a re-run, a non-default config). **c**: a far-fetched edge case. **d**: tests,
 docs, naming, style, prose, standards only. The dispatch text in Phase B step 4 repeats
-these rules: change both together.
+these rules, and `boss_merge.py` holds the limits for `--rounds-out`: change all together.
 
 **Sensitive** means the PR touches any of: login, auth or access rights; secrets,
 including code that screens or redacts them; deleting, migrating or overwriting stored
@@ -1064,7 +1065,8 @@ their GO while their only check was still queued. `ci-not-green` is not a refusa
 2026-12-01). The latest round on the head is a NO-GO, the base deploys nothing, CI is green, and you judge every
 finding of that round far-fetched (class c) or tests, docs or style (class d): file each as a ticket, then run
 `boss_merge.py --repo OWNER/REPO --pr N --rounds-out --sensitive yes|no --minor 1:c=TICKET.md --minor 2:d=TICKET.md`,
-one `--minor` for each `FINDING:` line of the round, numbered in the order posted, naming its ticket file on this
+one `--minor` for each `FINDING:` line of the round, numbered as they stand in the round's `roundNN.out` (the posted
+comment can leave some out), naming its ticket file on this
 machine (one file may hold several). `--sensitive` is your call from "Sensitive" below. A serious finding (a wrong
 result, a crash, data loss, a security or privacy breach: class a or b) is never called minor: it goes back to the
 worker. The class is your judgement and the gate does not check it, whatever tag the reviewer gave: read each

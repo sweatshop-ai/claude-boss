@@ -762,6 +762,21 @@ class RoundsOut(Base):
                 self.no_go(3)
                 self.assertEqual(self.run_out(sensitive=sensitive, dry_run=True), 0, self.err)
 
+    def test_a_waived_round_is_not_counted(self):
+        self.gh.set_pr(additions=200)
+        self.put(1, reviewer="tests", model=None, kind="waived", head_sha=OTHER, tests={"cmd": "t", "exit": 0})
+        self.no_go(2)
+        self.no_go(3)
+        self.assertRefused(self.run_out(), 3, "rounds-left", "2 of 3")
+
+    def test_the_comment_goes_before_the_base_is_read_again(self):
+        self.no_go()
+        self.assertEqual(self.run_out(), 0, self.err)
+        argvs = [c.argv for c in self.sb.calls_of("gh")]
+        at = next(i for i, a in enumerate(argvs) if a[:2] == ["pr", "comment"])
+        self.assertEqual([a[0] for a in argvs[at + 1:at + 3]], ["api", "pr"])
+        self.assertEqual(argvs[at + 2][:2], ["pr", "merge"])
+
     def test_a_round_that_reviewed_nothing_is_not_counted(self):
         self.gh.set_pr(additions=200)
         self.put(1, status="no-verdict", verdict=None)
