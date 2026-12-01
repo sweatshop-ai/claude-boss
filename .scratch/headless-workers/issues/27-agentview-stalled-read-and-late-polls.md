@@ -2,7 +2,7 @@
 
 **Claimed by:** Otilia 2026-12-01 23:01
 
-**Status:** in-progress
+**Status:** done (agentview PR 64, merge bc1e4c9)
 
 **Blocked by:** 22
 
