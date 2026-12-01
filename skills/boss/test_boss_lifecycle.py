@@ -1155,12 +1155,15 @@ recs = {p: json.loads(p.read_text()) for p in (d / "sessions").glob("*.json")}
 def of(job):
     return [(p, r) for p, r in recs.items() if r.get("jobId") == job]
 if "--bg" in args:
+    if (d / "echoes").exists():
+        sys.exit("cannot start in /tmp/backgrounded-cafecafe: no such profile")
     if (d / "untrusted").exists():
         sys.exit("Workspace not trusted. Run `claude` in %s once and accept the trust prompt, then retry." % os.getcwd())
     sid = str(uuid.uuid4())              # as 2.1.330: --session-id is ignored with --bg
     kid = subprocess.Popen(["sleep", "60"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, start_new_session=True)
     stat = Path("/proc/%d/stat" % kid.pid).read_text()
+    (d / ("job-" + sid[:8])).write_text("%d %s" % (kid.pid, sid))
     record = d / "sessions" / ("%d.json" % kid.pid)
     record.write_text(json.dumps(
         {"pid": kid.pid, "sessionId": sid, "jobId": sid[:8], "kind": "bg", "status": "idle", "tmux": None,
@@ -1185,9 +1188,18 @@ if "--bg" in args:
     print("Starting background service…\n\x1b[2mbackgrounded · %s\x1b[0m\n  claude attach %s    open in this terminal"
           % (sid[:8], sid[:8]))
 elif args[:1] == ["agents"]:
-    print(json.dumps([] if (d / "agents-empty").exists() else
-                     [{"id": r["jobId"], "sessionId": r["sessionId"], "kind": "background"}
-                      for r in recs.values() if r.get("jobId")]))
+    jobs = []
+    for f in d.glob("job-*"):
+        pid, sid = f.read_text().split()
+        entry = {"id": f.name[4:], "sessionId": sid, "kind": "background"}
+        try:
+            stat = Path("/proc/%s/stat" % pid).read_text()
+            if stat[stat.rindex(")") + 2] != "Z":
+                entry["pid"] = int(pid)
+        except OSError:
+            pass
+        jobs.append(entry)
+    print(json.dumps([] if (d / "agents-empty").exists() else jobs))
 elif args[:1] == ["stop"]:
     if (d / "stop-fails").exists():
         sys.exit("could not stop")
@@ -1198,6 +1210,8 @@ elif args[:1] == ["stop"]:
 elif args[:1] == ["rm"]:
     if (d / "rm-fails").exists():
         sys.exit("not removing: the worktree has unpushed commits")
+    if (d / ("job-" + args[1])).exists():
+        (d / ("job-" + args[1])).unlink()
     print("removed " + args[1])
 '''
 
@@ -1334,6 +1348,43 @@ class Background(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertNotIn("--name", self.calls("--bg")[-1]["argv"])
         self.assertEqual(self.rows()[-1]["name"], "")
+
+    def test_require_idle_refuses_a_worker_that_cannot_be_read_idle(self):
+        r, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            if json.loads(path.read_text()).get("kind") == "bg":
+                self.kids_by_hand = json.loads(path.read_text())["pid"]
+                path.unlink()                      # alive, its record not there yet
+        refused = self.run_it("retire", "bg:" + row["jobId"], "--require-idle")
+        os.kill(self.kids_by_hand, 9)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("no session record", refused.stderr)      # and claude still shows its process
+        self.assertEqual((self.calls("stop"), len(self.rows())), ([], 1))
+        self.assertEqual(self.run_it("retire", "bg:" + row["jobId"], "--require-idle", "--force").returncode, 0)
+        self.assertEqual(self.rows(), [])
+
+    def test_a_failed_cleanup_is_not_reported_as_a_stop(self):
+        (self.tmp / "agents-empty").write_text("")
+        (self.tmp / "rm-fails").write_text("")
+        r = self.run_it("spawn", "--bg", str(self.work), BOSS_BG_TRIES="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("it was stopped again", r.stderr)
+        self.assertRegex(r.stderr, r"claude rm [0-9a-f]{8}")
+
+    def test_only_claudes_own_started_line_names_a_job(self):
+        (self.tmp / "echoes").write_text("")
+        r = self.run_it("spawn", "--bg", str(self.work))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual((self.calls("stop"), self.calls("rm")), ([], []))
+
+    def test_a_brief_too_long_for_one_argument_is_refused_before_the_old_worker_goes(self):
+        r, row = self.spawn("Wanda")
+        brief = self.tmp / "long.md"
+        brief.write_text("x" * 140000)
+        again = self.run_it("restart", "bg:" + row["jobId"], "--brief", str(brief))
+        self.assertNotEqual(again.returncode, 0)
+        self.assertIn("too long", again.stderr)
+        self.assertEqual((self.calls("stop"), len(self.rows())), ([], 1))
 
     def test_an_untrusted_dir_is_refused_naming_it_and_nothing_is_left(self):
         (self.tmp / "untrusted").touch()

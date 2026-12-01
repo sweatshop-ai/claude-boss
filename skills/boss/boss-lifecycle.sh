@@ -140,6 +140,11 @@ if [[ -n "$BRIEF" ]]; then
   fi
   if [[ ! -f "$BRIEF" || ! -r "$BRIEF" ]]; then printf 'cannot read the brief %s\n' "$BRIEF" >&2; exit 1; fi
   BRIEF=$(cd "$(dirname "$BRIEF")" && pwd)/$(basename "$BRIEF")
+  # It travels as one argument, which Linux caps at 128 KiB. Refused here, before a
+  # restart removes the old worker.
+  if (( $(wc -c < "$BRIEF") > 100000 )); then
+    printf 'the brief %s is too long for a prompt (over 100000 bytes): name the file in a short brief\n' "$BRIEF" >&2; exit 1
+  fi
 fi
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -652,13 +657,29 @@ bg_wait_gone() {
 # The same promises as the pane retire: never stop a turn in flight without
 # --force, and with --require-idle only a session read idle just before the stop.
 # The peer record's status stands for what the pane would show.
+# Claude's own list of sessions and jobs, as JSON.
+bg_agents() {
+  # shellcheck disable=SC2086  # BOSS_CLAUDE_CMD may hold arguments
+  timeout "${BOSS_BG_TIMEOUT:-90}" $CLAUDE_CMD agents --json --all </dev/null 2>/dev/null
+}
+
+# No record is a dead worker, or one too young to have written it: claude's own
+# job list says which.
+bg_gone_ok() {
+  [[ -n "$REQUIRE_IDLE" && -z "$FORCE" ]] || return 0
+  local pid
+  pid=$(bg_agents | bg_py pid "$1") ||
+    die "bg:$1 has no session record and claude agents cannot be read: not retiring (--require-idle)"
+  [[ "$pid" == "-" ]] ||
+    die "bg:$1 has no session record yet its process $pid runs, so it cannot be read idle: not retiring (--require-idle)"
+}
 bg_assert_stoppable() {
   local job=$1 row sid st pin past over t0 first_pin
   row=$(bg_py state "$job") || die "cannot read the state of bg:$job; not retiring"
   IFS=$'\t' read -r sid st pin past over <<<"$row"
   [[ -z "$EXPECT_SESSION" || "$sid" == "$EXPECT_SESSION" ]] ||
     die "bg:$job runs session $sid, not $EXPECT_SESSION: not retiring"
-  [[ "$st" != gone ]] || return 0
+  [[ "$st" != gone ]] || { bg_gone_ok "$job"; return 0; }
   if [[ -z "$REQUIRE_IDLE" ]]; then
     [[ "$st" == busy ]] || return 0
     [[ -n "$FORCE" ]] && { printf 'WARN: --force: stopping bg:%s while it is BUSY; its in-flight turn is lost\n' "$job" >&2; return 0; }
@@ -680,7 +701,7 @@ bg_assert_stoppable() {
     bg_not_foreign "$job"
     row=$(bg_py state "$job") || die "cannot read the state of bg:$job; not retiring"
     IFS=$'\t' read -r sid st pin past over <<<"$row"
-    [[ "$st" != gone ]] || return 0
+    [[ "$st" != gone ]] || { bg_gone_ok "$job"; return 0; }
     still_busy "$st" "$over" && refuse_bg "$job" "$st" "$over" " after $WAIT_IDLE s"
     [[ -z "$EXPECT_LAST" || "$pin" == "$EXPECT_LAST" || "$pin" == "$first_pin" ]] ||
       die "bg:$job ran a turn during the wait (last record $pin, expected $EXPECT_LAST): --expect-last cannot hold across --wait-idle; not retiring"
@@ -722,10 +743,11 @@ cmd_bg_retire() {
   bg_py remove "$BG_TRACK" "$BG_SID" || die "bg:$job is gone but its ledger line could not be removed (track $BG_TRACK)"
 }
 
-# A job this run started and cannot keep.
+# A job this run started and cannot keep. Leaves in BG_FATE what became of it.
 bg_discard() {
   bg_claude stop "$1" >/dev/null || true
-  bg_claude rm "$1" >/dev/null || true
+  if bg_claude rm "$1" >/dev/null; then BG_FATE="it was stopped and removed"; return; fi
+  BG_FATE="it could NOT be removed and no ledger tracks it: run claude stop $1, then claude rm $1"
 }
 
 # Start one background worker and write its line. Leaves BG_JOB and BG_STARTED
@@ -750,22 +772,23 @@ launch_bg() {
     cd "$dir" && exec env -u TMUX -u TMUX_PANE -u CLAUDE_CODE_SESSION_ID \
       timeout "${BOSS_BG_TIMEOUT:-90}" $CLAUDE_CMD "${args[@]}"
   ) </dev/null >"$out" 2>&1 || rc=$?
-  BG_JOB=$(sed 's/\x1b\[[0-9;]*m//g' "$out" | sed -nE 's/.*backgrounded[^0-9a-f]+([0-9a-f]{8}).*/\1/p' | head -n1)
+  BG_JOB=$(sed 's/\x1b\[[0-9;]*m//g' "$out" | sed -nE 's/^[[:space:]]*backgrounded[^0-9a-f]+([0-9a-f]{8}).*/\1/p' | head -n1)
   if [[ $rc != 0 || -z "$BG_JOB" ]]; then
     local said; said=$(head -c 600 "$out"); rm -f "$out"
-    if [[ -n "$BG_JOB" ]]; then bg_discard "$BG_JOB"; fi
-    die "claude started no background worker in $dir (exit $rc): ${said:-no output}"
+    local fate=""
+    if [[ -n "$BG_JOB" ]]; then bg_discard "$BG_JOB"; fate="
+  Job $BG_JOB had started: $BG_FATE."; fi
+    die "claude started no background worker in $dir (exit $rc): ${said:-no output}$fate"
   fi
   rm -f "$out"
   for ((i = 1; i <= tries; i++)); do
-    # shellcheck disable=SC2086
-    sid=$(timeout "${BOSS_BG_TIMEOUT:-90}" $CLAUDE_CMD agents --json --all </dev/null 2>/dev/null | bg_py sid "$BG_JOB") && break
+    sid=$(bg_agents | bg_py sid "$BG_JOB") && break
     sid=""
     (( i == tries )) || sleep 1
   done
   if [[ -z "$sid" ]]; then
     bg_discard "$BG_JOB"
-    die "claude agents does not say which session job $BG_JOB is, so it could not be recorded: it was stopped again"
+    die "claude agents does not say which session job $BG_JOB is, so it could not be recorded: $BG_FATE"
   fi
   # At once, so the naming hook finds the assignment and tells the worker that name.
   if [[ -n "$name" ]] && command -v agent-name >/dev/null; then agent-name set "$sid" "$name" >/dev/null 2>&1 || true; fi
@@ -786,7 +809,7 @@ launch_bg() {
   BG_STARTED=${n:-$name}       # empty when nothing named it; never a made-up name
   if ! bg_py add "$track" "$sid" "$BG_JOB" "$BG_STARTED" "$dir" "$model" "$ac"; then
     bg_discard "$BG_JOB"
-    die "cannot write the ledger of track $track: the worker just started was stopped again"
+    die "cannot write the ledger of track $track for the worker just started: $BG_FATE"
   fi
   if [[ -n "$name" && "$BG_STARTED" != "$name" ]]; then
     printf 'WARN: bg:%s is %s, not the %s asked for\n' "$BG_JOB" "$BG_STARTED" "$name" >&2

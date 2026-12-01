@@ -9,6 +9,7 @@ through `boss-marker register`.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -295,6 +296,7 @@ class BackgroundLedger(unittest.TestCase):
 
     def setUp(self):
         self.cfg = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.cfg)
 
     def test_rows_are_added_and_removed_by_sid(self):
         boss_store.bg_add("demo", {"sid": "s1", "jobId": "j1"}, self.cfg)

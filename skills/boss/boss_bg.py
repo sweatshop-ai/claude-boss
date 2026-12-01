@@ -7,6 +7,7 @@
     live SID                        pid and name of the live background session; exit 1 if there is none.
                                     The name is "-" while it is still Claude Code's own label
     sid JOB                         the session id of a job, from `claude agents --json --all` on stdin
+    pid JOB                         its pid or "-", from the same list; exit 1 if the list cannot be read
     add TRACK SID JOB NAME CWD MODEL AUTOCOMPACT
     remove TRACK SID
 
@@ -85,6 +86,8 @@ def main(argv):
         if not found:
             return 1
         print(found)
+    elif cmd == "pid":
+        line(next((a.get("pid") for a in json.load(sys.stdin) if a.get("id") == args[0]), None))
     elif cmd == "add":
         track, sid, job, name, cwd, model, autocompact = args
         row = {"sid": sid, "jobId": job, "name": name, "cwd": cwd, "model": model, "role": "worker",
@@ -95,7 +98,7 @@ def main(argv):
     elif cmd == "remove":
         boss_store.bg_remove(args[0], args[1])
     else:
-        print("usage: boss_bg.py track|get|state|live|sid|add|remove ...", file=sys.stderr)
+        print("usage: boss_bg.py track|get|state|live|sid|pid|add|remove ...", file=sys.stderr)
         return 2
     return 0
 
