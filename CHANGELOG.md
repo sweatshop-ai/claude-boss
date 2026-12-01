@@ -2,7 +2,7 @@
 
 ## 0.38.6
 
-- **`who` places a sender after claude removed the peer record (headless-workers 25, 2026-12-01).** Checked live on claude 2.1.330: `claude stop` deletes `sessions/<pid>.json` at once, so a message sent just before the worker ended could no longer be tied to its ledger row. `boss_bg.py add` now keeps the peer's `messagingSocketPath` as `socket` in the row, and `who uds:<socket>` falls back to it. Rows written before this have no `socket` and keep the old behaviour.
+- **`who` places a sender after claude removed the peer record (headless-workers 25, 2026-12-01).** Checked live on claude 2.1.330: `claude stop` deletes `sessions/<pid>.json` at once, so a message sent just before the worker ended could no longer be tied to its ledger row. `boss_bg.py add` now keeps the peer's `messagingSocketPath` as `socket` in the row, and `who uds:<socket>` falls back to it, after any live peer record has been tried. The socket is the one `spawn` saw in its own wait loop. Rows written before this have no `socket` and keep the old behaviour.
 
 ## 0.38.4
 

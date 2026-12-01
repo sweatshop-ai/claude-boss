@@ -1661,6 +1661,21 @@ class Background(unittest.TestCase):
         r = self.run_it("who", sock)
         self.assertEqual((r.returncode, r.stdout), (0, "%s\tWanda\talpha\n" % row["jobId"]), r.stderr)
 
+    def test_a_live_peer_record_wins_over_an_older_row_that_saved_the_same_socket(self):
+        _, old = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):   # the old worker is gone, its row stays
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                os.kill(rec["pid"], 9)
+                path.unlink()
+        _, new = self.spawn("Mei")
+        sock = "uds:" + self.live()[0]["messagingSocketPath"]
+        rows = self.rows()                                   # pid reuse: the old row holds the same socket
+        rows[0]["socket"] = rows[1]["socket"]
+        self.ledger.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        r = self.run_it("who", sock)
+        self.assertEqual((r.returncode, r.stdout), (0, "%s\tMei\talpha\n" % new["jobId"]), r.stderr)
+
     def test_a_name_taken_after_a_rename_is_not_ambiguous(self):
         _, first = self.spawn("Wanda")
         for path in (self.tmp / "sessions").glob("*.json"):
