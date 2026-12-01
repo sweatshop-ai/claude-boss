@@ -120,7 +120,7 @@ PANES=$(panes_list)
 # alert; the rest shuffled, so when hung reads spend the run's time another is last next minute.
 BG=$(bg_list | shuf)
 if [ -n "$BG" ]; then
-    PENDING=$(awk -F'\t' '$4==0{print $1}' "$STATE")
+    PENDING=$({ awk -F'\t' '$4==0{print $1}' "$STATE"; awk -F'\t' '$3==0{print $1}' "$UNREAD"; })
     BG=$(awk -F'\t' -v pending="$PENDING" 'BEGIN{n=split(pending,a,"\n"); for(i=1;i<=n;i++) p[a[i]]=1}
                  {print ($1 in p ? "0" : "1") "\t" $0}' <<<"$BG" | sort -s -k1,1 | cut -f2-)
 fi
@@ -211,7 +211,7 @@ while IFS=$'\t' read -r id idx cmd path role name; do
             # across whole runs means the session is wedged, not thinking.
             cond="frozen"
         fi
-    elif [ "$kind" = "pane-$cmd" ] && [ -n "$name" ] && [[ "$cmd" =~ ^(bash|zsh|fish|sh|dash)$ ]]; then
+    elif [[ "$id" != bg:* ]] && [ -n "$name" ] && [[ "$cmd" =~ ^(bash|zsh|fish|sh|dash)$ ]]; then
         # A named worker pane back at a shell: crashed, or retired without
         # cleanup. Worth one alert either way; the boss knows which it was.
         cond="at-shell"
