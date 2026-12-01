@@ -1512,6 +1512,26 @@ class Background(unittest.TestCase):
         self.assertIn("spawn lock", r.stderr)
         self.assertEqual((self.calls("stop"), len(self.rows())), ([], 1))
 
+    def test_a_wait_for_idle_does_not_hold_the_spawn_lock_while_it_waits(self):
+        _, row = self.spawn("Wanda")
+        self.set_status("busy")
+        proc = subprocess.Popen(["bash", str(HERE / "boss-lifecycle.sh"), "restart", "bg:" + row["jobId"],
+                                 "--require-idle", "--wait-idle", "20"],
+                                env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(1.5)
+        got = subprocess.run(["flock", "-n", str(self.tmp / "spawn.lock"), "true"])
+        self.set_status("idle")
+        proc.communicate(timeout=60)
+        self.assertEqual((got.returncode, proc.returncode), (0, 0))
+
+    def test_a_restart_of_a_row_whose_folder_holds_a_tab_is_refused_with_the_worker_kept(self):
+        _, row = self.spawn("Wanda")
+        self.ledger.write_text(json.dumps(dict(row, cwd=str(self.work) + "\tx")) + "\n")
+        r = self.run_it("restart", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("holds a tab or a newline", r.stderr)
+        self.assertEqual(self.calls("stop"), [])
+
     def test_a_boss_whose_track_a_newer_boss_took_over_starts_nothing(self):
         boss_store.register("s-new", "alpha", cfg=self.tmp)
         self.session("s-new", "%2", "Newer", 2000)

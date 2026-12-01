@@ -26,12 +26,12 @@ already does, to leave out of that PR.
 
 | Case | Result |
 |---|---|
-| `restart bg:` without spawn lock or floor | Fixed: it takes the lock and checks the floor before the old worker is touched, and settles after (tests: memory floor, spawn lock) |
-| Boss whose track a newer boss took over | Fixed: `boss_bg.py track` exits 5 and `spawn --bg` refuses (test) |
-| Name hint assigned after the start | Closed: not seen live; `--session-id` is ignored by `--bg`, so the hint can only be set after the job exists, and `agent-name set` runs at once. The late-hook tests already cover the hook that runs later |
-| Brief readable in the process list | Closed: `claude --bg` takes its prompt only as an argument (its stdin is the daemon's); the pane launch types it on a command line as well. Briefs hold no secrets by rule |
-| Folder with a tab or newline | Fixed by refusing such a folder at `spawn --bg` (test); no row can then hold one |
-| Refusal printing a folder with a newline | Closed by the same refusal: claude never runs on such a folder (test) |
+| `restart bg:` without spawn lock or floor | Fixed: it takes the lock and checks the floor before the old worker is touched, and settles after (tests: memory floor, spawn lock). Under `--wait-idle` only the floor is checked up front and the lock is taken after the old worker is gone, so the wait does not starve other bosses (test) |
+| Boss whose track a newer boss took over | Fixed: `boss_bg.py track` exits 5 and `spawn --bg` refuses (test). `restart bg:` needs nothing: the fleet owner of the worker is the newer boss, so the ownership check already refuses |
+| Name hint assigned after the start | Closed, cannot be fixed here: `--bg` ignores `--session-id`, so the hint can only be set once the job exists, and a hook that runs in between cannot be ruled out. `agent-name set` runs at once to keep the window short; not seen live |
+| Brief readable in the process list | Closed: `claude --bg` takes its prompt only as an argument (its stdin is the daemon's); the pane launch types it on a command line as well. Accepted risk: a brief names files and tickets, no secrets, by rule |
+| Folder with a tab or newline | Fixed: `spawn --bg` refuses such a folder (test), and `restart bg:` of an older row that holds one refuses with the worker kept instead of looking for another folder (test) |
+| Refusal printing a folder with a newline | Closed by the same refusals: claude never runs on such a folder, new or from a row (tests) |
 | Brief growing during `--wait-idle` | Fixed: the brief is read once at argument parsing and that text is sent (test) |
 | `TMUX` set, `TMUX_PANE` unset | Fixed for `bg:` commands: a caller with no pane no longer passes the ownership check; `--force` still does (test). Pane workers keep their rule |
 

@@ -632,6 +632,7 @@ bg_load() {
   IFS=$'\t' read -r BG_SID BG_TRACK BG_OWNER BG_NAME BG_DIR BG_MODEL BG_AC <<<"$row"
   [[ "$BG_OWNER" != "-" ]] || BG_OWNER=""
   [[ "$BG_NAME" != "-" ]] || BG_NAME=""
+  [[ "$BG_DIR" != "-" ]] || BG_DIR=""
   [[ "$BG_MODEL" != "-" ]] || BG_MODEL=""
   [[ "$BG_AC" != "-" ]] || BG_AC=""
 }
@@ -822,12 +823,16 @@ launch_bg() {
   fi
 }
 
+# The ledger and the restart read a folder back as one tab-separated line, and claude's
+# "backgrounded <id>" line is found line by line: neither keeps a folder name with a tab or newline.
+bg_dir_ok() {
+  [[ "$1" != *[$'\t\n']* ]] || die "the folder name holds a tab or a newline, which a background worker's ledger line cannot keep: $(printf '%q' "$1")"
+}
+
 spawn_bg() {
   local dir=$1 name=$2 track memlock=
   [[ -n "$BOSS_PANE" ]] || die "spawn --bg needs a boss pane (TMUX_PANE is unset)"
-  # The ledger and the restart read a folder back as one tab-separated line, and claude's
-  # "backgrounded <id>" line is found line by line: neither keeps a folder name with either.
-  [[ "$dir" != *[$'\t\n']* ]] || die "the folder name holds a tab or a newline, which a background worker's ledger line cannot keep: $(printf '%q' "$dir")"
+  bg_dir_ok "$dir"
   local rc=0
   track=$(bg_py track "$BOSS_PANE") || rc=$?
   [[ $rc != 5 ]] || die "a newer boss (pane $track) has taken this track over: a worker started here would be given to it. Ask it, or register a track of your own"
@@ -882,10 +887,19 @@ cmd_bg_restart() {
   bg_load "$job"
   bg_not_foreign "$job"
   dir=$BG_DIR name=$BG_NAME track=$BG_TRACK model=${MODEL:-${BG_MODEL:-$WORKER_MODEL_DEFAULT}} ac=$BG_AC
+  [[ -n "$dir" ]] || die "bg:$job: its folder holds a tab or a newline, or none is recorded, so it could not be started again; not retiring"
   [[ -d "$dir" ]] || die "bg:$job: its folder $dir is gone, so it could not be started again; not retiring"
-  # As a spawn does, and before the old worker goes: a refusal leaves it running.
-  take_spawn_lock
-  cmd_bg_retire "$job"
+  # As a spawn does, and before the old worker goes: a refusal leaves it running. Under
+  # --wait-idle the lock would be held for the whole wait and starve every other boss's spawn,
+  # so there only the floor is checked now and the lock is taken once the old worker is gone.
+  if [[ -n "$WAIT_IDLE" ]]; then
+    python3 "$(dirname "${BASH_SOURCE[0]}")/memfloor.py" check --boss "$BOSS_PANE" || die "restart refused (memory floor)"
+    cmd_bg_retire "$job"
+    take_spawn_lock
+  else
+    take_spawn_lock
+    cmd_bg_retire "$job"
+  fi
   printf 'retired bg:%s; starting %s again in %s\n' "$job" "${name:-the worker}" "$dir" >&2
   launch_bg "$dir" "$name" "$track" "$model" "$ac"
   if [[ -n "$BG_PID" ]]; then

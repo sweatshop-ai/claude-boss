@@ -73,7 +73,10 @@ def main(argv):
             return 3
         track, row = found
         seat = next((s for s in seats() if s.job == args[0] and not s.pane.id), None)
-        line(row["sid"], track, seat.pane.owner if seat else "", row.get("name"), row.get("cwd"),
+        cwd = row.get("cwd")
+        if any(c in str(cwd) for c in "\t\n"):
+            cwd = ""     # one line cannot carry it: the caller refuses, never looks for another folder
+        line(row["sid"], track, seat.pane.owner if seat else "", row.get("name"), cwd,
              row.get("model"), row.get("autocompact"))
     elif cmd == "state":
         found = row_of(args[0])
