@@ -135,7 +135,7 @@ def version_gap_cache(cfg=None):
 def bg_workers_path(track, cfg=None):
     """`pm/<track>.bg-workers`: the ledger of the track's background workers, or None.
 
-    One JSON object per line: sid, jobId, name, cwd, model, role, spawned_at[, autocompact].
+    One JSON object per line: sid, jobId, name, cwd, model, role, spawned_at[, autocompact][, socket].
     A retired worker's line is removed: every line left stands for a worker (`bg_workers` says which it takes)."""
     return pm_dir(cfg) / (track + ".bg-workers") if valid_track(track) else None
 

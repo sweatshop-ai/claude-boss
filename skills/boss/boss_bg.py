@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What boss-lifecycle.sh asks about a background worker (`claude --bg`), and its ledger writes.
 
-    track PANE                      the track of the boss session in PANE
+    track PANE                      the track of the boss session in PANE; exit 5 (and the pane) when a
+                                    newer boss on that track has taken it over
     get JOB                         sid, track, owner, name, cwd, model, autocompact; exit 3 if no row
     state JOB                       sid, status ("gone" with no live record), pin, past-exit pin, turn over
     live SID                        pid and name of the live background session; exit 1 if there is none.
@@ -61,6 +62,10 @@ def main(argv):
         track = boss_store.track_of((seat and seat.session or {}).get("sessionId") or "")
         if not track:
             return 1
+        newest = fleet.track_boss(fleet.Tmux(timeout=10), sessions(), track)
+        if newest and newest != args[0]:
+            print(newest)
+            return 5
         print(track)
     elif cmd == "get":
         found = row_of(args[0])
@@ -68,7 +73,10 @@ def main(argv):
             return 3
         track, row = found
         seat = next((s for s in seats() if s.job == args[0] and not s.pane.id), None)
-        line(row["sid"], track, seat.pane.owner if seat else "", row.get("name"), row.get("cwd"),
+        cwd = row.get("cwd")
+        if any(c in str(cwd) for c in "\t\n"):
+            cwd = ""     # one line cannot carry it: the caller refuses, never looks for another folder
+        line(row["sid"], track, seat.pane.owner if seat else "", row.get("name"), cwd,
              row.get("model"), row.get("autocompact"))
     elif cmd == "state":
         found = row_of(args[0])
@@ -84,7 +92,8 @@ def main(argv):
         rec = live(args[0])
         if not rec:
             return 1
-        line(rec.get("pid"), "" if rec.get("nameSource") in MACHINE_SOURCES else rec.get("name"))
+        line(rec.get("pid"), "" if rec.get("nameSource") in MACHINE_SOURCES else rec.get("name"),
+             rec.get("messagingSocketPath"))
     elif cmd == "sid":
         found = next((a.get("sessionId") for a in json.load(sys.stdin) if a.get("id") == args[0]), None)
         if not found:
@@ -109,20 +118,27 @@ def main(argv):
     elif cmd == "who":
         sender = args[0]
         sock = sender[len("uds:"):] if sender.startswith("uds:") else None
-        # Every peer record, ended sessions too: a worker may send and exit before the boss reads it.
+        # Every peer record, ended sessions too: a worker may send and exit before the boss reads it. Claude
+        # deletes the record when the worker stops (2.1.330), so the row keeps the socket from spawn.
         sid_by_socket = next((r.get("sessionId") for r in registry.records(boss_store.config_dir())
                               if r.get("kind") == "bg" and sock and r.get("messagingSocketPath") == sock), None)
-        found = next(((t, r) for t, r in boss_store.bg_workers()
+        rows = boss_store.bg_workers()
+        found = next(((t, r) for t, r in rows
                       if sender in (r["sid"], "bg:" + r["jobId"]) or sid_by_socket == r["sid"]), None)
+        if not found and sock:      # no peer record names the sender: the socket saved at spawn, last
+            found = next(((t, r) for t, r in rows if r.get("socket") == sock), None)
         if not found:
             return 3
         line(found[1]["jobId"], found[1].get("name"), found[0])
     elif cmd == "add":
-        track, sid, job, name, cwd, model, autocompact = args
+        track, sid, job, name, cwd, model, autocompact = args[:7]
+        socket = args[7] if len(args) > 7 and args[7] != "-" else ""
         row = {"sid": sid, "jobId": job, "name": name, "cwd": cwd, "model": model, "role": "worker",
                "spawned_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         if autocompact:
             row["autocompact"] = autocompact
+        if socket:
+            row["socket"] = socket
         boss_store.bg_add(track, row)
     elif cmd == "remove":
         boss_store.bg_remove(args[0], args[1])

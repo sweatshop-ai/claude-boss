@@ -2,7 +2,7 @@
 
 **Claimed by:** Ciro 2026-12-01 22:54
 
-**Status:** in-progress
+**Status:** done (agentview PR 61, merge 1be7563)
 
 **Blocked by:** 11
 
@@ -15,4 +15,4 @@ misses every question and tracker. Existing behaviour, not from PR 59.
 
 ## Done when
 
-- [ ] An empty `CLAUDE_CONFIG_DIR` means `~/.claude` in `claude_dir()` (test).
+- [x] An empty `CLAUDE_CONFIG_DIR` means `~/.claude` in `claude_dir()` (test).

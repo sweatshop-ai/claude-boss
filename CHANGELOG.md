@@ -4,6 +4,18 @@
 
 - **The ladder timer posts no rung for an answered, unread card (headless-workers 20, 2026-12-01).** `boss-pulse` already skipped a blocker whose question card the owner had answered; the `[ladder ...]` timer did not look at cards, so between the click and the boss's `boss-ask --wait` it could still post a rung for a decided blocker. It now skips a line that names an answered card nobody has read, and posts again if the line stays open after the answer was read. It reads the cards from its own track directory (`BOSS_LADDER_PM`) and rechecks the card just before each rung, so an answer that lands while an earlier rung posts is caught. `ask.cards`, `ids`, `paths` and `read_answer` take an optional `pm`. Test: `skills/boss/test_ladder_card.py`.
 
+## 0.38.8
+
+- **Eight lifecycle cases of a background worker closed (headless-workers 19, 2026-12-01).** `restart bg:<jobId>` now takes the spawn lock and checks the memory floor before it stops the old worker, as a spawn does (under `--wait-idle` the lock is taken once the old worker is gone, so the wait does not hold it), and a refusal leaves the old worker running. `spawn --bg` from a boss whose track a newer boss has taken over is refused, because the fleet would give the worker to the newer boss. A folder name with a tab or a newline is refused at `spawn --bg`, and a restart of an older row holding one refuses with the worker kept; this also closes the case of a refusal naming such a folder. A brief is read once when the arguments are parsed, so a file that grows during `--wait-idle` cannot pass the size check and then outgrow it. A caller with no pane (`TMUX_PANE` unset, whether or not `TMUX` is) no longer passes the ownership check of a `bg:` command (`--force` still does). Two cases are closed in the ticket with their reasons: the name hint, assigned after the start because `--bg` ignores `--session-id`, and the brief readable in the process list, because `claude --bg` takes its prompt only as an argument.
+
+## 0.38.7
+
+- **A background worker's spawn prompt counts as its track's first dispatch (headless-workers 06, 2026-12-01).** `spawn --bg` starts a worker on a plain prompt, not a cross-session message, so `boss_efficiency_core` never tied it to a track and its tokens went uncounted. A session whose first user text opens with `Boss dispatch from X, track T` for a known track now counts as T's first dispatch, under the pseudo-socket `spawn:<sid>`. A boss session that opens that way gets no wake-up from it.
+
+## 0.38.6
+
+- **`who` places a sender after claude removed the peer record (headless-workers 25, 2026-12-01).** Checked live on claude 2.1.330: `claude stop` deletes `sessions/<pid>.json` at once, so a message sent just before the worker ended could no longer be tied to its ledger row. `boss_bg.py add` now keeps the peer's `messagingSocketPath` as `socket` in the row, and `who uds:<socket>` falls back to it, after any live peer record has been tried. The socket is the one `spawn` saw in its own wait loop. Rows written before this have no `socket` and keep the old behaviour.
+
 ## 0.38.5
 
 - **A nameless worker keeps the NEXT marks; a refused worker's lines are named whole (headless-workers 26, 2026-12-01).** A live worker with no name and a refused job id left the roster without a name for it, so a NEXT item marked with a name it once went by was read as unassigned and could be handed out twice. `team()` now says when a live worker is nameless and the pulse calls no mark gone then; unmarked items still dispatch and spawn. The repair notice cut the list of ledger lines at 12 even inside one worker, which left rows behind that kept the worker in the roster: it now names every line of each worker it lists.
