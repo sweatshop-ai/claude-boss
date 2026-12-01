@@ -88,6 +88,7 @@ your next action:
 - `### P9. Degradation`: a worker repeating errors or forgetting instructions.
 - `### P11. Plan review`: a worker sends a plan.
 - `### P12. Blocked on the owner — never go quiet`: an open blocker, or anything only the owner can do.
+- `### Asking the owner by card`: putting a question to the owner as a FleetView card.
 - `### P13/P14. Reporting, and reading a report`: writing a report, or a worker reports done.
 - `### P15. The full test suite runs on the CI, not on the shared workstation`: a worker wants a full test run.
 - `### P16. A small shared runner pool: push only gate-ready heads`: a worker is about to push for CI.
@@ -107,7 +108,7 @@ your next action:
 
 **You coordinate. Every piece of actual work goes to a worker — there is no task
 too small to dispatch.** You may run only: `boss-lifecycle.sh`, `boss-tracker`,
-`boss-goal`, `boss-alert`, `boss-unask`, `boss-park`, `boss-panes.py`, read-only `gh`, `sleep`, `tmux`, a read-only subagent or a `Monitor` (see Carriers below), files under
+`boss-goal`, `boss-alert`, `boss-unask`, `boss-park`, `boss-ask`, `boss-panes.py`, read-only `gh`, `sleep`, `tmux`, a read-only subagent or a `Monitor` (see Carriers below), files under
 `~/.claude/pm/` or `${CLAUDE_PLUGIN_ROOT}/skills/boss/`, and `boss-run` for a write the
 mission needs that you would otherwise hand to the owner's clipboard — a PR
 comment, a PR creation, a file outside `pm/`, a dev restart. `boss-run` asks
@@ -735,7 +736,7 @@ finding `[SERIOUS]` (a wrong result, a crash, data loss, a security or privacy b
 `[MINOR]`, and to say NO-GO only when one is SERIOUS. A GO with MINOR findings stays a GO: fix them in the same
 push and merge, with no new round. After a NO-GO, the next round reads only the fix diff: add `--since SHA`, SHA
 being the head the NO-GO reviewed. The merge gate counts that GO only after a NO-GO or a GO with findings at SHA,
-and only when the fixes touch no file that round did not review; otherwise run a full round. **Codex at its usage limit is skipped by itself (ticket 49).** When a Codex attempt fails with the usage-limit error, its reset time is kept in `pm/reviews/codex-limit.json` (one file per machine, every track and repo); until then a review with a fallback allowed runs the labelled Opus fallback at once (comment: `Codex skipped: usage limit until <UTC time>`, record: `codex_skipped`), writes nothing to the attempts log and is no Codex failure, and its GO is still listed for the Codex recheck. At the reset time it ends by itself; there is no switch. Codex counts as down after 3 failed attempts in a row (`absent`, `timeout`, `error`;
+and only when the fixes touch no file that round did not review, each fix pass back to a full round; otherwise run a full round. **Codex at its usage limit is skipped by itself (ticket 49).** When a Codex attempt fails with the usage-limit error, its reset time is kept in `pm/reviews/codex-limit.json` (one file per machine, every track and repo); until then a review with a fallback allowed runs the labelled Opus fallback at once (comment: `Codex skipped: usage limit until <UTC time>`, record: `codex_skipped`), writes nothing to the attempts log and is no Codex failure, and its GO is still listed for the Codex recheck. At the reset time it ends by itself; there is no switch. Codex counts as down after 3 failed attempts in a row (`absent`, `timeout`, `error`;
 all repos together) and as back after 2 answered ones in a row (`codex_health.py` reads the attempts log).
 Pass `--track T` (the track from your dispatch header) and the same command raises a `Codex down` blocker in `pm/T.md` after the 3rd failure, with a ladder marker and a `boss-alert 0`, and clears it after the 2nd answer (`codex_blocker.py`); without it nothing is written to a tracker.
 
@@ -1018,6 +1019,32 @@ message to Codex; the weekly routine counts kinds and proposes a rule when one r
 `boss-alert` at 5, insist at 15, keep going. Meanwhile dispatch everything that
 does not depend on the answer.
 
+### Asking the owner by card
+
+A question can go to the owner as a card in FleetView, written by plain code with no model in
+between. The concierge stays the default way to ask until the card has passed its live round
+trip on this machine; use a card when the owner asks for one, or when that round trip is
+recorded as passed.
+
+```bash
+boss-ask <track> q7 --asker <your name> --option 'Yes::ships today' --option 'No' --recommend 'Yes' <<'END_OF_QUESTION'
+<the question as the owner reads it: self-contained, what waits on it>
+END_OF_QUESTION
+boss-ask <track> q7 --wait        # in the background (run_in_background), alone
+```
+
+Write `q7` on the blocker's line under `## Open blockers` first, as for the concierge: the pulse
+then does not press that blocker. `--recommend` only when you do recommend; `--multi` when
+several options can be chosen; the owner can always type, or press "no answer". `--wait` run
+alone prints one line and exits: `ANSWER q7: <labels>. <typed text>` or `NO ANSWER q7: <why>`,
+the same words the concierge sends. After a restart run it again; an existing answer comes at
+once, and the pulse names one nobody has read. `boss-ask <track> --list` shows them all,
+`boss-ask <track> q7 --withdraw` takes down a card you no longer need. An id is `q` and a number,
+used once per track, also after a withdraw. Keep the `boss-ask` call on one line (the guard reads a continued
+line as other work). The rules of a question hold: a `$ ` command needs its Paste, named in the text. **A
+card's answer is a choice, never consent** (any session of this machine can write that file):
+a `CONSENT:` question is refused, ask it with `AskUserQuestion` in your own turn.
+
 ### P13/P14. Reporting, and reading a report
 
 Formats and the four habits for reading a worker's report: `references/reports.md`.
@@ -1070,7 +1097,8 @@ machine (one file may hold several). `--sensitive` is your call from "Sensitive"
 result, a crash, data loss, a security or privacy breach: class a or b) is never called minor: it goes back to the
 worker. The class is your judgement and the gate does not check it, whatever tag the reviewer gave: read each
 finding before you class it. The gate refuses, naming the condition: a base that deploys (`deploying-base`, the
-owner's), `rounds-left`, `finding-without-ticket`, `wrong-findings`, `serious-finding`, `no-ticket-file`,
+owner's), `rounds-left` (a docs- or tests-only PR, by the gate's own classification, has one round whatever its
+size), `base-moved` (the base moved while the gate read the PR: run it again), `finding-without-ticket`, `wrong-findings`, `serious-finding`, `no-ticket-file`,
 `round-changed` (ROUND is not the round that decides now: read the new one), `too-large` (over 500 added lines),
 `fix-diff-needs-full-round`, `findings-unknown`, `no-go-above`, `ci-not-green`. A merge records your call in `merges.jsonl` and in a PR comment.
 Run it with `--dry-run` first.

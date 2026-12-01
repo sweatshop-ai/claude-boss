@@ -176,6 +176,29 @@ class FixDiffMerge(unittest.TestCase):
                           rnd(2, HEAD, "GO", since=SINCE, files=("f.py", "new.py")))
         self.assertEqual((got.exit, got.reason), (bm.EXIT_REFUSED, "fix-diff-needs-full-round"))
 
+    def chain(self, *files):
+        """A full NO-GO, then one fix pass per file list, each since the one before; the last is the GO of HEAD."""
+        heads = [SINCE] + [c * 40 for c in "123456"[:len(files) - 2]] + [HEAD]
+        got = [rnd(1, SINCE, "NO-GO", files=files[0], findings=1)]
+        for n, listed in enumerate(files[1:], 2):
+            got.append(rnd(n, heads[n - 1], "GO" if n == len(files) else "NO-GO", since=heads[n - 2],
+                           files=listed, findings=1))
+        return got
+
+    def test_a_chain_of_fix_rounds_on_the_files_of_the_full_round_merges(self):
+        got = self.decide(*self.chain(("f.py", "g.py"), ("f.py", "g.py"), ("g.py",)))
+        self.assertEqual((got.exit, got.reason, got.round), (bm.EXIT_MERGED, "codex-go", 3))
+
+    def test_a_file_no_full_round_read_does_not_count_further_down_the_chain(self):
+        for files in ((("a.py",), ("b.py",), ("b.py",)), (("a.py",), ("b.py",), ("b.py",), ("b.py",))):
+            with self.subTest(files=files):
+                got = self.decide(*self.chain(*files))
+                self.assertEqual((got.exit, got.reason), (bm.EXIT_REFUSED, "fix-diff-needs-full-round"))
+
+    def test_a_chain_that_reaches_no_full_round_does_not_count(self):
+        got = self.decide(*self.chain(("f.py",), ("f.py",), ("f.py",))[1:])
+        self.assertEqual((got.exit, got.reason), (bm.EXIT_REFUSED, "fix-diff-needs-full-round"))
+
     def test_a_round_at_sha_that_is_missing_or_has_no_file_list_needs_a_full_round(self):
         for rounds in ([rnd(2, HEAD, "GO", since=SINCE)],
                        [rnd(1, SINCE, "NO-GO", files=None, findings=1), rnd(2, HEAD, "GO", since=SINCE)]):

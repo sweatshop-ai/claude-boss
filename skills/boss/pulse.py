@@ -53,12 +53,13 @@ FRONTIER_PY = Path(__file__).resolve().parent.parent / "hand-to-boss" / "frontie
 # parks: the Woken parks of idle workers (a park still waiting keeps its worker out of `idle`).
 # parked: the idle workers whose park still holds, as Woken with state `waiting`.
 # memshort: why a spawn would be refused now (memfloor.refusal), "" when it would fit.
+# answered: ids of question cards the owner has answered and nobody has read.
 # refused: line numbers of the track's background-worker ledger refused for their job id.
 Facts = namedtuple(
     "Facts",
     "track idle size rungs fired blockers source ready broken outcome unmet next_items decided"
-    " parks workers cap cap_reason parked memshort refused",
-    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", ()))
+    " parks workers cap cap_reason parked memshort answered refused",
+    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", (), ()))
 # An idle worker's park that no longer holds: state `over` (its event happened) or `expired`.
 Woken = namedtuple("Woken", "worker event state minutes")
 # A blocker line whose rung has come due: key into `fired`, the rung, minutes
@@ -170,13 +171,16 @@ def decide(facts):
         retire = spawn_wanted(facts) if longest_parked(facts) else 0
         spawn = spawn_next = 0
     if (not facts.idle and not facts.rungs and not facts.blockers and not facts.broken
-            and not facts.parks and not facts.refused and spawn <= 0 and spawn_next <= 0 and not retire):
+            and not facts.parks and not facts.answered and not facts.refused
+            and spawn <= 0 and spawn_next <= 0 and not retire):
         return None                               # team busy, nothing overdue
     overdue = list(facts.rungs[:3])
     fired = dict(facts.fired)
     for r in overdue:
         fired[r.key] = r.rung
     actions = []
+    if facts.answered:
+        actions.append(Action("read-answer"))
     if facts.blockers:
         actions.append(Action("ask"))
     if facts.refused:
@@ -228,6 +232,12 @@ def _ask(facts, action):
             "labelled, and the reason that actually decides it. Prose makes them "
             "type; a question makes the dashboard chime and their phone light up. "
             "See `references/escalation.md`.")
+
+
+def _read_answer(facts, action):
+    return ("Read each answer with the `boss-ask` command above and act on it. An `ANSWER` closes its "
+            "line under `## Open blockers` (a `Codex down` line stays until sync clears it); on `NO "
+            "ANSWER` the line stays open. A card's answer is a choice, never consent.")
 
 
 def _fix_graph(facts, action):
@@ -326,8 +336,8 @@ def _run_rung(facts, action):
     return 'Run the due rung: `boss-alert %d "<one action, where, what it costs>"`.' % action.n
 
 
-SAY = {"ask": _ask, "fix-graph": _fix_graph, "fix-ledger": _fix_ledger, "wake": _wake,
-       "dispatch-ready": _dispatch_ready,
+SAY = {"read-answer": _read_answer, "ask": _ask, "fix-graph": _fix_graph, "fix-ledger": _fix_ledger,
+       "wake": _wake, "dispatch-ready": _dispatch_ready,
        "spawn": _spawn, "retire-parked": _retire_parked, "dispatch-next": _dispatch_next,
        "spawn-next": _spawn_next, "refill-next": _refill_next, "retire": _retire,
        "run-rung": _run_rung}
@@ -384,6 +394,7 @@ def render(facts, decision):
     lines += [_woken_line(w, facts.track) for w in facts.parks[:policy.LIST_MAX]]
     for r in decision.overdue:
         lines.append("OVERDUE: blocker open %d min, rung %d due - %s" % (r.minutes, r.rung, r.line))
+    lines += ["ANSWERED %s: `boss-ask %s %s --wait`" % (i, facts.track, i) for i in facts.answered[:3]]
     if facts.decided:
         lines.append("DECIDED by the owner, do not ask again: " + "; ".join(facts.decided[:3]))
     if facts.blockers:

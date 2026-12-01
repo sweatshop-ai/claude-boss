@@ -157,6 +157,30 @@ It never fires on its own. To see the frontier of any ticket folder:
 python3 skills/hand-to-boss/frontier.py path/to/issues
 ```
 
+## A question to the owner as a card
+
+`boss-ask` writes a question as a file; [FleetView](https://github.com/thinkingtoo/agentview)
+shows it as a card and writes the answer beside it. The files are in
+`$CLAUDE_CONFIG_DIR/pm/questions/<track>/`, one question each, always written through
+`boss-ask` or the page, never by hand:
+
+| File | Written by | Content |
+|---|---|---|
+| `<id>.json` | `boss-ask` | `{"v": 1, "id", "track", "sid", "asker", "asked_at", "text", "multi", "options": [{"label", "description"?, "recommended"?}]}` |
+| `<id>.answer.json` | FleetView, once | `{"v": 1, "id", "answered_at", "choices": [label], "text", "no_answer"}` |
+| `<id>.read` | `boss-ask --wait` | empty: the answer has been read |
+| `<id>.withdrawn` | `boss-ask --withdraw` | the question file, renamed: the card goes, the id stays taken |
+
+A question is open while it has no answer file. The page writes an answer while it holds an
+exclusive `flock` on `<track>/.lock`, as `boss-ask` does for a withdrawal, so a question is never
+both. Every file is put in place whole (written beside,
+then linked or renamed), so a reader never sees half of one. `sid` is the asking session, whose row
+rings; `--wait` rewrites it when another session, a restarted boss, takes the wait over.
+`recommended` is there only when the asker passed `--recommend`. `<id>` is `q` and a number (`q7`),
+and is used once per track. An answer settles a choice and is never consent for a
+gated action: any session of the machine can write the file. How the boss asks and waits:
+`### Asking the owner by card` in `skills/boss/SKILL.md`.
+
 ## The board
 
 Phase C reads a GitHub project board, and which board is yours, not this

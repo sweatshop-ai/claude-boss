@@ -133,6 +133,26 @@ class StuckBoss(PulseCase):
                              capture_output=True, text=True, env=env, timeout=20)
         self.assertEqual(res.stdout.strip(), "")
 
+    def test_waiting_on_a_card_does_not_hold_the_pulse(self):
+        self.tracker(blockers="- pick the org")
+        wait = {"status": "running", "type": "shell",
+                "command": "/opt/p/skills/boss/bin/boss-ask demo q7 --wait"}
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.tmp))
+        quoted = dict(wait, command='boss-ask "demo" q7 --wait        # in the background')
+        for tasks, speaks in (([wait], True), ([quoted], True), ([wait, {"status": "running"}], False),
+                              ([dict(wait, command=wait["command"] + "\nmake test")], False),
+                              ([dict(wait, command=wait["command"] + "# x;make test")], False),
+                              ([dict(wait, command=wait["command"] + "; make test")], False),
+                              ([dict(wait, command="boss-ask --wait demo q7;make")], False),
+                              ([dict(wait, command="boss-ask --wait demo q7&&make")], False)):
+            with self.subTest(tasks=tasks):
+                (self.tmp / "pm/.pulse" / (self.sid + ".json")).unlink(missing_ok=True)
+                payload = {"session_id": self.sid, "hook_event_name": "Stop",
+                           "stop_hook_active": False, "background_tasks": tasks}
+                res = subprocess.run([sys.executable, str(PULSE)], input=json.dumps(payload),
+                                     capture_output=True, text=True, env=env, timeout=20)
+                self.assertEqual(bool(res.stdout.strip()), speaks, res.stderr)
+
 
 def ticket(num, title, blocked="None (can start immediately)", status="ready-for-agent",
            claimed=None):
@@ -548,6 +568,48 @@ class Frontier(PulseCase):
         self.tracker(blockers="- waiting on the owner to pick the org")
         self.goal(next_="- do a thing (→ Ada)")
         self.assertEqual(self.pulse_with_team([], 2, holding=True, names=["Ada", "Bo"]), "")
+
+    def card(self, id, answered=False):
+        d = self.tmp / "pm" / "questions" / TRACK
+        d.mkdir(parents=True, exist_ok=True)
+        (d / (id + ".json")).write_text(json.dumps({"v": 1, "id": id}))
+        if answered:
+            (d / (id + ".answer.json")).write_text(json.dumps({"v": 1, "id": id, "choices": ["Yes"]}))
+
+    def test_a_blocker_with_an_open_card_is_not_asked_again(self):
+        self.tracker(blockers="- q7 waiting on the owner to pick the org")
+        self.card("q7")
+        self.goal(next_="- do a thing (→ Ada)")
+        self.assertEqual(self.pulse_with_team([], 2, names=["Ada", "Bo"]), "")
+
+    def test_a_card_for_another_question_does_not_silence_a_blocker(self):
+        self.tracker(blockers="- q70 waiting on the owner to pick the org")
+        self.card("q7")
+        self.assertIn("without asking", self.pulse_with_team([], 2, names=["Ada", "Bo"]))
+
+    def test_an_answered_card_whose_blocker_is_still_open_says_how_to_read_it(self):
+        self.tracker(blockers="- q7 waiting on the owner to pick the org")
+        self.card("q7", answered=True)
+        self.goal(next_="- do a thing (→ Ada)")
+        out = self.pulse_with_team([], 2, names=["Ada", "Bo"])
+        self.assertIn("ANSWERED q7: `boss-ask %s q7 --wait`" % TRACK, out)
+        self.assertNotIn("without asking", out)
+
+    def test_an_answered_card_has_no_rung_to_post(self):
+        t0 = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() - 3600))
+        self.tracker(blockers="- q7 pick the org T+0 %s" % t0)
+        self.card("q7", answered=True)
+        out = self.pulse_with_team([], 2, names=["Ada", "Bo"])
+        self.assertIn("ANSWERED q7", out)
+        self.assertNotIn("boss-alert", out)
+
+    def test_an_answer_already_read_is_not_announced_again(self):
+        self.tracker(blockers="- q7 waiting on the owner to pick the org")
+        self.card("q7", answered=True)
+        (self.tmp / "pm" / "questions" / TRACK / "q7.read").touch()
+        self.goal(next_="- do a thing (→ Ada)")
+        out = self.pulse_with_team([], 2, names=["Ada", "Bo"])
+        self.assertIn("without asking", out)       # read, and the blocker line was left open
 
     def test_idle_workers_still_get_work_while_the_concierge_holds_a_question(self):
         self.tracker(blockers="- waiting on the owner to pick the org")
