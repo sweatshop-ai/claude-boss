@@ -20,7 +20,8 @@ Silence stays the default. The pulse fires ONLY when all of these hold:
   * the session is a registered boss with a track          (marker file)
   * that track has an objective and it is OPEN             (<track>.goal.md)
   * no Stop hook already blocked this turn                 (stop_hook_active)
-  * no background work of the boss is still running        (background_tasks)
+  * no background work of the boss is still running        (background_tasks; a `boss-ask
+    --wait` alone does not count)
   * the rate limits allow it                               (60 s / 12 per hour)
   * the boss is not already asking something              (registry `waitingFor`)
   * AND there is something concrete: a worker of this boss is idle, an
@@ -39,12 +40,14 @@ when this was installed are unaffected until someone runs `boss-goal init`.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ask  # noqa: E402
 import boss_store  # noqa: E402
 import codex_blocker  # noqa: E402
 import fleet  # noqa: E402
@@ -265,7 +268,7 @@ def draw_graph(track):
             pass
 
 
-def open_blockers(body):
+def open_blockers(body, carded=()):
     """Every line under `## Open blockers` that is an entry, newest last.
 
     `due_rungs` below answers "is a rung overdue". This answers the blunter
@@ -273,11 +276,15 @@ def open_blockers(body):
     needs a T+0 timestamp the boss must have written; this needs nothing but
     the line existing, which is the point — the failure being fixed is a boss
     that never armed a timer.
+
+    A line naming a question in `carded` (ids with a card nobody has read the answer
+    of) is asked already.
     """
     if body is None:
         return []
     decided = _decided_entries(body)
-    return [b[:160] for b in tracker.open_blockers(body) if b not in decided]
+    return [b[:160] for b in tracker.open_blockers(body)
+            if b not in decided and not any(park.names_question(b, i) for i in carded)]
 
 
 def _decided_entries(body):
@@ -351,7 +358,19 @@ TPLUS = re.compile(r"T\+0[^0-9]{0,12}(\d{4}-\d{2}-\d{2})?[T ]?(\d{2}):(\d{2})")
 _UNREAD = object()
 
 
-def due_rungs(track, fired, body=_UNREAD):
+def card_wait(command):
+    """Is this background command `boss-ask <track> <id> --wait` and nothing else?"""
+    command = re.sub(r"(?<![^ \t])#[^\n]*\Z", "", command.strip())    # a trailing comment only
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)    # `q7;make` is three words
+        lex.whitespace_split, lex.commenters = True, ""
+        words = list(lex)                               # a newline's next command stays a word
+    except ValueError:
+        return False
+    return len(words) == 4 and os.path.basename(words[0]) == "boss-ask" and "--wait" in words[1:]
+
+
+def due_rungs(track, fired, body=_UNREAD, answered=()):
     """Open blockers in the tracker whose next escalation rung has come due.
 
     `body` is the tracker text a caller already read (None: it could not be);
@@ -364,6 +383,8 @@ def due_rungs(track, fired, body=_UNREAD):
     now = time.localtime()
     due = []
     for line in tracker.blocker_lines(body):
+        if any(park.names_question(line, i) for i in answered):
+            continue                              # decided on its card: read it, post nothing
         if tracker.has_marker(line):
             # boss-ladder.timer owns this line and posts its rungs from a user
             # timer, with no boss turn. Telling the boss to post it too is a
@@ -481,7 +502,8 @@ def main():
     # "Session is done" vs "session is paused waiting for background work" — the
     # runtime hands us the difference, so use it instead of guessing.
     for t in payload.get("background_tasks") or []:
-        if (t.get("status") or "").lower() in ("running", "pending"):
+        # a wait on a card is not work: the team is still the boss's to run
+        if (t.get("status") or "").lower() in ("running", "pending") and not card_wait(t.get("command") or ""):
             return held("background-tasks")
 
     now, st = gate(sid)
@@ -497,8 +519,10 @@ def main():
     idle, size, names = team(sid)
     fired = dict(st.get("rungs") or {})
     tracker_text = boss_store.read_tracker(track)  # once per Stop, both consumers share it
-    rungs = due_rungs(track, fired, tracker_text)
-    blockers = [] if concierge_holding(sid) else open_blockers(tracker_text)
+    cards = ask.cards(track)
+    answered = tuple(sorted(i for i, state in cards.items() if state == "answered"))
+    rungs = due_rungs(track, fired, tracker_text, answered)
+    blockers = [] if concierge_holding(sid) else open_blockers(tracker_text, cards)
     decided = decided_blockers(tracker_text)
     source = objective.tickets_source(body)
     ready, done, broken = read_graph(source, track) if source else ([], [], None)
@@ -506,12 +530,15 @@ def main():
         draw_graph(track)
     idle, woken, parked = woken_parks(sid, track, idle, done, tracker_text)
     cap, cap_reason = objective.workers_cap(body) or (None, "")
+    refused = tuple(boss_store.bg_refused(track))
     facts = pulse.Facts(
         track=track, idle=idle, size=size, rungs=rungs, fired=fired,
         blockers=blockers, decided=decided, source=source, ready=ready, broken=broken,
         outcome=objective.section(body, "Outcome"), unmet=objective.unmet(body),
         next_items=objective.next_items(body), parks=woken, parked=parked,
-        workers=None if names is None else tuple(names), cap=cap, cap_reason=cap_reason)
+        answered=answered,
+        workers=None if names is None or refused else tuple(names), cap=cap, cap_reason=cap_reason,
+        refused=refused)
     if pulse.spawn_wanted(facts) > 0:
         facts = facts._replace(memshort=memory_short(sid))   # one meminfo read, only when a spawn may follow
     decision = pulse.decide(facts)

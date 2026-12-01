@@ -891,6 +891,43 @@ class RoundsOut(Base):
                 self.assertEqual(self.run_out(), 7, self.err)
                 self.assertEqual(self.merges(), [])
 
+    # ------------------------------------------------- docs and tests only, one round (ticket 12) ----
+    def one_round_of(self, *files, additions=200, deploy=GOOD_DEPLOY, listed=None):
+        """One NO-GO on a PR of `additions` lines that owns `files`."""
+        self.gh.set_pr(additions=additions)
+        self.gh.configure(api=[{"raw": deploy_answer(deploy)}, listed or {"raw": compare_answer(*files)}])
+        self.no_go(1)
+
+    def test_a_docs_or_tests_only_pr_has_a_limit_of_one_round(self):
+        for files, additions, sensitive in ((("docs/a.md", "README.md"), 200, False),
+                                            (("tests/test_a.py",), 500, False), (("tests/test_a.py",), 50, True)):
+            with self.subTest(files=files, additions=additions, sensitive=sensitive):
+                self.one_round_of(*files, additions=additions)
+                self.assertEqual(self.run_out(sensitive=sensitive, dry_run=True), 0, self.err)
+                self.assertEqual((self.last()["rounds_out"]["limit"], self.last()["rounds_out"]["rounds"]), (1, 1))
+        self.assertEqual({c.argv[1] for c in self.gh_calls("api") if "/compare/" in c.argv[1]},
+                         {"repos/%s/compare/%s...%s" % (REPO, BASE_SHA, HEAD)})
+
+    def test_a_pr_that_is_not_docs_or_tests_only_keeps_the_limit_of_its_size(self):
+        for name, kw in (("code", dict(files=("docs/a.md", "src/a.py"))),
+                         ("an instruction file", dict(files=("skills/x/SKILL.md",))),
+                         ("a rename out of the code", dict(files=(("docs/a.md", "src/a.py"),))),
+                         ("no test_paths", dict(files=("docs/a.md",),
+                                                deploy={"version": 1, "non_deploying": ["main"]})),
+                         ("no compare", dict(files=(), listed={"rc": 1, "err": "HTTP 502"}))):
+            with self.subTest(name):
+                files = kw.pop("files")
+                self.one_round_of(*files, **kw)
+                self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 3")
+
+    # ------------------------------------------------- the size and the base's commit (ticket 14) ----
+    def test_a_base_that_moved_while_the_size_was_read_refuses_before_anything_is_posted(self):
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                self.no_go()
+                self.gh.configure(ref=[{}, {"raw": json.dumps({"object": {"sha": MOVED_SHA}})}])
+                self.assertRefused(self.run_out(dry_run=dry_run), 3, "base-moved")
+
     def test_the_flags_that_go_together(self):
         for kw in (dict(rounds_out=1, minor=[], sensitive=False),
                    dict(rounds_out=1, minor=self.minor(), sensitive=None),

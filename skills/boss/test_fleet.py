@@ -248,6 +248,20 @@ class BackgroundWorkers(unittest.TestCase):
                     self.row("s-bo", "Bo", job="old"), self.row("s-bo", "Bo", job="new"))
         self.assertEqual([s.job for s in self.view() if s.job], ["new"])
 
+    def test_a_row_whose_job_id_is_not_a_plain_word_is_refused_and_its_line_named(self):
+        bad = ["j7.1", "j:7", "j7; true", "--help", "j" * 41]
+        self.ledger(self.row("s-ok", "Ok", job="a-B_9" + "j" * 35), "{not json\n",
+                    *[self.row("s-%d" % i, "Bo", job=j) for i, j in enumerate(bad)])
+        self.assertEqual([s.pane.mirror for s in self.view() if s.job], ["Ok"])
+        self.assertEqual(boss_store.bg_refused("alpha", cfg=self.cfg), [3, 4, 5, 6, 7])
+        self.assertEqual(boss_store.bg_refused("beta", cfg=self.cfg), [])
+
+    def test_only_the_last_row_of_a_sid_is_judged(self):
+        self.ledger(self.row("s-bo", "Bo", job="old"), self.row("s-bo", "Bo", job="j.1"),
+                    self.row("s-cy", "Cy", job="c.1"), self.row("s-cy", "Cy", job="new"))
+        self.assertEqual([s.job for s in self.view() if s.job], ["new"])
+        self.assertEqual(boss_store.bg_refused("alpha", cfg=self.cfg), [2])
+
     def test_no_pane_id_finds_no_background_seat(self):
         self.ledger(self.row("s-bo", "Bo"))
         self.assertIsNone(fleet.seat_of(self.view(bg("s-bo", "Bo")), pane=""))

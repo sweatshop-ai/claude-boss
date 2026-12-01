@@ -2,7 +2,7 @@
 
 **Claimed by:** Otilia 2026-12-01 19:32
 
-**Status:** in-progress
+**Status:** in-progress (code merged: claude-boss PR 193 as 06bcc68, agentview PR 59 as 26b139c; the live round trip is the one box left)
 
 **Blocked by:** none
 
@@ -33,16 +33,23 @@ New path:
 
 ## Done when
 
-- [ ] The question and answer file format is written down once (README of the boss plugin
+- [x] The question and answer file format is written down once (README of the boss plugin
       and agentview), with the `boss-ask` CLI writing it (tests)
-- [ ] FleetView shows an open question as a card with options, free text and "no answer";
+- [x] FleetView shows an open question as a card with options, free text and "no answer";
       a click writes the answer file; the card closes (tests in agentview, no browser test
       on the laptop)
-- [ ] An open card rings the waiting chime for the asking session (test on `flags`)
-- [ ] The boss gets the answer without the owner doing anything else: a `Monitor` line or a
+- [x] An open card rings the waiting chime for the asking session (test on `flags`)
+- [x] The boss gets the answer without the owner doing anything else: a `Monitor` line or a
       pulse line, tested with a fixture answer
-- [ ] Recommended appears only when the asker set it (test)
+- [x] Recommended appears only when the asker set it (test)
 - [ ] One live round trip on this machine: a boss asks, the owner clicks, the boss reads the
       answer (owner's click needed; done after the code is merged)
-- [ ] SKILL.md and references/concierge.md say how to ask; the concierge spawn stays until the
+- [x] SKILL.md and references/concierge.md say how to ask; the concierge spawn stays until the
       live round trip passes, then a follow-up ticket retires it
+
+## Evidence (Otilia, 2026-12-01)
+
+- Boxes 1, 4, 5, 7: merged claude-boss PR 193 (CI green on db0e386); `test_ask.py` 24 passed, `test_boss_pulse.py` 62 passed, `test_boss_guard.py` 69 passed, run in the Otilia worktree with `ask.__file__` = `/home/tiroir/Projects/boss-plugin-wt/Otilia/skills/boss/ask.py`. Format in README "Questions"; SKILL.md "### Asking the owner by card"; references/concierge.md.
+- Boxes 2, 3: merged agentview PR 59 (26b139c, head ad0786a): `test_questions` 16, `test_question_card_js` 8, `test_flags` 19 (the flags test for the ringing card), `test_paste`, `test_roster_route`, `test_tiroir_origins`, `test_columns` all OK, with `questions.__file__` in the Otilia worktree; browser check on t-compute (2 cards, no HTML injected, draft and focus survive a poll, single, multi and no-answer clicks write the files, no page errors).
+- Left: the live round trip (needs the running FleetView on 26b139c and the owner's click). Follow-ups: 15, 16, 18, 20, 22, 23.
+

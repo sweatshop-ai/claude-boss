@@ -2,7 +2,7 @@
 
 **Claimed by:** Janusz 2026-12-01 20:12
 
-**Status:** in-progress
+**Status:** done (PR 197, merge 1e9c6c9, 0.37.1)
 
 **Blocked by:** none
 
@@ -15,7 +15,7 @@ more than the rule does, never less. Found by review round 1 of PR 192.
 
 ## Done when
 
-- [ ] A PR whose own files are all docs or tests (the gate's own classification) has a limit of one round (test)
+- [x] A PR whose own files are all docs or tests (the gate's own classification) has a limit of one round (test)
 
 ## For the owner: the count against review-by-risk rule 3
 

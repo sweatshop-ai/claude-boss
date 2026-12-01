@@ -2,7 +2,7 @@
 
 **Claimed by:** Janusz 2026-12-01 20:12
 
-**Status:** in-progress
+**Status:** done (PR 197, merge 1e9c6c9, 0.37.1)
 
 **Blocked by:** none
 
@@ -15,5 +15,5 @@ tip first read. A live run still refuses the merge with `base-moved`. Found by r
 
 ## Done when
 
-- [ ] The decision's size is the one against the base commit the gate pins, or a moved base is refused before
+- [x] The decision's size is the one against the base commit the gate pins, or a moved base is refused before
       anything is posted (test)
