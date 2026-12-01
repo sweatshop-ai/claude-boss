@@ -4,6 +4,10 @@
 
 - **Three follow-ups of the merge gate (headless-workers 12, 13, 14, 2026-12-01).** `--rounds-out` asked three rounds of a docs- or tests-only PR of 100 lines or more (or one called sensitive), which review-by-risk gives one pass: its limit is now 1, by the gate's own classification against the pinned base; a compare that cannot be read leaves the limit of its size. A chain of fix passes was checked one round back, so a file no full round had read could count two passes later: each pass is now checked down to a full round, for a GO and for `--rounds-out`. The PR's size is read from `gh pr view`, which follows a moving base: the base's tip is read again after it, and a moved base refuses (`base-moved`) before any comment, under `--dry-run` too.
 
+## 0.37.0
+
+- **A question to the owner as a card (headless-workers 11, 2026-12-01).** `boss-ask <track> <id>` writes a question as a file that FleetView shows as a card; the click writes the answer file and `boss-ask <track> <id> --wait` prints `ANSWER <id>: ...`, the concierge's words. The pulse does not press a blocker whose card is unread, names an answered card nobody has read, and a background `--wait` does not hold it. A card's answer is never consent. The concierge stays the default until the live round trip passes (ticket 16 retires it).
+
 ## 0.35.1
 
 - **No more `team-line` (the owner, 2026-12-01).** The owner does not read the per-turn status line, and it cost 8.4–18.5% of all spend from 16 Nov to 1 Dec: the extra call each turn plus the paragraph AgentView's `turn_line.py` injected into every prompt. Those hooks are gone from the owner's settings; the boss skill no longer asks for the call or counts open items in it. The chime is unaffected: FleetView reads the waiting/ready flag from the transcript.
