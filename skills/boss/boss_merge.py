@@ -69,16 +69,18 @@ have run out merges with its open findings filed as tickets. It is looked at onl
 is a posted NO-GO (any other answer for the head stands; a GO merges as it always did), and it holds only if: that
 round is ROUND, the one whose findings the boss read (a later one on the same head has other findings); the base
 is listed in `non_deploying`; no NO-GO stands above that round; a round of a fix diff (`since`) counts as it would for a GO
-(it touches no file the round before did not review); the PR adds at most 500 lines (larger is split, not merged); the record counts the round's `FINDING:` lines; every
+(it touches no file the round before did not review, and so on down to a full round); the PR adds at most 500 lines (larger is split, not merged); the record counts the round's `FINDING:` lines; every
 one of them, by its number in the order the review posted them, is given once as `--minor N:c|d=TICKET.md` (classes of
 SKILL.md; `a` or `b` is a serious defect and refuses) with a ticket that is an existing `.md` file; and the PR's rounds
 that gave a verdict on this base have reached the limit of its size (1 under 100 added lines and `--sensitive no`,
-else 3). The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
+else 3; and 1 whatever the size when every file the PR changes against the pinned base is docs or a test by rule 2's
+`files_problem`, a compare that cannot be read leaving the limit of its size). The base's tip is read again after the
+PR's size, and a base that moved refuses as `base-moved`. The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
 `rounds_out` of its `merges.jsonl` lines and in a PR comment posted before the merge (no comment, no merge). No GO
 round is written, so a later run without the flag still refuses. CI, the merge queue, the base's tip and the head pin
 are the gate's, as on every path. A waived round is not a review and is not counted. The comment is posted before
 the base's tip is read again, so it stays if the merge then does not happen. The reason of a merge is
-`rounds-out-minor`; the refusals are `round-changed`, `fix-diff-needs-full-round`, `too-large`, `deploying-base`, `no-go-above`, `findings-unknown`, `wrong-findings`,
+`rounds-out-minor`; the refusals are `base-moved`, `round-changed`, `fix-diff-needs-full-round`, `too-large`, `deploying-base`, `no-go-above`, `findings-unknown`, `wrong-findings`,
 `finding-without-ticket`, `serious-finding`, `no-ticket-file`, `rounds-left` and `comment-failed`.
 """
 from __future__ import annotations
@@ -204,19 +206,25 @@ def _valid(r: Round, owner: tuple[str, int]) -> dict | None:
 
 
 def _fix_diff_counts(rec: dict, rounds: list[Round], owner: tuple[str, int]) -> bool:
-    """Does the GO of a fix pass (`since` set) count as a GO for its head? Only when the highest round below it that
+    """Does the GO of a fix pass (`since` set) count as a GO for its head? Only when every link of its chain holds,
+    down to a full round (ticket headless-workers 13): the round answered may itself be a fix pass, and is then held
+    to the same rule, so each pass's files are among the full round's. A link holds only when the highest round below it that
     decided on the head `since`, against the same base, was a NO-GO or a GO with findings, and the fix diff touches
     no file outside the files that round reviewed. A round at `since` that is missing or keeps no file list (one
     written before ticket 46) does not let it count: the head then needs a full round."""
-    at = [x for r in rounds if r.number is not None and r.number < rec["round"]
-          and (x := _valid(r, owner)) is not None and x["head_sha"] == rec["since"] and x["base"] == rec["base"]
-          and (x["status"] == "posted" or (x["status"] == "post-failed" and x["verdict"] == "NO-GO"))]
-    if not at:
-        return False
-    prior = max(at, key=lambda x: x["round"])
-    answered = prior["verdict"] == "NO-GO" or (prior.get("findings") or 0) > 0
-    return answered and prior.get("files") is not None and rec.get("files") is not None \
-        and set(rec["files"]) <= set(prior["files"])
+    while "since" in rec:       # ends: each link goes to a lower round number
+        at = [x for r in rounds if r.number is not None and r.number < rec["round"]
+              and (x := _valid(r, owner)) is not None and x["head_sha"] == rec["since"] and x["base"] == rec["base"]
+              and (x["status"] == "posted" or (x["status"] == "post-failed" and x["verdict"] == "NO-GO"))]
+        if not at:
+            return False
+        prior = max(at, key=lambda x: x["round"])
+        answered = prior["verdict"] == "NO-GO" or (prior.get("findings") or 0) > 0
+        if not (answered and prior.get("files") is not None and rec.get("files") is not None
+                and set(rec["files"]) <= set(prior["files"])):
+            return False
+        rec = prior
+    return True
 
 
 class Decision(NamedTuple):
@@ -773,14 +781,28 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
         if not (m.ticket.endswith(".md") and os.path.isfile(m.ticket)):
             return refuse("no-ticket-file", "finding %d: %s is not a .md file on disk" % (m.n, m.ticket))
     added = read_additions(repo, seen.number, seen.head, seen.base, io_timeout)
+    # `gh pr view` counts against the base as it is now, not as pinned: a base that took in part of the PR since shrinks
+    # the count. Refused here, before any comment, and under --dry-run too (ticket headless-workers 14)
+    tip = read_base_sha(repo, seen.base, io_timeout)
+    if tip != seen.base_sha:
+        return refuse("base-moved", "%s was %s when read, %s after the PR's size; run again" % (
+            seen.base, seen.base_sha[:12], tip[:12]))
     if added > SPLIT_PR:
         return refuse("too-large", "%d added lines: over %d is split, not merged this way" % (added, SPLIT_PR))
     limit = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS
+    limit_note = ""
+    if limit > SMALL_ROUNDS:        # a docs/tests-only PR gets one pass whatever its size (ticket headless-workers 12)
+        own = read_compare(repo, seen.base_sha, seen.head, io_timeout, OWN_STATUSES)
+        why = "%s: %s" % (own.problem, own.note) if own.problem else files_problem(own.files, deploy)
+        if why is None:
+            limit = SMALL_ROUNDS
+        else:
+            limit_note = "; not the docs/tests-only limit: " + why
     done = sum(1 for r in rounds if (rec := _valid(r, owner)) is not None and rec["base"] == seen.base
                and rec["verdict"] is not None and rec["status"] not in NOT_A_REVIEW and rec.get("kind") != "waived")
     if done < limit:
-        return refuse("rounds-left", "%d of %d rounds used (%d added lines, sensitive %s)" % (
-            done, limit, added, "yes" if sensitive else "no"))
+        return refuse("rounds-left", "%d of %d rounds used (%d added lines, sensitive %s)%s" % (
+            done, limit, added, "yes" if sensitive else "no", limit_note))
     call = {"findings": [{"n": m.n, "class": m.cls, "ticket": m.ticket} for m in sorted(minor)],
             "sensitive": sensitive, "added": added, "rounds": done, "limit": limit}
     return Decision(EXIT_MERGED, ROUNDS_OUT_REASON, got.round, got.kind), "", call
