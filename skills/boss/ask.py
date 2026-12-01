@@ -27,6 +27,7 @@ import re
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 import boss_store
 from owner_command import needs_paste
@@ -45,13 +46,14 @@ class Refused(Exception):
     pass
 
 
-def questions_dir(track, cfg=None):
-    return boss_store.pm_dir(cfg) / "questions" / track
+def questions_dir(track, cfg=None, pm=None):
+    """`pm`: the track directory itself, when a caller (the ladder timer) is pointed away from the default."""
+    return (Path(pm) if pm else boss_store.pm_dir(cfg)) / "questions" / track
 
 
-def paths(track, id, cfg=None):
+def paths(track, id, cfg=None, pm=None):
     """The question, answer and read-mark files of one question."""
-    d = questions_dir(track, cfg)
+    d = questions_dir(track, cfg, pm)
     return d / (id + ".json"), d / (id + ".answer.json"), d / (id + ".read")
 
 
@@ -59,8 +61,8 @@ def withdrawn_path(question):
     return question.with_suffix(".withdrawn")
 
 
-def ids(track, cfg=None):
-    return sorted(p.stem for p in questions_dir(track, cfg).glob("*.json") if ID_RE.match(p.stem))
+def ids(track, cfg=None, pm=None):
+    return sorted(p.stem for p in questions_dir(track, cfg, pm).glob("*.json") if ID_RE.match(p.stem))
 
 
 def write_whole(path, body, new=False):
@@ -100,9 +102,9 @@ def answer_line(id, answer):
     return "%s %s: %s" % (head, id, ". ".join(s for s in said if s))
 
 
-def read_answer(track, id, cfg=None):
+def read_answer(track, id, cfg=None, pm=None):
     """The answer, or None while there is none."""
-    path = paths(track, id, cfg)[1]
+    path = paths(track, id, cfg, pm)[1]
     try:
         answer = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -214,14 +216,14 @@ def withdraw(track, id):
             raise Refused(answered)
 
 
-def cards(track, cfg=None):
+def cards(track, cfg=None, pm=None):
     """{id: "open" | "answered"} for the questions whose answer nobody has read yet."""
     out = {}
-    for id in ids(track, cfg):
-        _, answer, read = paths(track, id, cfg)
+    for id in ids(track, cfg, pm):
+        _, answer, read = paths(track, id, cfg, pm)
         if not read.exists():
             try:
-                out[id] = "open" if read_answer(track, id, cfg) is None else "answered"
+                out[id] = "open" if read_answer(track, id, cfg, pm) is None else "answered"
             except Refused:
                 pass                # one that cannot be read is no card: its blocker is pressed again
     return out
