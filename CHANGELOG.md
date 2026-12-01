@@ -4,6 +4,10 @@
 
 - **The gate merges a PR whose review rounds ran out (headless-workers 08, 2026-12-01).** The skill said such a PR merges with its open findings as tickets, while `boss_merge.py` refused any head without a GO, so one PR had to be merged by hand. `--rounds-out --sensitive yes|no --minor N:c|d=TICKET.md` merges a posted NO-GO on the live head only when the base is listed as non-deploying, CI is green, the PR has used the rounds its size allows (1 under 100 added lines and not sensitive, else 3), and every `FINDING:` line of that round is classed far-fetched or tests/docs/style and names a ticket file that exists. A finding classed a or b, a deploying base, rounds left or a missing ticket refuse, each by name. The class is the boss's judgement, not the reviewer's tag; it is recorded in `merges.jsonl` and in a PR comment posted before the merge. No GO round is written. A deploying branch still needs the owner, and `boss-run` still refuses `gh pr merge`.
 
+## 0.34.0
+
+- **The workers watch sees background workers (headless-workers 04, 2026-12-01).** A `claude --bg` worker has no pane, so a hung or erroring one raised nothing. `boss-workers-watch` now lists the workers of every `pm/<track>.bg-workers` ledger and reads each with `claude logs`, with or without a tmux server: `api-error`, `api-retrying`, `permission-prompt` and `frozen` as for panes, and `gone` (ledger line there, session not) in place of `at-shell`. New file `routines/boss-bg-screen.py`: `claude logs` prints the terminal stream, where words are placed by cursor moves, so deleting escape codes would glue them; it draws the stream on a grid. A run that cannot read a worker keeps an alerted condition and starts an unalerted count over.
+
 ## 0.33.1
 
 - **The pulse names a background worker (headless-workers 03, 2026-12-01).** An idle `claude --bg` worker read as `Name ()` and the retire advice asked for a pane it does not have. It now reads `Name (bg:<jobId>)`, and the advice gives `boss-lifecycle.sh retire bg:<jobId>`, which ticket 02 builds. Parks on such a worker and the memory floor already counted it through the fleet view; tests now cover both.

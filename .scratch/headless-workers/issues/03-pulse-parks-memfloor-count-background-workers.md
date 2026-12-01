@@ -2,7 +2,7 @@
 
 **Claimed by:** Otilia 2026-12-01 19:05
 
-**Status:** in-progress
+**Status:** done (PR 190, merged ed49e61)
 
 **Blocked by:** 01
 
@@ -15,5 +15,5 @@
 
 ## Done when
 
-- [ ] Fixture tests: an idle `bg` worker gets the idle nudge, a busy one does not; a park on a
+- [x] Fixture tests: an idle `bg` worker gets the idle nudge, a busy one does not; a park on a
       `bg` worker holds; memfloor counts its RSS

@@ -2,7 +2,7 @@
 
 **Claimed by:** Bilal 2026-12-01 19:05
 
-**Status:** in-progress
+**Status:** done (PR 191, merged as 5314614)
 
 **Blocked by:** 01
 
@@ -14,4 +14,8 @@
 
 ## Done when
 
-- [ ] Fixture screens from `claude logs` trigger the same conditions as the pane fixtures
+- [x] Fixture screens from `claude logs` trigger the same conditions as the pane fixtures
+  - Evidence: `python3 skills/boss/test_workers_watch.py` on head 9c44dce: "Ran 38 tests, OK";
+    CI `pytest: completed success` on the same head.
+  - Limit: only the permission dialog and working screen fixtures are a real stream; the API error
+    and retry screens are drawn by hand (ticket 09).

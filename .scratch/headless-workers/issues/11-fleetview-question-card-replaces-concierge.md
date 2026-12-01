@@ -1,6 +1,8 @@
 # 11: A FleetView question card replaces the concierge session
 
-**Status:** ready
+**Claimed by:** Otilia 2026-12-01 19:32
+
+**Status:** in-progress
 
 **Blocked by:** none
 
