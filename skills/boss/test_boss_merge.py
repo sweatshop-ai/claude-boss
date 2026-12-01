@@ -684,8 +684,9 @@ class RoundsOut(Base):
     def minor(self, *classes, ticket=None):
         return ["%d:%s=%s" % (i, c, ticket or self.ticket) for i, c in enumerate(classes or ("c", "d"), 1)]
 
-    def run_out(self, minor=None, sensitive=False, **kw):
-        return self.run_gate(rounds_out=True, minor=self.minor() if minor is None else minor,
+    def run_out(self, minor=None, sensitive=False, round=None, **kw):
+        latest = max((int(p.stem[5:]) for p in self.pr_dir.glob("round*.json")), default=1)
+        return self.run_gate(rounds_out=round or latest, minor=self.minor() if minor is None else minor,
                              sensitive=sensitive, **kw)
 
     def comments(self):
@@ -752,7 +753,7 @@ class RoundsOut(Base):
                 self.assertRefused(self.run_out(), 3, "ci-not-green")
 
     def test_rounds_left_refuses(self):
-        for additions, sensitive, limit in ((100, False, 3), (500, False, 3), (99, True, 3), (900, False, 3)):
+        for additions, sensitive, limit in ((100, False, 3), (500, False, 3), (99, True, 3)):
             with self.subTest(additions=additions, sensitive=sensitive):
                 self.gh.set_pr(additions=additions)
                 self.no_go(1)
@@ -768,6 +769,27 @@ class RoundsOut(Base):
         self.no_go(2)
         self.no_go(3)
         self.assertRefused(self.run_out(), 3, "rounds-left", "2 of 3")
+
+    def test_a_later_round_than_the_one_classed_refuses(self):
+        self.gh.set_pr(additions=200)
+        for n in (1, 2, 3, 4):
+            self.no_go(n)
+        self.assertRefused(self.run_out(round=3), 3, "round-changed", "round 4")
+
+    def test_a_pr_over_500_added_lines_is_not_merged_this_way(self):
+        self.gh.set_pr(additions=501)
+        for n in (1, 2, 3):
+            self.no_go(n)
+        self.assertRefused(self.run_out(), 3, "too-large")
+
+    def test_a_fix_round_that_touched_an_unreviewed_file_refuses(self):
+        self.gh.set_pr(additions=200)
+        self.no_go(1, head_sha=OTHER, files=["a.py"])
+        self.no_go(2, head_sha=OTHER, files=["a.py"])
+        self.no_go(3, since=OTHER, files=["a.py", "b.py"])
+        self.assertRefused(self.run_out(), 3, "fix-diff-needs-full-round")
+        self.no_go(3, since=OTHER, files=["a.py"])
+        self.assertEqual(self.run_out(dry_run=True), 0, self.err)
 
     def test_the_comment_goes_before_the_base_is_read_again(self):
         self.no_go()
@@ -827,7 +849,7 @@ class RoundsOut(Base):
     def test_a_no_go_on_a_later_round_of_another_head_refuses(self):
         self.no_go(1)
         self.put(2, verdict="NO-GO", status="head-moved", head_sha=OTHER, findings=1)
-        self.assertRefused(self.run_out(), 3, "no-go-above", "round 2")
+        self.assertRefused(self.run_out(round=1), 3, "no-go-above", "round 2")
 
     def test_a_go_on_the_head_merges_as_always_and_records_no_class_call(self):
         self.put(1)
@@ -844,14 +866,16 @@ class RoundsOut(Base):
                 self.assertEqual(self.merges(), [])
 
     def test_the_flags_that_go_together(self):
-        for kw in (dict(rounds_out=True, minor=[], sensitive=False),
-                   dict(rounds_out=True, minor=self.minor(), sensitive=None),
+        for kw in (dict(rounds_out=1, minor=[], sensitive=False),
+                   dict(rounds_out=1, minor=self.minor(), sensitive=None),
                    dict(minor=self.minor()), dict(sensitive=False),
-                   dict(rounds_out=True, minor=self.minor(), sensitive=False, since=OTHER),
-                   dict(rounds_out=True, minor=self.minor(), sensitive=False, merged_since=OTHER),
-                   dict(rounds_out=True, minor=["c=x.md"], sensitive=False),
-                   dict(rounds_out=True, minor=["1:e=x.md"], sensitive=False),
-                   dict(rounds_out=True, minor=["1:c="], sensitive=False)):
+                   dict(rounds_out=1, minor=self.minor(), sensitive=False, since=OTHER),
+                   dict(rounds_out=1, minor=self.minor(), sensitive=False, merged_since=OTHER),
+                   dict(rounds_out=1, minor=["c=x.md"], sensitive=False),
+                   dict(rounds_out=1, minor=["1:e=x.md"], sensitive=False),
+                   dict(rounds_out=1, minor=["1:c="], sensitive=False),
+                   dict(rounds_out=True, minor=self.minor(), sensitive=False),
+                   dict(rounds_out=0, minor=self.minor(), sensitive=False)):
             with self.subTest(kw=kw):
                 with self.assertRaises(ValueError):
                     self.run_gate(**kw)
@@ -859,13 +883,15 @@ class RoundsOut(Base):
 
     def test_the_command_line_takes_the_flags(self):
         self.no_go()
-        argv = ["--repo", REPO, "--pr", str(PR), "--dry-run", "--rounds-out", "--sensitive", "no"]
+        argv = ["--repo", REPO, "--pr", str(PR), "--dry-run", "--rounds-out", "1", "--sensitive", "no"]
         for item in self.minor():
             argv += ["--minor", item]
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(bm.main(argv), 0)
             self.assertEqual(bm.main(argv[:-2]), 3)         # one finding left out
-            self.assertEqual(bm.main(["--repo", REPO, "--pr", str(PR), "--rounds-out"]), 2)
+            with self.assertRaises(SystemExit) as left:
+                bm.main(["--repo", REPO, "--pr", str(PR), "--rounds-out"])
+            self.assertEqual(left.exception.code, 2)
 
 
 # -------------------------------------------------------------------------- the command ----

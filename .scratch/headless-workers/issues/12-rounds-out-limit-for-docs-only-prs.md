@@ -1,0 +1,16 @@
+# 12: `--rounds-out` asks three rounds of a docs-only or tests-only PR
+
+**Status:** open
+
+**Blocked by:** none
+
+## What it is
+
+`boss_merge.py --rounds-out` takes its round limit from added lines and `--sensitive`: 1 under 100 lines,
+else 3. The review-by-risk rule gives a docs-only or tests-only PR at most one pass, so such a PR of 100
+lines or more whose one round is a NO-GO of minor findings is refused with `rounds-left`. The gate refuses
+more than the rule does, never less. Found by review round 1 of PR 192.
+
+## Done when
+
+- [ ] A PR whose own files are all docs or tests (the gate's own classification) has a limit of one round (test)

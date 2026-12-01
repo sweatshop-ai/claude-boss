@@ -136,7 +136,7 @@ class RoundsOut(unittest.TestCase):
     def test_the_boss_and_the_dispatch_name_the_flag_and_forbid_the_hand_merge(self):
         text = flat()
         self.assertIn("the boss merges through the gate, never with `gh pr merge`", text)
-        self.assertIn("--rounds-out --sensitive yes|no --minor 1:c=TICKET.md", text)
+        self.assertIn("--rounds-out ROUND --sensitive yes|no --minor 1:c=TICKET.md", text)
         self.assertIn("> with your class (a to d): I merge through the gate with `--rounds-out`, or send it back. "
                       "> Neither of us runs `gh pr merge`.", text)
         self.assertIn("I merge it with the gate's `--rounds-out`, never `gh pr merge`", text)

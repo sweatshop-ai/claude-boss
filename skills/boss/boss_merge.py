@@ -2,8 +2,8 @@
 """The merge gate (ticket 04): check the review record of one PR and merge it only if the record allows it.
 
     boss_merge.py --repo OWNER/REPO --pr N [--dry-run] [--test-only-since SHA | --merged-base-since SHA
-                  | --rounds-out --sensitive yes|no --minor N:c|d=TICKET.md ...]                          the command
-    merge(repo, pr, dry_run=False, since=None, merged_since=None, rounds_out=False, minor=None, sensitive=None)
+                  | --rounds-out ROUND --sensitive yes|no --minor N:c|d=TICKET.md ...]                          the command
+    merge(repo, pr, dry_run=False, since=None, merged_since=None, rounds_out=None, minor=None, sensitive=None)
     decide(rounds, head, base, non_deploying, owner) -> Decision      the rule, pure
     read_rounds(pr_dir) -> list[Round]            the PR's round<NN>.json files, as 02 wrote them
     read_deploy(repo, base) -> Deploy             the repo's own list of branches that do not deploy
@@ -66,8 +66,10 @@ of a merge is `provisional-go-docs-tests-only`.
 
 `--rounds-out` (headless-workers 08) is the owner's rule that on a base that deploys nothing a PR whose review rounds
 have run out merges with its open findings filed as tickets. It is looked at only when the live head's deciding round
-is a posted NO-GO (any other answer for the head stands; a GO merges as it always did), and it holds only if: the base
-is listed in `non_deploying`; no NO-GO stands above that round; the record counts the round's `FINDING:` lines; every
+is a posted NO-GO (any other answer for the head stands; a GO merges as it always did), and it holds only if: that
+round is ROUND, the one whose findings the boss read (a later one on the same head has other findings); the base
+is listed in `non_deploying`; no NO-GO stands above that round; a round of a fix diff (`since`) counts as it would for a GO
+(it touches no file the round before did not review); the PR adds at most 500 lines (larger is split, not merged); the record counts the round's `FINDING:` lines; every
 one of them, by its number in the order the review posted them, is given once as `--minor N:c|d=TICKET.md` (classes of
 SKILL.md; `a` or `b` is a serious defect and refuses) with a ticket that is an existing `.md` file; and the PR's rounds
 that gave a verdict on this base have reached the limit of its size (1 under 100 added lines and `--sensitive no`,
@@ -76,7 +78,7 @@ else 3). The severity is the boss's call, not the reviewer's tag, and the gate c
 round is written, so a later run without the flag still refuses. CI, the merge queue, the base's tip and the head pin
 are the gate's, as on every path. A waived round is not a review and is not counted. The comment is posted before
 the base's tip is read again, so it stays if the merge then does not happen. The reason of a merge is
-`rounds-out-minor`; the refusals are `deploying-base`, `no-go-above`, `findings-unknown`, `wrong-findings`,
+`rounds-out-minor`; the refusals are `round-changed`, `fix-diff-needs-full-round`, `too-large`, `deploying-base`, `no-go-above`, `findings-unknown`, `wrong-findings`,
 `finding-without-ticket`, `serious-finding`, `no-ticket-file`, `rounds-left` and `comment-failed`.
 """
 from __future__ import annotations
@@ -118,7 +120,7 @@ STATUSES = ("posted", "head-moved", "no-verdict", "post-failed", "list-failed")
 NOT_A_REVIEW = ("head-moved", "no-verdict", "list-failed")      # rounds that decide nothing
 
 ROUNDS_OUT_REASON = "rounds-out-minor"
-SMALL_PR, SMALL_ROUNDS, ROUNDS = 100, 1, 3      # a copy of SKILL.md "How many rounds": change both
+SMALL_PR, SPLIT_PR, SMALL_ROUNDS, ROUNDS = 100, 500, 1, 3      # a copy of SKILL.md "How many rounds": change both
 
 _MINOR = re.compile(r"([0-9]{1,4}):([a-d])=(.+)")     # --minor: the finding's number, its class, its ticket
 _ROUND_FILE = re.compile(r"round([0-9]+)\.json")
@@ -732,7 +734,7 @@ def read_additions(repo: str, pr: int, io_timeout: float) -> int:
     return added
 
 
-def rounds_out_rule(rounds: list[Round], got: Decision, seen: Pr, deploy: Deploy, owner: tuple[str, int],
+def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, deploy: Deploy, owner: tuple[str, int],
                     minor: list[Minor], sensitive: bool, repo: str,
                     io_timeout: float) -> tuple[Decision, str, dict | None]:
     """`--rounds-out` for a live head whose deciding round `got` is a posted NO-GO: the decision, a note for the
@@ -740,13 +742,18 @@ def rounds_out_rule(rounds: list[Round], got: Decision, seen: Pr, deploy: Deploy
     def refuse(reason: str, note: str, code: int = EXIT_REFUSED) -> tuple[Decision, str, None]:
         return Decision(code, reason, got.round, got.kind), note, None
 
+    if got.round != called:
+        return refuse("round-changed", "you classed round %d, round %d decides now: read it" % (called, got.round))
     if seen.base not in deploy.non_deploying:
         return refuse("deploying-base", "deploy list %s; a NO-GO merges only where nothing deploys" % deploy.state,
                       EXIT_DEPLOYING)
     no = no_go_above(rounds, got.round, owner)
     if no is not None:
         return refuse("no-go-above", "round %d says NO-GO too" % no)
-    findings = next(r.record for r in rounds if r.number == got.round).get("findings")
+    decided = next(r.record for r in rounds if r.number == got.round)
+    if "since" in decided and not _fix_diff_counts(decided, rounds, owner):
+        return refuse("fix-diff-needs-full-round", "round %d read only a fix diff that does not count" % got.round)
+    findings = decided.get("findings")
     if not findings:
         return refuse("findings-unknown", "round %d counts no FINDING line, so nothing can be called minor" % got.round)
     numbers = [m.n for m in minor]
@@ -763,6 +770,8 @@ def rounds_out_rule(rounds: list[Round], got: Decision, seen: Pr, deploy: Deploy
         if not (m.ticket.endswith(".md") and os.path.isfile(m.ticket)):
             return refuse("no-ticket-file", "finding %d: %s is not a .md file on disk" % (m.n, m.ticket))
     added = read_additions(repo, seen.number, io_timeout)
+    if added > SPLIT_PR:
+        return refuse("too-large", "%d added lines: over %d is split, not merged this way" % (added, SPLIT_PR))
     limit = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS
     done = sum(1 for r in rounds if (rec := _valid(r, owner)) is not None and rec["base"] == seen.base
                and rec["verdict"] is not None and rec["status"] not in NOT_A_REVIEW and rec.get("kind") != "waived")
@@ -796,12 +805,12 @@ def post_rounds_out(repo: str, pr: int, head: str, number: int, call: dict, io_t
 
 
 def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None, merged_since: str | None = None,
-          rounds_out: bool = False, minor: list[str] | None = None, sensitive: bool | None = None,
+          rounds_out: int | None = None, minor: list[str] | None = None, sensitive: bool | None = None,
           io_timeout: float = policy.REVIEW_IO_TIMEOUT) -> int:
     """Check, then merge. Raises ValueError for a `repo`, `pr`, `since` or `--rounds-out` flag that is not a plain one (the command says
     exit 2). `since` is the head of the last GO, for the test-only exception; `merged_since` is the same for the merge-of-base one,
     and the two are not given together.
-    `rounds_out` takes `minor` (the `--minor` items) and `sensitive`, and neither of those two."""
+    `rounds_out` is the round the boss classed; it takes `minor` (the `--minor` items) and `sensitive`, and neither of those two."""
     key = boss_review.repo_key(repo)
     if type(pr) is not int or pr < 1:
         raise ValueError("pr must be a positive integer: %r" % (pr,))
@@ -816,7 +825,9 @@ def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None
         raise ValueError("--test-only-since and --merged-base-since are not given together")
     if since is not None or merged_since is not None:
         line["since"] = since or merged_since
-    if rounds_out:
+    if rounds_out is not None:
+        if type(rounds_out) is not int or rounds_out < 1:
+            raise ValueError("--rounds-out takes the number of the round you classed")
         if not minor or type(sensitive) is not bool:
             raise ValueError("--rounds-out needs --sensitive yes|no and one --minor per open finding")
         if since is not None or merged_since is not None:
@@ -871,15 +882,15 @@ def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None
             got, note = test_only(everything, since, seen, deploy, (key, pr), repo, io_timeout)
         if merged_since is not None and got.reason == "no-round":
             got, note = merged_base(everything, merged_since, seen, deploy, (key, pr), repo, io_timeout)
-        if rounds_out and got.reason == "no-go":
+        if rounds_out is not None and got.reason == "no-go":
             try:
-                got, note, record = rounds_out_rule(everything, got, seen, deploy, (key, pr), findings_called, sensitive, repo,
+                got, note, record = rounds_out_rule(everything, rounds_out, got, seen, deploy, (key, pr), findings_called, sensitive, repo,
                                                   io_timeout)
             except GhRead as exc:
                 return finish(EXIT_GH_READ, "gh-read-failed", "refused", str(exc))
             if record:
                 line["rounds_out"] = record
-        elif rounds_out and got.exit != EXIT_MERGED:
+        elif rounds_out is not None and got.exit != EXIT_MERGED:
             note = "; ".join(filter(None, (note, "--rounds-out needs a posted NO-GO on the live head")))
         line.update(round=got.round, kind=got.kind)
         if got.exit == EXIT_DEPLOYING and deploy.state == "missing":
@@ -966,8 +977,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--merged-base-since", metavar="SHA", dest="merged_since",
                     help="the head of the last GO: allow the merge if the live head is that head plus a merge of the "
                          "base branch that changes none of the PR's own files (40 lowercase hex digits)")
-    ap.add_argument("--rounds-out", action="store_true",
-                    help="the review rounds have run out: allow a NO-GO on the live head, on a non-deploying base, "
+    ap.add_argument("--rounds-out", type=int, metavar="ROUND",
+                    help="the review rounds have run out: allow the NO-GO of this round on the live head, on a non-deploying base, "
                          "when every finding is given as --minor and the PR's size limit of rounds is reached")
     ap.add_argument("--minor", action="append", metavar="N:CLASS=TICKET.md",
                     help="with --rounds-out, once per finding: its number, your class (c or d), its ticket file")

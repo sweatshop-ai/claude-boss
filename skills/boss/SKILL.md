@@ -1064,7 +1064,7 @@ their GO while their only check was still queued. `ci-not-green` is not a refusa
 **When the rounds have run out, the boss merges through the gate, never with `gh pr merge`** (the owner,
 2026-12-01). The latest round on the head is a NO-GO, the base deploys nothing, CI is green, and you judge every
 finding of that round far-fetched (class c) or tests, docs or style (class d): file each as a ticket, then run
-`boss_merge.py --repo OWNER/REPO --pr N --rounds-out --sensitive yes|no --minor 1:c=TICKET.md --minor 2:d=TICKET.md`,
+`boss_merge.py --repo OWNER/REPO --pr N --rounds-out ROUND --sensitive yes|no --minor 1:c=TICKET.md --minor 2:d=TICKET.md`,
 one `--minor` for each `FINDING:` line of the round, numbered as they stand in the round's `roundNN.out` (the posted
 comment can leave some out), naming its ticket file on this
 machine (one file may hold several). `--sensitive` is your call from "Sensitive" below. A serious finding (a wrong
@@ -1072,7 +1072,8 @@ result, a crash, data loss, a security or privacy breach: class a or b) is never
 worker. The class is your judgement and the gate does not check it, whatever tag the reviewer gave: read each
 finding before you class it. The gate refuses, naming the condition: a base that deploys (`deploying-base`, the
 owner's), `rounds-left`, `finding-without-ticket`, `wrong-findings`, `serious-finding`, `no-ticket-file`,
-`findings-unknown`, `no-go-above`, `ci-not-green`. A merge records your call in `merges.jsonl` and in a PR comment.
+`round-changed` (ROUND is not the round that decides now: read the new one), `too-large` (over 500 added lines),
+`fix-diff-needs-full-round`, `findings-unknown`, `no-go-above`, `ci-not-green`. A merge records your call in `merges.jsonl` and in a PR comment.
 Run it with `--dry-run` first.
 
 **Merge on the pulse, not on the worker's word.** On every pulse, and whenever you look at the team, run the gate's
