@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.8
+
+- **Eight lifecycle cases of a background worker closed (headless-workers 19, 2026-12-01).** `restart bg:<jobId>` now takes the spawn lock and checks the memory floor before it stops the old worker, as a spawn does (under `--wait-idle` the lock is taken once the old worker is gone, so the wait does not hold it), and a refusal leaves the old worker running. `spawn --bg` from a boss whose track a newer boss has taken over is refused, because the fleet would give the worker to the newer boss. A folder name with a tab or a newline is refused at `spawn --bg`, and a restart of an older row holding one refuses with the worker kept; this also closes the case of a refusal naming such a folder. A brief is read once when the arguments are parsed, so a file that grows during `--wait-idle` cannot pass the size check and then outgrow it. A caller with no pane (`TMUX_PANE` unset, whether or not `TMUX` is) no longer passes the ownership check of a `bg:` command (`--force` still does). Two cases are closed in the ticket with their reasons: the name hint, assigned after the start because `--bg` ignores `--session-id`, and the brief readable in the process list, because `claude --bg` takes its prompt only as an argument.
+
 ## 0.38.7
 
 - **A background worker's spawn prompt counts as its track's first dispatch (headless-workers 06, 2026-12-01).** `spawn --bg` starts a worker on a plain prompt, not a cross-session message, so `boss_efficiency_core` never tied it to a track and its tokens went uncounted. A session whose first user text opens with `Boss dispatch from X, track T` for a known track now counts as T's first dispatch, under the pseudo-socket `spawn:<sid>`. A boss session that opens that way gets no wake-up from it.
