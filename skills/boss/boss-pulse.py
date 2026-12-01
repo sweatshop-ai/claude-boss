@@ -70,6 +70,10 @@ def read_goal(track):
 
 # ------------------------------------------------------------------ fleet
 
+def coordinate(seat):
+    return "bg:" + seat.job if seat.job else seat.pane.coord
+
+
 def team(sid):
     """This boss's live workers: (the idle ones as (name, coordinate), how many in all,
     the names of all of them, None when the roster cannot be read).
@@ -79,7 +83,8 @@ def team(sid):
     The coordinate is the session:window.pane INDEX form, because that is the
     only shape the boss may quote to the owner — it is what they see on the pane
     and what `boss-lifecycle.sh list` prints. A raw `%4` is banned by safety
-    rule 15, so the pulse must not hand one over.
+    rule 15, so the pulse must not hand one over. A background worker has no
+    pane: its coordinate is `bg:<jobId>`, as `list` prints it.
     """
     try:
         seats = fleet.view(fleet.Tmux(timeout=3), registry.live(boss_store.config_dir()))
@@ -93,9 +98,10 @@ def team(sid):
         if not seat.session:
             continue
         size += 1
-        names.append(seat.session.get("name") or seat.pane.coord)
+        name = seat.session.get("name") or coordinate(seat)
+        names.append(name)
         if (seat.session.get("status") or "") == "idle":
-            idle.append((seat.session.get("name") or seat.pane.coord, seat.pane.coord))
+            idle.append((name, coordinate(seat)))
     return idle, size, names
 
 
@@ -111,7 +117,7 @@ def worker_statuses(sid):
     me = fleet.seat_of(seats, sid=sid)
     if not me:
         return None
-    return {(s.session.get("name") or s.pane.coord): (s.session.get("status") or "")
+    return {(s.session.get("name") or coordinate(s)): (s.session.get("status") or "")
             for s in fleet.workers(seats, me.pane.id) if s.session}
 
 
