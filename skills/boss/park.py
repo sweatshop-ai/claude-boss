@@ -65,8 +65,12 @@ def _worker(target, world):
 def _owner(target, world):
     if world.blockers is None:              # tracker unread: no blocker line proves nothing
         return False
-    pat = re.compile(r"(?<![\w-])%s(?![\w-])" % re.escape(target))
-    return not any(pat.search(line) for line in world.blockers)
+    return not any(names_question(line, target) for line in world.blockers)
+
+
+def names_question(line, id):
+    """Does this blocker line name the question id?"""
+    return bool(re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(id), line))
 
 
 def _pr_of(target, world):

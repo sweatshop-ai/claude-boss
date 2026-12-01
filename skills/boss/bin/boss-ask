@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# boss-ask — a question to the owner as a card in FleetView, and its answer.
+exec python3 "$(dirname "$(readlink -f -- "${BASH_SOURCE[0]}")")/../ask.py" "$@"
