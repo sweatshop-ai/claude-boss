@@ -802,14 +802,16 @@ review is never held for that time, and no wakeup or loop is scheduled for it. A
 (<model id>, Codex unavailable: <reason>; run by <name>)" for the fallback, never the second under the
 first's heading, with every citation marked VERIFIED or NOT FOUND; the
 author replies per finding, fixes the real ones, and reruns until GO, within the
-rounds the PR's size and risk allow (below). When the rounds run out, what is still open
-becomes a ticket and the PR merges, unless an open finding is of class a. A verdict on an
+rounds the PR's size and risk allow (below). When the rounds run out on a branch that deploys
+nothing, what is still open becomes a ticket and the PR merges through the gate's `--rounds-out`
+(below), unless an open finding is of class a or b; on a branch that deploys the owner decides. A verdict on an
 older head is not a verdict on the head you merge: fixes after the last GO get one
 more run unless they are test-only and the reviewed production code is byte-identical
 (say so in the PR). Review by risk (below) overrides this: a merge of main into the branch
 is not a fix and gets no new run, and it also decides which PRs Codex reviews at all. The merge rule: a Codex GO on the head that merges may merge; a GO that is not Codex's (a
 provisional fallback review, or the owner's merge on tests alone) may merge only on a branch the
-repo marks non-deploying, which `boss_merge.py` decides; anything else does not merge. No plan is
+repo marks non-deploying, which `boss_merge.py` decides; anything else does not merge, except a NO-GO through
+the gate's `--rounds-out`. No plan is
 dispatched from without a Codex GO. A reviewer that fabricates citations can still be right on substance:
 check the citations, then judge the finding.
 
@@ -869,7 +871,8 @@ of three treated every PR alike. Added lines are those of the PR's diff.
 - 100 to 500 added lines and not sensitive: up to three rounds, and the stop rule below can end them earlier.
 - Sensitive: up to three rounds.
 - Every PR (the stop rule): when a round brings only tests, docs, style or far-fetched cases, those
-  become tickets and the PR closes: it merges on its last GO, the open findings are not owed a fix.
+  become tickets and the PR closes: it merges on its last GO, the open findings are not owed a fix. With no GO
+  to merge on and the rounds run out, it merges through `--rounds-out` (below), on a branch that deploys nothing.
 - Over 500 added lines, sensitive or not: split before review.
 - The standards review (`code-review`) runs once per PR, not on every head.
 
@@ -877,7 +880,7 @@ Classes. **a**: a security property broken, data loss, or wrong behaviour on a n
 **b**: wrong behaviour on an unusual but realistic path (a crash mid-way, a transient
 failure, a re-run, a non-default config). **c**: a far-fetched edge case. **d**: tests,
 docs, naming, style, prose, standards only. The dispatch text in Phase B step 4 repeats
-these rules: change both together.
+these rules, and `boss_merge.py` holds the limits for `--rounds-out`: change all together.
 
 **Sensitive** means the PR touches any of: login, auth or access rights; secrets,
 including code that screens or redacts them; deleting, migrating or overwriting stored
@@ -903,6 +906,9 @@ concerned — invisibly.
 >
 > When your PR has its GO and green CI, say so: I merge it through the gate on my next pulse,
 > even before your message arrives, and then tell you; you tick the ticket and delete your branch.
+> When your rounds have run out on a NO-GO, file each open finding as a ticket and report each
+> with your class (a to d): I merge through the gate with `--rounds-out`, or send it back.
+> Neither of us runs `gh pr merge`.
 >
 > When you report a PR of yours that is open and you are waiting on its CI, park yourself on
 > it first: `boss-park <track> <your name> --until ci:<owner/repo>#<N>` (waiting on its review
@@ -1082,6 +1088,21 @@ read or is invalid (its `required_checks` cannot be known), and it refuses with 
 too, also for a docs/tests-only PR under rule 2. A GO is no longer enough by itself: on 2026-11-22 two PRs merged on
 their GO while their only check was still queued. `ci-not-green` is not a refusal to argue with; wait for the run.
 
+**When the rounds have run out, the boss merges through the gate, never with `gh pr merge`** (the owner,
+2026-12-01). The latest round on the head is a NO-GO, the base deploys nothing, CI is green, and you judge every
+finding of that round far-fetched (class c) or tests, docs or style (class d): file each as a ticket, then run
+`boss_merge.py --repo OWNER/REPO --pr N --rounds-out ROUND --sensitive yes|no --minor 1:c=TICKET.md --minor 2:d=TICKET.md`,
+one `--minor` for each `FINDING:` line of the round, numbered as they stand in the round's `roundNN.out` (the posted
+comment can leave some out), naming its ticket file on this
+machine (one file may hold several). `--sensitive` is your call from "Sensitive" below. A serious finding (a wrong
+result, a crash, data loss, a security or privacy breach: class a or b) is never called minor: it goes back to the
+worker. The class is your judgement and the gate does not check it, whatever tag the reviewer gave: read each
+finding before you class it. The gate refuses, naming the condition: a base that deploys (`deploying-base`, the
+owner's), `rounds-left`, `finding-without-ticket`, `wrong-findings`, `serious-finding`, `no-ticket-file`,
+`round-changed` (ROUND is not the round that decides now: read the new one), `too-large` (over 500 added lines),
+`fix-diff-needs-full-round`, `findings-unknown`, `no-go-above`, `ci-not-green`. A merge records your call in `merges.jsonl` and in a PR comment.
+Run it with `--dry-run` first.
+
 **Merge on the pulse, not on the worker's word.** On every pulse, and whenever you look at the team, run the gate's
 `--dry-run` on every open PR of your track (the branches of your workers: `gh pr list --repo R --state open --json
 number,headRefName`) whose base the gate may merge, and run the gate for real on each one that exits 0. Do not
@@ -1089,7 +1110,7 @@ wait for the worker's "ready" message: a PR with its GO and green CI waits for n
 means CI is still running or red: leave it; the worker is parked on `ci:` and fixes a red run. `no-round` on a PR
 whose head moved after its GO only by test fixes or a merge of the base is not a missing review: run the gate with
 `--test-only-since` or `--merged-base-since` and the GO'd head, as below. Any other refusal goes back to the worker as
-an instruction to get the right review. The worker still reports when its PR is
+an instruction to get the right review, except a `no-go` that qualifies for `--rounds-out` above. The worker still reports when its PR is
 ready, and after the merge you tell it, and it ticks the ticket and deletes its branch (P8 item 6). A PR whose
 base deploys goes to the desk (below), never through this loop. `boss-run` refuses a merge typed
 by hand under the hard rule `PR merge outside boss_merge`. The gate has three limits. A `gh pr merge` typed by hand
@@ -1267,7 +1288,9 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
    after a class a or b finding; after a merge of main there is no new review, you check the
    code files are byte-identical to the reviewed head. Over 500 added lines: split first. Findings that are only
    tests, docs, style or far-fetched cases become tickets and the review ends; the PR
-   merges on its last GO. The standards review (`code-review`) runs once per PR,
+   merges on its last GO. When the rounds run out on a NO-GO, file each open finding as a
+   ticket and report each with your class: I merge it with the gate's `--rounds-out`,
+   never `gh pr merge`. The standards review (`code-review`) runs once per PR,
    not on every head. Run no review subagents of your own beyond these: no extra
    'fresh agent' rounds, no review burst. After fixes, a re-read covers only the diff
    of the fixes."* (2026-11-15: 767 of 808 subagents over two days were reviews, 29% of
