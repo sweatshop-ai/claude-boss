@@ -16,11 +16,9 @@ So this warns and records. The log is the thing the prose never produced:
 evidence of which calls actually happen, so a later allowlist can be built from
 data instead of imagination.
 
-The one deny: AskUserQuestion, when this boss has a live concierge. An open
-question stops the boss's turn, and the concierge exists so that it does not.
-It cannot leave a boss stuck: no concierge, a dead one, or a tmux that does not
-answer, and the question goes through as before. So does a question starting
-`CONSENT:`, which only the boss's own turn can ask.
+The one deny: AskUserQuestion in a boss's own turn. An open question stops the boss's turn, and
+the card (`boss-ask`, written by plain code) exists so that it does not. A question starting
+`CONSENT:` goes through: a card's answer is a choice, never consent, so only the boss's own turn can ask it.
 
 The consent token (ticket 09c). A completed Ask (PostToolUse) of a boss session first deletes that session's
 token, then writes a new one only when the Ask had one question, a `CONSENT:` question naming the track and the
@@ -48,10 +46,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import boss_store  # noqa: E402
 import consent  # noqa: E402
-import fleet  # noqa: E402
 from owner_command import needs_paste  # noqa: E402
 import park  # noqa: E402
-import registry  # noqa: E402
 
 
 # Commands a coordinator genuinely runs. Everything else is a worker's job.
@@ -404,17 +400,6 @@ def record_consent(sid, payload):
     consent.issue(sid, named[0], named[1], payload.get("tool_use_id") or "unknown")
 
 
-def concierge_name(sid):
-    """The name of this boss's live concierge, or None."""
-    try:
-        seats = fleet.view(fleet.Tmux(timeout=3), registry.live(boss_store.config_dir()))
-    except fleet.TmuxUnavailable:
-        return None
-    me = fleet.seat_of(seats, sid=sid)
-    seat = fleet.concierge_of(seats, me.pane.id) if me else None
-    return (seat.session.get("name") or seat.pane.coord) if seat else None
-
-
 def drop_park(sid, to):
     """A message from the boss to a worker is a dispatch: that worker's park ends (pulse-park/03)."""
     track = boss_store.track_of(sid)
@@ -452,17 +437,16 @@ def main():
         if needs_paste(question_text(ti_questions(payload))):
             deny(PASTE_DENIAL)
             return 0
-        name = None if is_consent(ti_questions(payload)) else concierge_name(sid)
-        if name:
+        if not is_consent(ti_questions(payload)):
             print(json.dumps({
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
                     "permissionDecisionReason": (
-                        f"An open question stops your turn. Send it to your concierge "
-                        f"{name} by SendMessage, starting `ASK <id>:`, with "
-                        f"notify_when_idle: true, and keep dispatching whatever does "
-                        f"not depend on the answer. See references/concierge.md."),
+                        "An open question stops your turn. Ask it by card with `boss-ask` "
+                        "(`### Asking the owner by card` in SKILL.md), run `boss-ask <track> <id> --wait` "
+                        "in the background, and keep dispatching whatever does not depend on the "
+                        "answer. Only a `CONSENT:` question is asked in your own turn."),
                 }
             }))
         return 0

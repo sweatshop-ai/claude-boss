@@ -66,48 +66,6 @@ class WhichSessionRunsInAPane(unittest.TestCase):
         self.assertEqual((seat.flags(), seat.explain()), ([], ""))
 
 
-class WhoIsTheConcierge(unittest.TestCase):
-    def seats(self, *panes):
-        recs = [rec("s" + p.id, p.id, "N" + p.id) for p in panes if p.command]
-        return fleet.view(fleet.MemoryTmux(list(panes)), recs)
-
-    def test_a_live_concierge_stamped_to_the_boss_is_found(self):
-        seats = self.seats(fleet.Pane("%5", owner="%1", command="claude"),
-                           fleet.Pane("%6", owner="%1", command="claude", role="concierge"))
-        self.assertEqual(fleet.concierge_of(seats, "%1").pane.id, "%6")
-
-    def test_another_bosses_concierge_is_not_mine(self):
-        seats = self.seats(fleet.Pane("%6", owner="%2", command="claude", role="concierge"))
-        self.assertIsNone(fleet.concierge_of(seats, "%1"))
-
-    def test_a_concierge_pane_with_no_session_does_not_count(self):
-        seats = self.seats(fleet.Pane("%6", owner="%1", command="", role="concierge"))
-        self.assertIsNone(fleet.concierge_of(seats, "%1"))
-
-    def test_a_concierge_stuck_on_a_permission_prompt_does_not_count(self):
-        pane = fleet.Pane("%6", owner="%1", command="claude", role="concierge")
-        row = dict(rec("c", "%6", "Odile"), status="waiting", waitingFor="permission prompt")
-        seats = fleet.view(fleet.MemoryTmux([pane]), [row])
-        self.assertIsNone(fleet.concierge_of(seats, "%1"))
-
-    def test_a_prompt_blocked_concierge_still_exists_for_spawn(self):
-        pane = fleet.Pane("%6", owner="%1", command="claude", role="concierge")
-        row = dict(rec("c", "%6", "Odile"), status="waiting", waitingFor="permission prompt")
-        seats = fleet.view(fleet.MemoryTmux([pane]), [row])
-        self.assertEqual(fleet.concierge_of(seats, "%1", blocked=True).pane.id, "%6")
-
-    def test_a_concierge_holding_a_question_counts(self):
-        pane = fleet.Pane("%6", owner="%1", command="claude", role="concierge")
-        row = dict(rec("c", "%6", "Odile"), status="waiting", waitingFor="input needed")
-        seats = fleet.view(fleet.MemoryTmux([pane]), [row])
-        self.assertEqual(fleet.concierge_of(seats, "%1").pane.id, "%6")
-
-    def test_workers_leave_the_concierge_out(self):
-        seats = self.seats(fleet.Pane("%5", owner="%1", command="claude"),
-                           fleet.Pane("%6", owner="%1", command="claude", role="concierge"))
-        self.assertEqual([s.pane.id for s in fleet.workers(seats, "%1")], ["%5"])
-
-
 class WhoOwnsAPane(unittest.TestCase):
     def test_a_boss_owns_the_panes_it_stamped_but_not_its_own(self):
         tmux = fleet.MemoryTmux([fleet.Pane("%1"), fleet.Pane("%5"), fleet.Pane("%6"),
@@ -238,11 +196,6 @@ class BackgroundWorkers(unittest.TestCase):
         self.assertEqual(self.names(fleet.owned(seats, "%1")), ["Wanda"])
         self.assertEqual(fleet.seat_of(seats, sid="s-bo").pane.owner, "")
 
-    def test_a_ledger_concierge_is_not_a_worker(self):
-        self.ledger(self.row("s-od", "Odile", role="concierge"))
-        seats = self.view(bg("s-od", "Odile"))
-        self.assertEqual(self.names(fleet.workers(seats, "%1")), ["Wanda"])
-
     def test_a_broken_line_loses_that_line_only_and_the_last_row_of_a_sid_wins(self):
         self.ledger("{not json\n", "[1]\n", {"name": "no sid"}, {"sid": "s-x", "name": "no job"},
                     self.row("s-bo", "Bo", job="old"), self.row("s-bo", "Bo", job="new"))
@@ -288,12 +241,6 @@ class BackgroundWorkers(unittest.TestCase):
         self.ledger(self.row("s-bo", "Bo", job="j" * 60))
         [seat] = self.bgseats(self.view(bg("s-bo", "Bo")))
         self.assertEqual((seat.job, seat.refused), ("j" * 60, ()))
-
-    def test_a_refused_concierge_is_still_the_concierge(self):
-        self.ledger(self.row("s-od", "Odile", job="j.1", role="concierge"))
-        seats = self.view(bg("s-od", "Odile"))
-        self.assertEqual(fleet.concierge_of(seats, "%1", blocked=True).session["name"], "Odile")
-        self.assertEqual(self.names(fleet.workers(seats, "%1")), ["Wanda"])
 
     def test_the_lines_to_fix_are_every_line_of_the_sid_as_the_last_row_alone_is_judged(self):
         self.ledger(self.row("s-bo", "Bo", job="old"), self.row("s-bo", "Bo", job="j.1"),
@@ -349,7 +296,7 @@ class TheTmuxAdapter(unittest.TestCase):
         self.assertIn("#{?@worker_name,#{@worker_name},-}", fmt)
 
     def test_the_pane_listing_reads_the_address_not_the_title(self):
-        # Ticket 40: @custom_title carries the owner's "[concierge]" label.
+        # Ticket 40: @custom_title carries the owner's role label.
         self.assertNotIn("@custom_title", fleet.FORMAT)
         self.assertIn("@worker_name", fleet.FORMAT)
 

@@ -28,8 +28,10 @@ Reports and state are written outside the plugin, under the config dir:
 transcripts name clients, and the plugin repo is public. `write_outputs` refuses
 a directory inside the plugin.
 
-The measures are functions of one track and one window, so a later ticket (05,
-the concierge) can call `measure_track` on its own tracks.
+The measures are functions of one track and one window, so a later ticket can call `measure_track` on its own tracks.
+
+"concierge" below means a session that received the old `ASK <id>:` messages; the measure still reads
+those transcripts.
 """
 from __future__ import annotations
 
@@ -80,7 +82,8 @@ COST_WEIGHT = dict(i=1.0, cw=1.25, cr=0.1, o=5.0)           # cost units per tok
 PHASES = ("build", "fix", "sub_rev", "sub_oth", "boss")
 STATES = ("work", "fix", "test", "review", "ci", "bg_other", "ask", "bossact", "parked", "nobody")
 
-GUARD_REFUSAL = "Send it to your concierge"          # boss-guard.py's deny reason
+GUARD_REFUSAL = "Send it to your concierge"          # boss-guard.py's old deny reason (transcripts before the card)
+GUARD_REFUSALS = (GUARD_REFUSAL, "Ask it by card with `boss-ask`")   # the old and the current deny reason
 ASK_MSG = re.compile(r"\s*ASK \S+:")
 FROM = re.compile(r'<cross-session-message from="([^"]+)"')
 DISP = re.compile(r"Boss dispatch from ([^,\n]+), track [`'\"]?([A-Za-z0-9._-]+)")
@@ -269,7 +272,7 @@ def scan_session(path, tracks=()):
             for b in content:
                 if isinstance(b, dict) and b.get("type") == "tool_result":
                     is_result = True
-                    if b.get("tool_use_id") in ask_at and b.get("is_error") and GUARD_REFUSAL in json.dumps(b.get("content")):
+                    if b.get("tool_use_id") in ask_at and b.get("is_error") and any(r in json.dumps(b.get("content")) for r in GUARD_REFUSALS):
                         out["asks"].remove(ask_at.pop(b["tool_use_id"]))      # refused by the guard: the owner never saw it
                     if b.get("tool_use_id") in pending_marks and not b.get("is_error"):
                         out["goal_status"].extend(pending_marks.pop(b["tool_use_id"]))     # a failed command marks nothing

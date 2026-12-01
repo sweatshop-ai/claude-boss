@@ -92,8 +92,6 @@ def team(sid):
     A worker whose job id is refused keeps its place: it is counted and goes by its name, and
     only its id is left out of every command.
 
-    The concierge is not one: it sits idle by design, and no ticket is for it.
-
     The coordinate is the session:window.pane INDEX form, because that is the
     only shape the boss may quote to the owner — it is what they see on the pane
     and what `boss-lifecycle.sh list` prints. A raw `%4` is banned by safety
@@ -110,7 +108,7 @@ def team(sid):
     idle, size, names, refused = [], 0, [], set()
     nameless = False
     track = boss_store.track_of(sid)
-    # Every seat of the boss, its concierge too; a pane shared by two bosses holds two ledgers.
+    # Every seat of the boss; a pane shared by two bosses holds two ledgers.
     for seat in fleet.owned(seats, me.pane.id):
         if seat.track == track:
             if seat.refused:
@@ -354,19 +352,6 @@ def question_pending(sid):
     return bool(rec.get("waitingFor")) or (rec.get("status") or "") == "waiting"
 
 
-def concierge_holding(sid):
-    """Has this boss's concierge got work in hand? Then the open blockers have been
-    asked, or wait behind the one on screen. Idle means nothing is with it, so a
-    blocker still open is the boss's to ask again."""
-    try:
-        seats = fleet.view(fleet.Tmux(timeout=3), registry.live(boss_store.config_dir()))
-    except fleet.TmuxUnavailable:
-        return False
-    me = fleet.seat_of(seats, sid=sid)
-    seat = fleet.concierge_of(seats, me.pane.id) if me else None
-    return bool(seat) and (seat.session.get("status") or "") != "idle"
-
-
 # ------------------------------------------------------- escalation rungs
 
 TPLUS = re.compile(r"T\+0[^0-9]{0,12}(\d{4}-\d{2}-\d{2})?[T ]?(\d{2}):(\d{2})")
@@ -540,7 +525,7 @@ def main():
     cards = ask.cards(track)
     answered = tuple(sorted(i for i, state in cards.items() if state == "answered"))
     rungs = due_rungs(track, fired, tracker_text, answered)
-    blockers = [] if concierge_holding(sid) else open_blockers(tracker_text, cards)
+    blockers = open_blockers(tracker_text, cards)
     decided = decided_blockers(tracker_text)
     source = objective.tickets_source(body)
     ready, done, broken = read_graph(source, track) if source else ([], [], None)

@@ -60,7 +60,6 @@ with a handoff is enough, and a boss over a single worker is overhead.
 | Hook | Event | What it catches |
 |---|---|---|
 | `boss-guard.py` | PreToolUse | The boss implementing instead of delegating. Says so once, then keeps a running count — measured across 21 sessions, the old version repeated one sentence 2,589 times, about 215,000 tokens. |
-| `boss-guard.py` | PreToolUse, AskUserQuestion | A question that would stop the boss's turn, when it has a concierge to hold it: its one deny. Without a live concierge the question goes through. See `skills/boss/references/concierge.md`. |
 | `boss-pulse.py` | Stop | A boss going quiet with idle workers, an overdue escalation rung, or an open blocker it never put to anyone. |
 | `boss-compact.py` | PreCompact, SessionStart | Hands the boss its objective and live state back after an autocompact, inline under 6 KB so the model receives it, with pointers to the full files. |
 | `boss-reap.py` | SessionEnd | Per-session state outliving its session. |
@@ -110,7 +109,7 @@ Everything else is optional and degrades quietly:
 | | For | Move it with |
 |---|---|---|
 | a Slack credentials file | escalation alerts to a channel | `BOSS_SLACK_ENV` (default `~/.config/tiroir/slack.env`) |
-| a session dashboard that watches `status: waiting` | the chime that rings when the boss is waiting on you | — |
+| a session dashboard (FleetView) | the question card (`boss-ask`), the only way a boss asks you, and the chime that rings when the boss is waiting on you | — |
 | [cc-agent-names](https://github.com/sweatshop-ai/cc-agent-names) | human names in the roster instead of machine strings | — |
 
 cc-agent-names is **not** a dependency. Claude Code writes the session registry

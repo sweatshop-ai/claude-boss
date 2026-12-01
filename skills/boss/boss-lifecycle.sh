@@ -7,12 +7,12 @@
 # reports — goes through SendMessage/ListAgents, never through this script.
 #
 # Usage:
-#   boss-lifecycle.sh spawn <project-dir> [name-hint] [--model <name>] [--autocompact <size>] [--concierge]
+#   boss-lifecycle.sh spawn <project-dir> [name-hint] [--model <name>] [--autocompact <size>]
 #   boss-lifecycle.sh spawn --bg <project-dir> [name-hint] [--brief <file>] [--model <name>] [--autocompact <size>]
 #   boss-lifecycle.sh retire|restart bg:<jobId> [...]   (restart takes --brief <file>)
 #   boss-lifecycle.sh attach <bg:jobId|name>   open a tmux window running `claude attach <jobId>`
 #   boss-lifecycle.sh who <from>               which ledger worker a message came from (its socket, sid or bg:<jobId>)
-#   boss-lifecycle.sh claim <pane-id> [name] [--concierge]
+#   boss-lifecycle.sh claim <pane-id> [name]
 #   boss-lifecycle.sh retire <pane-id> [--kill] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS [--stop-shells]]
 #   boss-lifecycle.sh restart <pane-id> [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]
 #   boss-lifecycle.sh move <pane-id> <new-project-dir>
@@ -59,7 +59,6 @@ SHELL_CMDS='^(bash|zsh|fish|sh|dash)$'
 FORCE=""
 MODEL=""
 AUTOCOMPACT=""
-ROLE=""
 REQUIRE_IDLE=""
 STOP_SHELLS=""
 EXPECT_SESSION=""
@@ -75,7 +74,8 @@ for _a in "$@"; do
   elif [[ "$_a" == "--force" ]]; then FORCE=1
   elif [[ "$_a" == "--require-idle" ]]; then REQUIRE_IDLE=1
   elif [[ "$_a" == "--stop-shells" ]]; then STOP_SHELLS=1
-  elif [[ "$_a" == "--concierge" ]]; then ROLE=concierge
+  elif [[ "$_a" == "--concierge" ]]; then
+    printf '%s\n' "--concierge is gone: a question to the owner is a card, boss-ask (SKILL.md, Asking the owner by card)" >&2; exit 1
   elif [[ "$_a" == "--bg" ]]; then BG=1
   elif [[ "$_a" == "--brief" ]]; then _want=BRIEF
   elif [[ "$_a" == "--model" ]]; then _want=MODEL
@@ -131,11 +131,8 @@ set -- ${_args[@]+"${_args[@]}"}
 if [[ -n "$AUTOCOMPACT" && "${1:-}" != spawn ]]; then
   printf '%s\n' "--autocompact only applies to spawn: restart and move keep the window stamped on the pane" >&2; exit 1
 fi
-if [[ -n "$ROLE" && "${1:-}" != spawn && "${1:-}" != claim ]]; then
-  printf '%s\n' "--concierge only applies to spawn and claim: a worker must not get AskUserQuestion" >&2; exit 1
-fi
-if [[ -n "$BG" && ( "${1:-}" != spawn || -n "$ROLE" ) ]]; then
-  printf '%s\n' "--bg only applies to spawning a worker: the concierge keeps a pane, and a background worker is addressed as bg:<jobId>" >&2; exit 1
+if [[ -n "$BG" && "${1:-}" != spawn ]]; then
+  printf '%s\n' "--bg only applies to spawning a worker: a background worker is addressed as bg:<jobId>" >&2; exit 1
 fi
 if [[ -n "$BRIEF" ]]; then
   if [[ ! ( -n "$BG" || ( "${1:-}" == restart && "${2:-}" == bg:* ) ) ]]; then
@@ -222,10 +219,8 @@ mirror_name() {
   local pane=$1 n
   n=$(agent_name "$pane")
   [[ -n "$n" && "$n" != "-" ]] || return 0
-  # The title is for reading, so a concierge's carries its role. @worker_name is
-  # an address that the watchdog and fleet.py match on: it stays the bare name.
+  # @worker_name is an address that the watchdog and fleet.py match on: it stays the bare name.
   local shown=$n
-  [[ "$(pane_prop "$pane" '#{@worker_role}' 2>/dev/null || true)" == concierge ]] && shown="$n [concierge]"
   tmux set-option -p -t "$pane" @worker_name "$n"
   tmux set-option -p -t "$pane" @custom_title "$shown — $(basename "$(pane_prop "$pane" '#{pane_current_path}')")"
   printf '%s' "$n"
@@ -238,13 +233,6 @@ mirror_name() {
 assert_not_busy() {
   local pane=$1 st
   st=$(agent_status "$pane")
-  # Stopping a concierge on its dialog erases the question and those queued behind it.
-  local wf; wf=$(pane_field "$pane" waiting_for)
-  if [[ "$st" == "waiting" && ( "$wf" == "input needed" || "$wf" == "-" ) \
-        && "$(pane_prop "$pane" '#{@worker_role}' 2>/dev/null || true)" == concierge ]]; then
-    [[ -n "$FORCE" ]] && { printf 'WARN: --force: stopping %s with a question open\n' "$pane" >&2; return 0; }
-    die "$pane is a concierge holding the owner's question. Wait for the answer."
-  fi
   [[ "$st" == "busy" ]] || return 0
   [[ -n "$FORCE" ]] && { printf 'WARN: --force: stopping %s while it is BUSY; its in-flight turn is lost\n' "$pane" >&2; return 0; }
   die "$pane is BUSY — a turn is in flight and stopping it now aborts that work.
@@ -317,25 +305,15 @@ launch_claude() {
   # session, so a boss moved to Fable would otherwise drag every worker along
   # at twice the output price (2026-09-08). Override per spawn with --model,
   # or for the machine with BOSS_WORKER_MODEL.
-  # The role is on the pane for the same reason. A concierge reads a question
-  # and passes it on, so it needs no Opus.
-  local r="${ROLE:-$(pane_prop "$pane" '#{@worker_role}' 2>/dev/null || true)}"
-  if [[ "$r" == concierge ]]; then m="${m:-sonnet}"; fi
   m="${m:-$WORKER_MODEL_DEFAULT}"
   cmd="$cmd --model ${m@Q} --effort ${WORKER_EFFORT_DEFAULT@Q}"
   # A compaction window given at spawn is on the pane too, so a restart keeps it.
   local ac="${AUTOCOMPACT:-$(pane_prop "$pane" '#{@worker_autocompact}' 2>/dev/null || true)}"
   if [[ -n "$ac" ]]; then cmd="$cmd --autocompact ${ac@Q}"; fi
-  # Only the boss asks the owner. A worker's AskUserQuestion rings the chime
+  # Only the boss asks the owner, and by card. A worker's AskUserQuestion rings the chime
   # for a pane nobody watches and stalls its ticket; without the tool, a
-  # blocker goes to the boss by SendMessage (Thierry, 2026-10-30). The concierge
-  # is the exception: holding that question is its whole job.
-  if [[ "$r" == concierge ]]; then
-    local brief="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/references/concierge-brief.md"
-    cmd="$cmd --append-system-prompt-file ${brief@Q}"
-  else
-    cmd="$cmd --disallowedTools AskUserQuestion"
-  fi
+  # blocker goes to the boss by SendMessage (Thierry, 2026-10-30).
+  cmd="$cmd --disallowedTools AskUserQuestion"
   if [[ -n "$sid" ]]; then cmd="$cmd --session-id ${sid@Q}"; fi
   tmux send-keys -t "$pane" "cd ${dir@Q}" Enter
   sleep 1
@@ -344,8 +322,7 @@ launch_claude() {
     die "claude did not start in $pane (current: $(pane_prop "$pane" '#{pane_current_command}'))"
 }
 
-# The memory floor: no worker limit, but never below policy.MEMORY_FLOOR_GB free. A
-# concierge is exempt: it holds the owner's questions and is the cheapest session there is.
+# The memory floor: no worker limit, but never below policy.MEMORY_FLOOR_GB free.
 # The check and the launch are one step across every boss on the machine: two bosses
 # reading the same MemAvailable would both pass. The lock is held until the new worker has
 # grown to the size check estimated for it (memfloor.py settle, at most 30 s), since a starting claude has
@@ -377,18 +354,12 @@ cmd_spawn() {
   dir=$(cd "$dir" && pwd)
   if [[ -n "$BG" ]]; then spawn_bg "$dir" "$hint"; return; fi
 
-  if [[ -n "$ROLE" ]]; then
-    local live; live=$(python3 "$PANES_PY" concierge --boss "$BOSS_PANE" 2>/dev/null || true)
-    if [[ -n "$live" ]]; then printf '%s\n' "$live"; return 0; fi
-  fi
-
-  if [[ -z "$ROLE" ]]; then take_spawn_lock; fi
+  take_spawn_lock
 
   local pane
   pane=$(tmux split-window -d -c "$dir" -P -F '#{pane_id}')
   tmux select-layout tiled >/dev/null 2>&1 || true
   sleep 1
-  if [[ -n "$ROLE" ]]; then tmux set-option -p -t "$pane" @worker_role "$ROLE"; fi
   local sid; sid=$(preassign_name "$hint")
   launch_claude "$pane" "$dir" "$sid"
   if [[ -n "$memlock" ]]; then
@@ -413,38 +384,12 @@ cmd_spawn() {
   printf '%s\t%s\n' "$pane" "${n:-unnamed}"
 }
 
-# Does a process in the pane's tree run with the concierge brief? The role is
-# tmux state and a reboot erases it, so claim --concierge puts it back, but only
-# on a session that really started as a concierge: launch_claude gives exactly
-# that one `--append-system-prompt-file .../references/concierge-brief.md`, and a
-# flag alone must never give a worker AskUserQuestion. The file name elsewhere in
-# a pane (an editor, a grep, a tool call) is not the flag, so the argument vector
-# is read from /proc and the path must follow the flag directly.
-pane_runs_concierge_brief() {
-  local pid p; pid=$(pane_prop "$1" '#{pane_pid}' 2>/dev/null || true)
-  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
-  for p in $(ps -eo pid=,ppid= | awk -v root="$pid" '
-      { par[$1] = $2 }
-      END { for (q in par) for (x = q; x != "" && x != 0; x = par[x]) if (x == root) { print q; break } }'); do
-    { tr '\0' '\n' <"/proc/$p/cmdline"; } 2>/dev/null | awk '
-      prev == "--append-system-prompt-file" && $0 ~ /\/references\/concierge-brief\.md$/ { found = 1 }
-      { prev = $0 }
-      END { exit !found }' && return 0
-  done
-  return 1
-}
-
 cmd_claim() {
   local target=${1:-} name=${2:-}
   [[ -n "$target" ]] || die "usage: claim <pane-id> [name]"
   [[ -n "$BOSS_PANE" ]] || die "claim needs a boss pane (TMUX_PANE is unset)"
   local pane; pane=$(resolve_pane "$target")
-  if [[ -n "$ROLE" ]]; then
-    pane_runs_concierge_brief "$pane" ||
-      die "$pane does not run with the concierge brief: not marking it a concierge (a worker must not get AskUserQuestion)"
-  fi
   claim_pane "$pane"
-  if [[ -n "$ROLE" ]]; then tmux set-option -p -t "$pane" @worker_role "$ROLE"; fi
   if [[ -n "$name" ]]; then set_agent_name "$pane" "$name" >/dev/null; fi
   local n; n=$(mirror_name "$pane")
   printf 'claimed %s as %s\n' "$pane" "${n:-unnamed}"
@@ -942,7 +887,7 @@ cmd_retire() {
   else
     tmux set-option -pu -t "$pane" @worker_role 2>/dev/null || true
     tmux set-option -pu -t "$pane" @worker_autocompact 2>/dev/null || true   # a ticket's window, not the pane's
-    tmux set-option -pu -t "$pane" @custom_title 2>/dev/null || true   # the "[concierge]" label goes with the role
+    tmux set-option -pu -t "$pane" @custom_title 2>/dev/null || true
     printf 'retired %s (pane kept)\n' "$pane"
   fi
 }
@@ -955,10 +900,8 @@ cmd_restart() {
   pane=$(resolve_pane "$target")
   dir=$(pane_prop "$pane" '#{pane_current_path}')
   local keep; keep=$(agent_name "$pane")
-  ROLE=$(pane_prop "$pane" '#{@worker_role}' 2>/dev/null || true)
   AUTOCOMPACT=$(pane_prop "$pane" '#{@worker_autocompact}' 2>/dev/null || true)
   cmd_retire "$pane" >/dev/null
-  if [[ -n "$ROLE" ]]; then tmux set-option -p -t "$pane" @worker_role "$ROLE"; fi
   if [[ -n "$AUTOCOMPACT" ]]; then tmux set-option -p -t "$pane" @worker_autocompact "$AUTOCOMPACT"; fi
   local sid; sid=$(preassign_name "$keep")
   launch_claude "$pane" "$dir" "$sid"
@@ -981,10 +924,8 @@ cmd_move() {
   dir=$(cd "$dir" && pwd)
   local pane; pane=$(resolve_pane "$target")
   local keep; keep=$(agent_name "$pane")
-  ROLE=$(pane_prop "$pane" '#{@worker_role}' 2>/dev/null || true)
   AUTOCOMPACT=$(pane_prop "$pane" '#{@worker_autocompact}' 2>/dev/null || true)
   cmd_retire "$pane" >/dev/null
-  if [[ -n "$ROLE" ]]; then tmux set-option -p -t "$pane" @worker_role "$ROLE"; fi
   if [[ -n "$AUTOCOMPACT" ]]; then tmux set-option -p -t "$pane" @worker_autocompact "$AUTOCOMPACT"; fi
   local sid; sid=$(preassign_name "$keep")
   launch_claude "$pane" "$dir" "$sid"
@@ -1024,5 +965,5 @@ case "${1:-}" in
   attach)  shift; cmd_attach "$@" ;;
   who)     shift; cmd_who "$@" ;;
   ctx)     shift; python3 "$PANES_PY" "$@" ;;
-  *) die "usage: $(basename "$0") {spawn <dir> [name] [--bg [--brief F]] [--model M] [--autocompact S] [--concierge] | claim <pane> [name] [--concierge] | retire <pane|bg:job> [--kill] | restart <pane|bg:job> | attach <bg:job|name> | who <from> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
+  *) die "usage: $(basename "$0") {spawn <dir> [name] [--bg [--brief F]] [--model M] [--autocompact S] | claim <pane> [name] | retire <pane|bg:job> [--kill] | restart <pane|bg:job> | attach <bg:job|name> | who <from> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
 esac

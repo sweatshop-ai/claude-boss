@@ -652,22 +652,6 @@ class RestartKeepsName(unittest.TestCase):
         return [c for c in (self.tmp / "calls").read_text().splitlines()
                 if c.startswith("send-keys") and " --model " in c]
 
-    def test_a_concierge_keeps_ask_user_question_and_runs_on_sonnet(self):
-        # It holds the owner's questions; everyone else sends theirs to it.
-        (self.tmp / "cmd").write_text("bash\n")
-        env = dict(os.environ, PATH="%s:%s" % (self.tmp / "bin", os.environ["PATH"]), TMUX="stub",
-                   TMUX_PANE="%1", STUB_DIR=str(self.tmp), STUB_ROW="w-sid\tidle\tpin1",
-                   BOSS_MEMINFO=self.meminfo(1))
-        r = subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh"), "spawn", str(self.tmp), "--concierge"],
-                           env=env, capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        launch = self.launches()
-        self.assertEqual(len(launch), 1)
-        self.assertNotIn("--disallowedTools", launch[0])
-        self.assertIn("--model 'sonnet'", launch[0])
-        self.assertIn("set-option -p -t %5 @worker_role concierge",
-                      (self.tmp / "calls").read_text())
-
     def meminfo(self, gb):
         f = self.tmp / "meminfo"
         f.write_text("MemAvailable:   %d kB\n" % int(gb * 1024 * 1024))
@@ -832,14 +816,6 @@ class RestartKeepsName(unittest.TestCase):
         unset = calls.index("set-option -pu -t %5 @worker_autocompact")
         self.assertIn("set-option -p -t %5 @worker_autocompact 200k", calls[unset:])
 
-    def test_a_restarted_concierge_is_still_a_concierge(self):
-        (self.tmp / "role").write_text("concierge\n")
-        r, _ = self.run_restart()
-        self.assertEqual(r.returncode, 0, r.stderr)
-        launch = self.launches()
-        self.assertNotIn("--disallowedTools", launch[0])
-        self.assertIn("--model 'sonnet'", launch[0])
-
     def run_lifecycle(self, *args, row="w-sid\twaiting\tpin1"):
         (self.tmp / "exits").touch()
         env = dict(os.environ, PATH="%s:%s" % (self.tmp / "bin", os.environ["PATH"]), TMUX="stub",
@@ -847,87 +823,8 @@ class RestartKeepsName(unittest.TestCase):
         return subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh")] + list(args),
                               env=env, capture_output=True, text=True, timeout=60)
 
-    def test_a_concierge_holding_a_question_cannot_be_stopped(self):
-        # Escape, Escape, /exit would erase the question and those queued behind it.
-        (self.tmp / "role").write_text("concierge\n")
-        for args in (["retire", "%5"], ["restart", "%5"], ["move", "%5", str(self.tmp)]):
-            r = self.run_lifecycle(*args)
-            self.assertNotEqual(r.returncode, 0, args)
-            self.assertIn("question", r.stderr)
-        self.assertFalse(self.launches() if (self.tmp / "calls").exists() else [])
-
-    def test_a_concierge_stuck_on_a_prompt_can_be_stopped(self):
-        # No question is on screen, so "wait for the answer" would wait for ever.
-        (self.tmp / "role").write_text("concierge\n")
-        os.environ["STUB_WAITING"] = "permission prompt"
-        self.addCleanup(os.environ.pop, "STUB_WAITING", None)
-        self.assertEqual(self.run_lifecycle("retire", "%5").returncode, 0)
-
     def test_a_worker_waiting_on_a_prompt_can_still_be_retired(self):
         self.assertEqual(self.run_lifecycle("retire", "%5").returncode, 0)
-
-    def test_a_concierge_gets_its_brief_from_a_file_so_a_restart_keeps_it(self):
-        (self.tmp / "role").write_text("concierge\n")
-        r, _ = self.run_restart()
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("--append-system-prompt-file", self.launches()[0])
-        self.assertIn("concierge-brief.md", self.launches()[0])
-
-    def test_a_retired_pane_is_no_concierge_any_more(self):
-        (self.tmp / "role").write_text("concierge\n")
-        r = self.run_lifecycle("retire", "%5", row="w-sid\tidle\tpin1")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("set-option -pu -t %5 @worker_role", (self.tmp / "calls").read_text())
-        self.assertIn("set-option -pu -t %5 @custom_title", (self.tmp / "calls").read_text())
-
-    def test_the_concierge_flag_means_spawn_and_claim_only(self):
-        for cmd in ("restart", "retire", "move"):
-            r = self.run_lifecycle(cmd, "%5", "--concierge", row="w-sid\tidle\tpin1")
-            self.assertNotEqual(r.returncode, 0, cmd)
-            self.assertIn("only applies to spawn and claim", r.stderr, cmd)
-        self.assertFalse(self.launches() if (self.tmp / "calls").exists() else [])
-
-    def claim_concierge(self, argv):
-        """claim --concierge on a pane whose process tree is `argv` (a reboot-shaped case:
-        no @worker_role on the pane, the session started with or without the brief)."""
-        # pane_pid is the pane's shell and the session is its child, the normal shape
-        kid = subprocess.Popen(["bash", "-c", 'python3 -c "import time; time.sleep(30)" "$@"; true', "sh"] + argv,
-                               start_new_session=True)
-        try:
-            (self.tmp / "panepid").write_text("%d\n" % kid.pid)
-            env = dict(os.environ, PATH="%s:%s" % (self.tmp / "bin", os.environ["PATH"]), TMUX="stub",
-                       TMUX_PANE="%1", STUB_DIR=str(self.tmp), STUB_ROW="w-sid\tidle\tpin1")
-            r = subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh"), "claim", "%5", "--concierge"],
-                               env=env, capture_output=True, text=True, timeout=60)
-        finally:
-            os.killpg(kid.pid, 9)       # the shell and its child, not the shell alone
-            kid.wait()
-        return r, (self.tmp / "calls").read_text()
-
-    def test_claim_concierge_marks_a_pane_whose_session_runs_the_brief(self):
-        r, calls = self.claim_concierge(["--append-system-prompt-file", "/x/references/concierge-brief.md"])
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("set-option -p -t %5 @worker_role concierge", calls)
-
-    def test_claim_concierge_refuses_a_pane_that_only_mentions_the_brief(self):
-        # An editor or a grep on the file is not the flag a concierge starts with.
-        r, calls = self.claim_concierge(["/x/references/concierge-brief.md"])
-        self.assertNotEqual(r.returncode, 0)
-        self.assertNotIn("@worker_role", calls)
-
-    def test_claim_concierge_stamps_nothing_when_the_claim_fails(self):
-        (self.tmp / "stamp-fails").touch()
-        r, calls = self.claim_concierge(["--append-system-prompt-file", "/x/references/concierge-brief.md"])
-        self.assertNotEqual(r.returncode, 0)
-        self.assertNotIn("@worker_role", calls)
-
-    def test_claim_concierge_refuses_a_worker(self):
-        # A flag alone must not give a worker AskUserQuestion.
-        r, calls = self.claim_concierge(["--disallowedTools", "AskUserQuestion"])
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("does not run with the concierge brief", r.stderr)
-        self.assertNotIn("@worker_role", calls)
-        self.assertNotIn("@boss_pane", calls)
 
     def test_a_name_held_elsewhere_is_reported_not_claimed(self):
         # Another live session holds Wanda, so the hook names the new one Greta.
@@ -937,17 +834,6 @@ class RestartKeepsName(unittest.TestCase):
         self.assertIn("as Greta", r.stdout)
         self.assertIn("not Wanda", r.stderr)
         self.assertIn("set-option -p -t %5 @worker_name Greta", calls)
-
-    def test_a_concierge_title_carries_its_role_but_its_address_stays_bare(self):
-        # Ticket 40: the owner reads the title; the watchdog and fleet.py match @worker_name.
-        (self.tmp / "role").write_text("concierge\n")
-        r, calls = self.run_restart()
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("set-option -p -t %5 @worker_name Wanda", calls)
-        titles = [c for c in calls if " @custom_title " in c]
-        self.assertEqual(len(titles), 1, calls)
-        self.assertIn("@custom_title Wanda [concierge] — ", titles[0])
-        self.assertNotIn("[concierge]", " ".join(c for c in calls if " @worker_name " in c))
 
     def test_a_plain_worker_title_is_its_bare_name(self):
         r, calls = self.run_restart()
@@ -1017,15 +903,6 @@ class ListAndFields(unittest.TestCase):
         r = self.call("get", "%6", "name", "owner", script="boss-panes.py")
         self.assertEqual(r.stdout, "-\t-\n")
 
-    def test_spawn_finds_a_concierge_stuck_on_a_permission_prompt(self):
-        # The guard skips it (it holds no question); spawn must still see it,
-        # or a second concierge starts beside the first.
-        with open(self.tmp / "panes", "a") as f:
-            f.write("%7\tboss:0.2\t%1\tclaude\t/w/boss\tOdile\tconcierge\n")
-        self.session("s-odile", "%7", "Odile", 1500, status="waiting", waiting_for="permission prompt")
-        r = self.call("concierge", "--boss", "%1", script="boss-panes.py")
-        self.assertEqual(r.stdout, "%7\tOdile\n", r.stderr)
-
     def test_list_shows_a_background_worker_with_no_empty_column(self):
         # bash reads the rows with IFS=tab, which collapses an empty field.
         (self.tmp / "pm" / ".boss-sessions").mkdir(parents=True)
@@ -1085,15 +962,6 @@ class ListAndFields(unittest.TestCase):
         why = lines[lines.index("\t".join(rows["%5"])) + 1]
         self.assertTrue(why.startswith("  shared-pane: 2 live sessions name pane %5"), why)
         self.assertIn("Casimir (s-casimir", why)
-
-    def test_a_second_concierge_spawn_returns_the_one_that_lives(self):
-        self.session("c-sid", "%7", "Odile", 1000)
-        with (self.tmp / "panes").open("a") as fh:
-            fh.write("%7\tboss:0.2\t%1\tclaude\t/w/pm\tOdile\tconcierge\n")
-        r = self.call("spawn", str(self.tmp), "--concierge")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), "%7\tOdile")
-        self.assertNotIn("split-window", (self.tmp / "calls").read_text())
 
     def test_list_mine_keeps_only_the_boss_and_its_panes(self):
         r = self.call("list", "--mine")
@@ -1432,11 +1300,17 @@ class Background(unittest.TestCase):
         self.assertIn("memory floor", r.stderr)
         self.assertEqual(self.calls(), [])
 
-    def test_bg_is_for_spawn_and_never_for_a_concierge(self):
-        for args in (("spawn", "--bg", str(self.work), "--concierge"), ("list", "--bg")):
+    def test_bg_is_for_spawn_only(self):
+        r = self.run_it("list", "--bg")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--bg", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_the_concierge_flag_is_gone_and_points_at_the_card(self):
+        for args in (("spawn", str(self.work), "--concierge"), ("claim", "%5", "--concierge")):
             r = self.run_it(*args)
             self.assertEqual(r.returncode, 1, args)
-            self.assertIn("--bg", r.stderr)
+            self.assertIn("boss-ask", r.stderr)
         self.assertEqual(self.calls(), [])
 
     def test_a_ledger_that_cannot_be_written_leaves_no_session_behind(self):
@@ -1806,29 +1680,11 @@ class Background(unittest.TestCase):
         self.assertEqual(self.run_it("who", "Hooked").returncode, 1)     # a name is not an address
 
 
-class ConciergeTexts(unittest.TestCase):
-    """The owner read a boss's question as a lesser worker's: nothing on it said who wrote it."""
+class SkillText(unittest.TestCase):
+    """What the skill says about the desk and the wrap-up."""
 
     def text(self, *rel):
         return " ".join(Path(__file__).resolve().parent.joinpath(*rel).read_text().split())
-
-    def test_the_texts_make_a_question_name_its_boss_and_hold_one_question(self):
-        brief = self.text("references", "concierge-brief.md")
-        self.assertIn("naming the boss that wrote it and its track", brief)
-        self.assertIn("From <the sender's name>, the boss that sent this question.", brief)
-        self.assertNotIn("from address>.", brief)           # a socket path tells the owner nothing
-        self.assertIn("NO ANSWER <id>.<n>:", brief)
-        self.assertIn("(`<id>.<n>` for a numbered question)", brief)
-        self.assertIn("one question per call", brief)
-        self.assertIn("ask them one at a time", brief)
-        self.assertIn("ANSWER <id>.1:", brief)
-        self.assertIn("never send the message back", brief)
-        self.assertIn("Open with who you are", self.text("references", "concierge.md"))
-        self.assertIn("One question per `ASK`", self.text("references", "concierge.md"))
-        self.assertIn("Each `ASK` opens with your own name and your track", self.text("SKILL.md"))
-        self.assertIn("clears only when every `q7.<n>` has an `ANSWER`", self.text("references", "concierge.md"))
-        self.assertIn("one question per `ASK`", self.text("references", "escalation.md"))
-
 
     def test_a_merge_for_the_owner_goes_to_the_desk_not_to_an_ask(self):
         skill = self.text("SKILL.md")
@@ -1842,8 +1698,6 @@ class ConciergeTexts(unittest.TestCase):
         self.assertIn("its pinned sha must be the GO head", p14)   # `waiting` alone proves nothing
         self.assertIn("A gate refusal is not handed over", p14)
         self.assertIn("goes to the desk", self.text("references", "escalation.md"))
-        self.assertIn("desk ready", self.text("references", "concierge.md"))
-        self.assertIn("desk ready", self.text("references", "concierge-brief.md"))
 
     def test_wrap_up_lists_the_desk_items_in_the_state_line(self):
         skill = self.text("SKILL.md")
@@ -1859,11 +1713,9 @@ class ConciergeTexts(unittest.TestCase):
         self.assertLess(phase.index("Write the state line"), phase.index("Close the panes"))
         self.assertLess(phase.index("boss-goal verify <track> --tick"), phase.index("Close the panes"))
         self.assertIn("boss-marker is-boss", phase)
-        self.assertIn("even with a question open", phase)
+        self.assertIn("An open card\n   stays on the owner's page".replace("\n   ", " "), phase)
         self.assertIn("is not closed", phase)                   # uncommitted or unpushed work stops the wrap-up
         self.assertIn("Never your own pane", phase)
-        self.assertNotIn("Retire your concierge once no question is open", skill)
-        self.assertNotIn("Retire it at wrap-up", self.text("references", "concierge.md"))
 
 
 if __name__ == "__main__":

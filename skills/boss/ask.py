@@ -93,7 +93,7 @@ def one_line(text):
 
 
 def answer_line(id, answer):
-    """The words the concierge sends, so a boss handles both alike."""
+    """The one line a boss reads for an answer."""
     typed = one_line(answer.get("text") or "")
     if answer.get("no_answer"):
         head, said = "NO ANSWER", ["the owner pressed 'no answer'", typed]

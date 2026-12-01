@@ -172,10 +172,17 @@ class CodexDownChoice(unittest.TestCase):
         import consent
         self.assertIn("`%s`" % consent.AFFIRMATIVE, text)
 
-    def test_it_asks_through_the_concierge_and_in_its_own_turn_only_without_one(self):
+    def test_it_asks_by_card_and_never_in_prose(self):
         sec = self.section()
-        self.assertIn("`SendMessage` with `ASK q<n>:`", sec)
-        self.assertIn("`AskUserQuestion` in your own turn only when you have no concierge, never in prose", sec)
+        self.assertIn("ask by card (`boss-ask`, the blocker's id written on its line first;", sec)
+        self.assertNotIn("concierge", sec)
+
+    def test_the_skill_spawns_no_concierge(self):
+        text = flat()
+        self.assertNotRegex(text, r"(?i)concierge")
+        self.assertNotIn("references/concierge", text)
+        steps = text[text.index("**Ask by card"):]
+        self.assertNotIn("--concierge", steps)
 
     def test_the_hand_clear_sentence_carries_its_example_and_never_a_bare_cleared(self):
         sec = self.section()

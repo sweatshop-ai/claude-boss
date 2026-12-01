@@ -94,8 +94,6 @@ FORMAT = "\t".join(["#{pane_id}", "#{session_name}:#{window_index}.#{pane_index}
                      _opt("@worker_name"), _opt("@worker_role")])
 
 STAMP = "@boss_pane"
-CONCIERGE = "concierge"
-QUESTION = "input needed"    # what the registry's waitingFor says for a question
 
 
 class TmuxUnavailable(Exception):
@@ -234,23 +232,8 @@ def owned(seats, boss_pane):
 
 
 def workers(seats, boss_pane):
-    """The seats a boss dispatches tickets to: all it owns but its concierge."""
-    return [s for s in owned(seats, boss_pane) if s.pane.role != CONCIERGE]
-
-
-def concierge_of(seats, boss_pane, blocked=False):
-    """The seat of the live session holding this boss's questions, or None.
-
-    A concierge on a permission or trust prompt holds nothing and hears nothing,
-    so the guard and the pulse skip it. `blocked=True` counts it anyway, for the
-    one caller that asks whether a concierge exists: spawn must not start a second.
-    """
-    for s in owned(seats, boss_pane):
-        if s.pane.role != CONCIERGE or not s.session:
-            continue
-        if blocked or (s.session.get("waitingFor") or QUESTION) == QUESTION:
-            return s
-    return None
+    """The seats a boss dispatches tickets to: all it owns."""
+    return owned(seats, boss_pane)
 
 
 def seat_of(seats, pane=None, sid=None):

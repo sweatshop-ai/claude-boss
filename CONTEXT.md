@@ -14,9 +14,8 @@ track's **ledger**, `pm/<track>.bg-workers` (one JSON line per worker), replaces
 the stamp: the boss of that track owns it. A line whose session is not running
 reads as gone.
 
-**Concierge**: a session a boss owns that holds its questions to the owner, so that
-the boss's turn never stops on a question. Not a worker: no ticket is for it and the pulse does not count it. The
-pane option `@worker_role` says which pane it is.
+**Card**: a question to the owner written by plain code (`boss-ask`) and shown in FleetView, so that
+the boss's turn never stops on a question. It replaced the concierge session (retired 2026-12-01).
 
 **Paste**: a titled text a session leaves on its AgentView card for the owner (`hooks/paste create`). Every command the owner must type is one, made by the boss itself before it asks. _Avoid_: clipboard.
 
