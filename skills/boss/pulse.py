@@ -39,7 +39,8 @@ import policy
 
 FRONTIER_PY = Path(__file__).resolve().parent.parent / "hand-to-boss" / "frontier.py"
 
-# idle: (name, coordinate) of this boss's idle workers, the coordinate `bg:<jobId>` for a\n# background worker; size: its live workers.
+# idle: (name, coordinate) of this boss's idle workers, the coordinate `bg:<jobId>` for a
+# background worker; size: its live workers.
 # rungs: the Rungs due now; fired: key -> rung already said.
 # source: the ticket graph, "" for none; ready: "NN title"; broken: its error.
 # outcome, unmet, next_items: from the objective, for the text only.
@@ -295,14 +296,15 @@ def _refill_next(facts, action):
 def _retire(facts, action):
     woken = {w.worker for w in facts.parks}
     names = [n for n in _idle_names(facts) if n not in woken]
-    jobs = [c for n, c in facts.idle if n in names[:policy.LIST_MAX] and c.startswith("bg:")]
+    paneless = [(n, c) for n, c in facts.idle
+                if n in names[:policy.LIST_MAX] and c.startswith("bg:")]
     return ("Nothing is left to hand out%s and no park holds %s: retire %s "
             "(`boss-lifecycle.sh retire <pane> --require-idle --kill`%s)." % (
                 " (after the refill, if it finds nothing)"
                 if not _entries(facts.next_items) else "",
                 ", ".join(names[:policy.LIST_MAX]), "it" if len(names) == 1 else "them",
-                "".join("; a background worker has no pane: `boss-lifecycle.sh retire %s "
-                        "--require-idle --kill`" % j for j in jobs)))
+                "".join("; %s is a background worker with no pane: `boss-lifecycle.sh retire %s "
+                        "--require-idle --kill`" % w for w in paneless)))
 
 
 def _run_rung(facts, action):

@@ -26,7 +26,7 @@ class BackgroundSeats(unittest.TestCase):
 
     def test_the_retire_advice_names_the_job_of_an_idle_background_worker(self):
         out = self.text(idle=[("Bo", "bg:j7")], size=1)
-        self.assertIn("a background worker has no pane: `boss-lifecycle.sh retire bg:j7 "
+        self.assertIn("Bo is a background worker with no pane: `boss-lifecycle.sh retire bg:j7 "
                       "--require-idle --kill`", out)
 
     def test_a_team_of_panes_hears_nothing_of_background_workers(self):
