@@ -2,7 +2,7 @@
 
 **Claimed by:** Bilal 2026-12-01 19:49
 
-**Status:** in-progress
+**Status:** done (PR 195, ca00200)
 
 **Blocked by:** nothing
 
@@ -21,4 +21,4 @@ characters, and says so.
 
 ## Done when
 
-- [ ] A fixture test: such a row never reaches the pulse's commands or park names, and is reported.
+- [x] A fixture test: such a row never reaches the pulse's commands or park names, and is reported. Evidence: `test_fleet.py::test_a_row_whose_job_id_is_not_a_plain_word_is_refused_and_its_line_named` and `test_boss_pulse.py::test_a_job_id_of_an_unusual_shape_is_reported_and_reaches_no_command_or_name` failed before the change; 365 passed in 11 files at 68c11af, green CI on the PR. Follow-ups: ticket 17.
