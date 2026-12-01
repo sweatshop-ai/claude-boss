@@ -84,6 +84,8 @@ GUARD_REFUSAL = "Send it to your concierge"          # boss-guard.py's deny reas
 ASK_MSG = re.compile(r"\s*ASK \S+:")
 FROM = re.compile(r'<cross-session-message from="([^"]+)"')
 DISP = re.compile(r"Boss dispatch from ([^,\n]+), track [`'\"]?([A-Za-z0-9._-]+)")
+BG_SOCK = "spawn:"                                  # stands for the socket of a worker spawned on a plain prompt
+DISP_OPENS = re.compile(r"\s*" + DISP.pattern)
 NOTIF = re.compile(r"<tool-use-id>(toolu_\w+)</tool-use-id>")
 FROM_NAME = re.compile(r'<cross-session-message[^>]*? from-name="([^"]*)"')
 OWN_REF = re.compile(r"This session is ([A-Za-z0-9_][A-Za-z0-9._-]*) \[([0-9a-f]+)\]")
@@ -227,6 +229,7 @@ def scan_session(path, tracks=()):
     alt = "|".join(re.escape(t) for t in sorted(tracks, key=len, reverse=True))
     disp3 = re.compile(r"pm/(" + alt + r")\.(?:dispatch|md|goal)") if alt else None
     skipped = 0
+    first_prompt = []                             # the session's first user text, whatever it is
 
     def take(d, line):
         t = d.get("timestamp")
@@ -282,6 +285,13 @@ def scan_session(path, tracks=()):
         if not is_result:
             tx = text_of(m)
             f = FROM.search(tx[:400])
+            if not first_prompt and (not f or DISP_OPENS.match(tx)):
+                first_prompt.append(T)
+                g = DISP_OPENS.match(tx)                  # a `spawn --bg` worker opens on a plain prompt
+                trk = g and g.group(2).rstrip(".`")
+                if trk in tracks:
+                    out["xmsgs"].append((T, BG_SOCK + out["sid"], trk, True))
+            elif f: first_prompt.append(T)
             if f:
                 body = tx[tx.find(">", f.end()) + 1:tx.find(">", f.end()) + 900]
                 if ASK_MSG.match(body):                               # the boss sends it `ASK <id>:`
@@ -434,7 +444,7 @@ class Index:
         for s in sessions:
             if s["sid"] in boss_sids:
                 for T, sock, _, _ in s["xmsgs"]:
-                    if sock in socks: continue                # another boss, not a worker
+                    if sock in socks or sock.startswith(BG_SOCK): continue     # another boss, or its own spawn prompt
                     for tr, a, b in windows[s["sid"]]:
                         if a <= T <= b: self.worker_msgs[tr].append(T)
                 continue

@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.38.7
+## 0.38.8
 
 - **The vendored session registry reads macOS (quality-pass 24, 2026-12-01).** `skills/boss/registry.py` was a copy from before cc-agent-names 0.11.0, which reads `/proc` only, so on macOS the boss saw every session as not live. It is vendored again from cc-agent-names 0.11.1 (`scripts/vendor-registry`), which asks `ps` where there is no `/proc`. The private `_stat` helper is gone from it: three tests that read a process start time now use `registry.process(pid)["start"]`.
+
+## 0.38.7
+
+- **A background worker's spawn prompt counts as its track's first dispatch (headless-workers 06, 2026-12-01).** `spawn --bg` starts a worker on a plain prompt, not a cross-session message, so `boss_efficiency_core` never tied it to a track and its tokens went uncounted. A session whose first user text opens with `Boss dispatch from X, track T` for a known track now counts as T's first dispatch, under the pseudo-socket `spawn:<sid>`. A boss session that opens that way gets no wake-up from it.
 
 ## 0.38.6
 
