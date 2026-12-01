@@ -17,6 +17,35 @@ SHORT = ("not spawning: 6.0 GB free, a new worker costs about 1.0 GB, and the 8 
          "would not hold (5.0 GB left)")
 
 
+class BackgroundSeats(unittest.TestCase):
+    """A background worker has no pane: its coordinate is `bg:<jobId>`, and retire takes that."""
+
+    def text(self, **facts):
+        f = pulse.Facts(track="demo", **facts)
+        return pulse.render(f, pulse.decide(f))
+
+    def test_the_retire_advice_names_the_job_of_an_idle_background_worker(self):
+        out = self.text(idle=[("Bo", "bg:j7")], size=1)
+        self.assertIn("Bo is a background worker with no pane: `boss-lifecycle.sh retire bg:j7 "
+                      "--require-idle --kill`", out)
+
+    def test_a_team_of_panes_hears_nothing_of_background_workers(self):
+        self.assertNotIn("background worker", self.text(idle=[("Ada", "w:1.0")], size=1))
+
+    def test_a_pane_in_a_tmux_session_named_bg_is_not_a_background_worker(self):
+        self.assertNotIn("background worker", self.text(idle=[("Ada", "bg:1.0")], size=1))
+
+    def test_a_job_id_that_is_not_a_plain_word_never_reaches_a_command(self):
+        out = self.text(idle=[("Bo", "bg:j7; true")], size=1)
+        self.assertNotIn("retire bg:j7", out)
+
+    def test_retiring_the_longest_parked_says_what_to_give_for_a_background_worker(self):
+        out = self.text(size=1, source="issues", ready=["01 API"], memshort=SHORT,
+                        parked=(W("Bo", "ticket:3", "waiting", 20),))
+        self.assertIn("its pane, or `bg:<jobId>` for a background worker, from "
+                      "`boss-lifecycle.sh list --mine`", out)
+
+
 class Decide(unittest.TestCase):
     def test_a_busy_team_with_nothing_due_is_left_alone(self):
         self.assertIsNone(pulse.decide(pulse.Facts(track="demo")))
