@@ -2,6 +2,8 @@
 
 **Status:** ready
 
+**Blocked by:** none
+
 ## What it does
 
 The owner's answer to q2 (2026-12-01): on a branch that deploys nothing, a PR merges when its
