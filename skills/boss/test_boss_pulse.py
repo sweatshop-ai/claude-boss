@@ -685,7 +685,7 @@ class BackgroundWorkers(PulseCase):
         proc = subprocess.Popen(["sleep", "60"])
         self.addCleanup(lambda: (proc.kill(), proc.wait()))
         sid = "s-" + name
-        rec = {"pid": proc.pid, "procStart": registry._stat(proc.pid, "/proc")[19], "sessionId": sid,
+        rec = {"pid": proc.pid, "procStart": registry.process(proc.pid)["start"], "sessionId": sid,
                "kind": "bg", "jobId": job, "tmux": None, "name": name, "status": status, "startedAt": 1}
         (self.tmp / "sessions" / (sid + ".json")).write_text(json.dumps(rec))
         (self.tmp / "pm/.pulse" / (self.sid + ".pulse")).unlink(missing_ok=True)
@@ -697,7 +697,7 @@ class BackgroundWorkers(PulseCase):
         super().register(status, waiting_for)
         path = self.tmp / "sessions" / (self.sid + ".json")
         rec = json.loads(path.read_text())
-        rec["procStart"] = registry._stat(os.getpid(), "/proc")[19]
+        rec["procStart"] = registry.process(os.getpid())["start"]
         path.write_text(json.dumps(rec))
 
     def stop(self):

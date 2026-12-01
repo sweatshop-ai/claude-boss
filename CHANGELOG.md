@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.6
+
+- **The vendored session registry reads macOS (quality-pass 24, 2026-12-01).** `skills/boss/registry.py` was a copy from before cc-agent-names 0.11.0, which reads `/proc` only, so on macOS the boss saw every session as not live. It is vendored again from cc-agent-names 0.11.1 (`scripts/vendor-registry`), which asks `ps` where there is no `/proc`. The private `_stat` helper is gone from it: three tests that read a process start time now use `registry.process(pid)["start"]`.
+
 ## 0.38.5
 
 - **A nameless worker keeps the NEXT marks; a refused worker's lines are named whole (headless-workers 26, 2026-12-01).** A live worker with no name and a refused job id left the roster without a name for it, so a NEXT item marked with a name it once went by was read as unassigned and could be handed out twice. `team()` now says when a live worker is nameless and the pulse calls no mark gone then; unmarked items still dispatch and spawn. The repair notice cut the list of ledger lines at 12 even inside one worker, which left rows behind that kept the worker in the roster: it now names every line of each worker it lists.
