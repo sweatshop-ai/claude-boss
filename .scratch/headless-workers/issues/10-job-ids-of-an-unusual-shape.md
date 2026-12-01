@@ -1,6 +1,8 @@
 # 10: The pulse handles a job id of an unusual shape
 
-**Status:** open
+**Claimed by:** Bilal 2026-12-01 19:49
+
+**Status:** in-progress
 
 **Blocked by:** nothing
 
