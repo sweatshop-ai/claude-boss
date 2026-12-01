@@ -341,18 +341,20 @@ class BackgroundCase(unittest.TestCase):
         # A hung read ahead of it must not make its fifth sample, or its second, come late.
         self.second_worker()
         stub = self.tmp / "bin" / "claude"
-        stub.write_text('#!/bin/sh\necho "$@" >> "%s/calls"\n[ "$2" = cc99dd00 ] && sleep 3\n'
-                        '[ "$1" = logs ] && cat "%s/logs/$2"\n' % (self.tmp, self.tmp))
+        stub.write_text('#!/bin/sh\necho "$@" >> "%s/calls"\n[ "$2" = cc99dd00 ] && [ -e "%s/hang" ] && sleep 8\n'
+                        '[ "$1" = logs ] && cat "%s/logs/$2"\n' % (self.tmp, self.tmp, self.tmp))
         self.screen(self.fixture("bg-dialog.raw"))
         (self.tmp / "logs" / "cc99dd00").write_bytes(self.fixture("bg-working.raw") + drawn("(1s)"))
         self.run_once()
-        self.env["BOSS_WATCH_BG_BUDGET"] = "1"
+        self.env["BOSS_WATCH_BG_BUDGET"] = "4"
         for trial in range(6):
             with self.subTest(trial=trial):
                 shutil.rmtree(self.tmp / "state")
                 self.env["BOSS_WATCH_BG_BUDGET"] = "30"
+                (self.tmp / "hang").unlink(missing_ok=True)
                 self.run_once()
-                self.env["BOSS_WATCH_BG_BUDGET"] = "1"
+                (self.tmp / "hang").write_text("")  # the other worker's reads hang from now on
+                self.env["BOSS_WATCH_BG_BUDGET"] = "4"
                 self.assertIn("*permission-prompt*", self.run_once())
 
     def test_a_worker_whose_logs_are_never_read_is_reported_unreadable_on_the_fifth_run(self):
