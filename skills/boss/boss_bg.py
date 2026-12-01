@@ -92,7 +92,8 @@ def main(argv):
         rec = live(args[0])
         if not rec:
             return 1
-        line(rec.get("pid"), "" if rec.get("nameSource") in MACHINE_SOURCES else rec.get("name"))
+        line(rec.get("pid"), "" if rec.get("nameSource") in MACHINE_SOURCES else rec.get("name"),
+             rec.get("messagingSocketPath"))
     elif cmd == "sid":
         found = next((a.get("sessionId") for a in json.load(sys.stdin) if a.get("id") == args[0]), None)
         if not found:
@@ -117,20 +118,27 @@ def main(argv):
     elif cmd == "who":
         sender = args[0]
         sock = sender[len("uds:"):] if sender.startswith("uds:") else None
-        # Every peer record, ended sessions too: a worker may send and exit before the boss reads it.
+        # Every peer record, ended sessions too: a worker may send and exit before the boss reads it. Claude
+        # deletes the record when the worker stops (2.1.330), so the row keeps the socket from spawn.
         sid_by_socket = next((r.get("sessionId") for r in registry.records(boss_store.config_dir())
                               if r.get("kind") == "bg" and sock and r.get("messagingSocketPath") == sock), None)
-        found = next(((t, r) for t, r in boss_store.bg_workers()
+        rows = boss_store.bg_workers()
+        found = next(((t, r) for t, r in rows
                       if sender in (r["sid"], "bg:" + r["jobId"]) or sid_by_socket == r["sid"]), None)
+        if not found and sock:      # no peer record names the sender: the socket saved at spawn, last
+            found = next(((t, r) for t, r in rows if r.get("socket") == sock), None)
         if not found:
             return 3
         line(found[1]["jobId"], found[1].get("name"), found[0])
     elif cmd == "add":
-        track, sid, job, name, cwd, model, autocompact = args
+        track, sid, job, name, cwd, model, autocompact = args[:7]
+        socket = args[7] if len(args) > 7 and args[7] != "-" else ""
         row = {"sid": sid, "jobId": job, "name": name, "cwd": cwd, "model": model, "role": "worker",
                "spawned_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         if autocompact:
             row["autocompact"] = autocompact
+        if socket:
+            row["socket"] = socket
         boss_store.bg_add(track, row)
     elif cmd == "remove":
         boss_store.bg_remove(args[0], args[1])
