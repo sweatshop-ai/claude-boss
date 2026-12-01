@@ -10,6 +10,10 @@ cannot disagree. Two rules live here and nowhere else:
                   (`tmux: "<session>:@<window>.%<pane>"`, written by Claude Code)
   who owns it     the pane's `@boss_pane` stamp, set by the boss that claimed it
 
+Both assume one tmux server for each config directory: a record names its pane by
+`%N` alone. A server that does not answer is an unknown fleet, background workers
+included.
+
 For a background worker, the ledger `pm/<track>.bg-workers` replaces both: its
 session is the live `kind: "bg"` record with the row's sid, and its owner is the
 pane of the boss marked with that track.
@@ -154,6 +158,8 @@ def _who(r):
 
 def _background(rows, sessions, by_pane, cfg):
     """One seat for each ledger row `(track, row)`."""
+    if not rows:
+        return []
     live = {r.get("sessionId"): r for r in sessions if r.get("kind") == "bg"}
     boss_panes = {}
     # Youngest last, so it wins: a boss that took a track over from one still running.

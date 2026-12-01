@@ -141,7 +141,8 @@ def bg_workers_path(track, cfg=None):
 
 
 def bg_workers(cfg=None):
-    """`(track, row)` for every background worker in every ledger, one row per sid, the last one.
+    """`(track, row)` for every background worker in every ledger, one row per sid of a ledger,
+    the last one.
 
     A line that is no JSON object with a sid and a jobId is skipped, so a half-written line
     loses only itself."""
@@ -161,7 +162,7 @@ def bg_workers(cfg=None):
             except ValueError:
                 continue
             if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in ("sid", "jobId")):
-                rows[row["sid"]] = (track, row)
+                rows[track, row["sid"]] = (track, row)
     return list(rows.values())
 
 
@@ -252,7 +253,7 @@ def track_of(sid, cfg=None):
         return ""
     try:
         lines = _marker(sid, cfg).read_text(encoding="utf-8").strip().splitlines()
-    except OSError:
+    except (OSError, ValueError):
         return ""
     track = lines[0].strip() if lines else ""
     return track if valid_track(track) else ""

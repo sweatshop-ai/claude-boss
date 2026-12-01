@@ -221,6 +221,17 @@ class BackgroundWorkers(unittest.TestCase):
             fh.write(b'{"name": "\xc3')
         self.assertEqual([s.pane.mirror for s in self.view() if s.job], ["Bo"])
 
+    def test_a_boss_file_that_is_no_text_does_not_break_the_roster(self):
+        (self.cfg / "pm" / ".boss-sessions" / "s-wanda").write_bytes(b"\xff\xfe\n")
+        self.assertEqual(self.names(self.view()), ["Lucas", "Wanda"])
+        self.ledger(self.row("s-bo", "Bo"))
+        self.assertEqual(self.names(fleet.owned(self.view(bg("s-bo", "Bo")), "%1")), ["Wanda", "Bo"])
+
+    def test_one_sid_in_two_ledgers_is_a_seat_in_each(self):
+        self.ledger(self.row("s-bo", "Bo", job="j1"))
+        self.ledger(self.row("s-bo", "Bo", job="j2"), track="beta")
+        self.assertEqual([s.job for s in self.view(bg("s-bo", "Bo")) if s.job], ["j1", "j2"])
+
     def test_a_ledger_belongs_to_the_boss_of_its_track(self):
         self.ledger(self.row("s-bo", "Bo"), track="beta")
         seats = self.view(bg("s-bo", "Bo"))
