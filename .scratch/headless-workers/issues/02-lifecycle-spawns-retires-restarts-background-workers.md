@@ -1,6 +1,6 @@
 # 02: The lifecycle spawns, retires and restarts background workers
 
-**Claimed by:** Ines 2026-12-01 19:05
+**Claimed by:** Piotr 2026-12-01 19:05
 
 **Status:** in-progress
 
