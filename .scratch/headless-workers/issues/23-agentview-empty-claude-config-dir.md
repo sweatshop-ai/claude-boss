@@ -1,6 +1,8 @@
 # 23: agentview: an empty CLAUDE_CONFIG_DIR is the working directory
 
-**Status:** open
+**Claimed by:** Ciro 2026-12-01 22:54
+
+**Status:** in-progress
 
 **Blocked by:** 11
 
