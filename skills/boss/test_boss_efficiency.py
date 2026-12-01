@@ -596,6 +596,12 @@ class CardQuestions(unittest.TestCase):
     def test_a_card_beside_an_ask_user_question_counts_both(self):
         self.assertEqual(self.asked([(NOW - DAY + 100, "boss-ask alpha-x q1 'Which?' --option A")], asks=1), 2)
 
+    def test_two_cards_in_one_command_count_two(self):
+        self.assertEqual(self.asked([(NOW - DAY + 100, "boss-ask alpha-x q1 'A?' --option X; boss-ask alpha-x q2 'B?' --option Y")]), 2)
+
+    def test_an_id_that_ends_the_command_still_counts(self):
+        self.assertEqual(self.asked([(NOW - DAY + 100, "boss-ask alpha-x q1")]), 1)
+
     def test_a_search_that_names_boss_ask_is_no_card(self):
         self.assertEqual(self.asked([(NOW - DAY + 100, "grep -rn 'boss-ask alpha-x q1 x' .")]), 0)
 
