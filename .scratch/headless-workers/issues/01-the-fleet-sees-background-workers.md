@@ -1,6 +1,8 @@
 # 01: The fleet sees background workers
 
-**Status:** ready
+**Claimed by:** Piotr 2026-12-01 18:05
+
+**Status:** in-progress
 
 **Blocked by:** None
 
