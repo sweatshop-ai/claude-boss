@@ -74,8 +74,9 @@ one of them, by its number in the order the review posted them, is given once as
 SKILL.md; `a` or `b` is a serious defect and refuses) with a ticket that is an existing `.md` file; and the PR's rounds
 that gave a verdict on this base have reached the limit of its size (1 under 100 added lines and `--sensitive no`,
 else 3; and 1 whatever the size when every file the PR changes against the pinned base is docs or a test by rule 2's
-`files_problem`, a compare that cannot be read leaving the limit of its size). The base's tip is read again after the
-PR's size, and a base that moved refuses as `base-moved`. The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
+`files_problem`). The PR's size is the added lines of the compare against the pinned base, never `gh pr view`'s, which follows
+a moving base; a compare that cannot be read refuses as `compare-failed`, and the base's tip is read again after the PR's
+head and base are checked, a base that moved refusing as `base-moved`. The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
 `rounds_out` of its `merges.jsonl` lines and in a PR comment posted before the merge (no comment, no merge). No GO
 round is written, so a later run without the flag still refuses. CI, the merge queue, the base's tip and the head pin
 are the gate's, as on every path. A waived round is not a review and is not counted. The comment is posted before
@@ -213,12 +214,17 @@ def _fix_diff_counts(rec: dict, rounds: list[Round], owner: tuple[str, int]) -> 
     no file outside the files that round reviewed. A round at `since` that is missing or keeps no file list (one
     written before ticket 46) does not let it count: the head then needs a full round."""
     while "since" in rec:       # ends: each link goes to a lower round number
-        at = [x for r in rounds if r.number is not None and r.number < rec["round"]
-              and (x := _valid(r, owner)) is not None and x["head_sha"] == rec["since"] and x["base"] == rec["base"]
-              and (x["status"] == "posted" or (x["status"] == "post-failed" and x["verdict"] == "NO-GO"))]
+        # the round is picked first, from what each record says of itself, and only then held to `_valid`: a malformed
+        # latest round at `since` ends the chain instead of leaving an older round to answer for it (ticket 24)
+        at = [r for r in rounds if r.number is not None and r.number < rec["round"] and isinstance(r.record, dict)
+              and r.record.get("head_sha") == rec["since"] and r.record.get("base") == rec["base"]
+              and not ((x := _valid(r, owner)) is not None
+                       and not (x["status"] == "posted" or (x["status"] == "post-failed" and x["verdict"] == "NO-GO")))]
         if not at:
             return False
-        prior = max(at, key=lambda x: x["round"])
+        prior = _valid(max(at, key=lambda r: r.number), owner)
+        if prior is None:
+            return False
         answered = prior["verdict"] == "NO-GO" or (prior.get("findings") or 0) > 0
         if not (answered and prior.get("files") is not None and rec.get("files") is not None
                 and set(rec["files"]) <= set(prior["files"])):
@@ -466,6 +472,7 @@ class Compare(NamedTuple):
     files: tuple = ()           # every name a changed file had, before and after a rename
     note: str = ""
     parents: tuple | None = None    # the number of parents of each commit listed, None when the list is not whole
+    added: int | None = None        # the lines the files add, None when a file does not say
 
 
 def read_compare(repo: str, since: str, head: str, io_timeout: float,
@@ -495,7 +502,9 @@ def read_compare(repo: str, since: str, head: str, io_timeout: float,
                 or not isinstance(f.get("previous_filename", ""), str):
             return Compare("compare-failed", note="a file entry I cannot read")
         names += [f["filename"]] + ([f["previous_filename"]] if f.get("previous_filename") else [])
-    return Compare(None, tuple(names), parents=_parents(data))
+    counts = [f.get("additions") for f in files]
+    added = sum(counts) if all(type(n) is int and n >= 0 for n in counts) else None
+    return Compare(None, tuple(names), parents=_parents(data), added=added)
 
 
 def _parents(data: dict) -> tuple | None:
@@ -780,20 +789,27 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
             return refuse("serious-finding", "finding %d is class %s: it goes back to the worker" % (m.n, m.cls))
         if not (m.ticket.endswith(".md") and os.path.isfile(m.ticket)):
             return refuse("no-ticket-file", "finding %d: %s is not a .md file on disk" % (m.n, m.ticket))
-    added = read_additions(repo, seen.number, seen.head, seen.base, io_timeout)
+    read_additions(repo, seen.number, seen.head, seen.base, io_timeout)      # the head and base it names are checked
     # `gh pr view` counts against the base as it is now, not as pinned: a base that took in part of the PR since shrinks
     # the count. Refused here, before any comment, and under --dry-run too (ticket headless-workers 14)
     tip = read_base_sha(repo, seen.base, io_timeout)
     if tip != seen.base_sha:
         return refuse("base-moved", "%s was %s when read, %s after the PR's size; run again" % (
             seen.base, seen.base_sha[:12], tip[:12]))
+    # a base moved and put back between those two reads would pass the check above with the smaller count, so the
+    # count that decides is the pinned compare's alone, whose answer names the commit it was counted against (ticket 24)
+    own = read_compare(repo, seen.base_sha, seen.head, io_timeout, OWN_STATUSES)
+    if own.problem:
+        return refuse(own.problem, own.note)
+    if own.added is None:
+        return refuse("compare-failed", "the compare against the pinned base gives no number of added lines")
+    added = own.added
     if added > SPLIT_PR:
         return refuse("too-large", "%d added lines: over %d is split, not merged this way" % (added, SPLIT_PR))
     limit = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS
     limit_note = ""
     if limit > SMALL_ROUNDS:        # a docs/tests-only PR gets one pass whatever its size (ticket headless-workers 12)
-        own = read_compare(repo, seen.base_sha, seen.head, io_timeout, OWN_STATUSES)
-        why = "%s: %s" % (own.problem, own.note) if own.problem else files_problem(own.files, deploy)
+        why = files_problem(own.files, deploy)
         if why is None:
             limit = SMALL_ROUNDS
         else:

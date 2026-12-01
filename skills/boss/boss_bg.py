@@ -47,7 +47,7 @@ def live(sid):
 
 
 def row_of(job):
-    return next(((t, r) for t, r in boss_store.bg_workers() if r["jobId"] == job), None)
+    return next(((t, r) for t, r in boss_store.bg_workers() if job and r["jobId"] == job), None)
 
 
 def line(*fields):

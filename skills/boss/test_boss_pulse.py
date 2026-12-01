@@ -220,7 +220,7 @@ class Frontier(PulseCase):
             spec = importlib.util.spec_from_file_location("pulse_%d" % time.monotonic_ns(), str(PULSE))
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            mod.team = lambda sid: (idle, size, [n for n, _ in idle] if names is None else names)
+            mod.team = lambda sid: (idle, size, [n for n, _ in idle] if names is None else names, ())
             mod.concierge_holding = lambda sid: holding
             mod.worker_statuses = lambda sid: dict(statuses or {})
             mod.memory_short = lambda sid: memshort
@@ -633,7 +633,7 @@ class Frontier(PulseCase):
         from unittest import mock
         with mock.patch.object(mod.fleet, "Tmux", lambda timeout=3: tmux), \
                 mock.patch.object(mod.registry, "live", lambda cfg=None: rows):
-            self.assertEqual(mod.team("boss"), ([("Wanda", "b:0.1")], 1, ["Wanda"]))
+            self.assertEqual(mod.team("boss"), ([("Wanda", "b:0.1")], 1, ["Wanda"], ()))
 
     def test_more_idle_workers_than_tickets_stops_at_the_frontier(self):
         (self.issues / "01-x.md").write_text(ticket("01", "API"))
@@ -717,14 +717,32 @@ class BackgroundWorkers(PulseCase):
         self.bg("", "idle", "j7")
         self.assertIn("IDLE NOW, yours: j7 (bg:j7)", self.stop())
 
+    def ledger_text(self):
+        return (self.tmp / "pm" / (TRACK + ".bg-workers")).read_text()
+
     def test_a_job_id_of_an_unusual_shape_is_reported_and_reaches_no_command_or_name(self):
         self.goal(next_="- none")
         self.bg("Bo", "idle", "j7.1")
-        self.bg("", "idle", "j:8")
+        self.bg("Cy", "idle", "j:8")
         out = self.stop()
-        self.assertIn("pm/%s.bg-workers`, line 1, 2" % TRACK, out)
+        self.assertIn("pm/%s.bg-workers`, lines 1, 2" % TRACK, out)
         self.assertNotIn("j7.1", out)
         self.assertNotIn("j:8", out)
+
+    def test_a_refused_worker_stays_in_the_roster_by_its_name(self):
+        self.goal(next_="- do a thing")
+        self.bg("Bo", "idle", "j7.1")
+        out = self.stop()
+        self.assertIn("IDLE NOW, yours: Bo", out)
+        self.assertIn("Dispatch NEXT", out)
+        self.assertNotIn("j7.1", out)
+
+    def test_a_refused_nameless_worker_is_counted_but_never_named(self):
+        self.goal(next_="- none")
+        self.bg("", "idle", "j7.1")
+        out = self.stop()
+        self.assertNotIn("IDLE NOW", out)
+        self.assertIn("pm/%s.bg-workers`, line 1" % TRACK, out)
 
     def test_with_a_refused_row_a_marked_item_is_not_handed_out_again(self):
         self.goal(next_="- do a thing (\u2192 Bo)")
@@ -734,6 +752,58 @@ class BackgroundWorkers(PulseCase):
         self.assertIn("pm/%s.bg-workers`, line 1" % TRACK, out)
         self.assertNotIn("Dispatch NEXT", out)
         self.assertNotIn("Spawn", out)
+
+    def test_with_a_refused_row_an_unmarked_item_still_goes_to_an_idle_worker(self):
+        self.goal(next_="- do a thing")
+        self.bg("Bo", "busy", "j7.1")
+        self.bg("Ada", "idle", "j1")
+        out = self.stop()
+        self.assertIn("Dispatch NEXT", out)
+        self.assertIn("Ada", out)
+
+    def test_with_a_refused_row_an_unmarked_item_still_gets_a_spawn(self):
+        self.goal(next_="- one\n- two")
+        self.bg("Bo", "busy", "j7.1")
+        self.assertIn("Spawn", self.stop())
+
+    def test_a_refused_concierge_has_its_line_in_the_repair_notice(self):
+        self.goal(next_="- none")
+        self.bg("Odile", "idle", "j.1")
+        rows = [dict(r, role="concierge") for r in self.ledger]
+        (self.tmp / "pm" / (TRACK + ".bg-workers")).write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.assertIn("bg-workers`, line 1", self.stop())
+
+    def test_a_refused_worker_counts_against_the_team_cap(self):
+        self.goal(next_="- one\n- two")
+        path = self.tmp / "pm" / (TRACK + ".goal.md")
+        path.write_text(path.read_text() + "\nWorkers: 1 - one at a time\n")
+        self.bg("Bo", "busy", "j7.1")
+        self.assertNotIn("Spawn", self.stop())
+
+    def test_a_park_on_a_refused_worker_waits_while_it_runs(self):
+        import park
+        self.goal(next_="- none")
+        self.bg("Bo", "busy", "j7.1")
+        self.bg("Ada", "idle", "j1")
+        park.set_park(TRACK, "Ada", "worker:Bo", now=time.time() - 60, cfg=self.tmp)
+        self.assertNotIn("wait is over", self.stop())
+
+    def test_only_the_first_twelve_lines_are_named_and_the_rest_counted(self):
+        self.goal(next_="- none")
+        for i in range(15):
+            self.bg("W%d" % i, "busy", "j.%d" % i)
+        out = self.stop()
+        self.assertIn("lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 3 more", out)
+
+    def test_every_line_of_a_refused_sid_is_named_so_removing_one_brings_no_old_row_back(self):
+        self.goal(next_="- none")
+        self.bg("Bo", "busy", "old")
+        self.ledger.append(dict(self.ledger[0], jobId="j.1"))
+        (self.tmp / "pm" / (TRACK + ".bg-workers")).write_text(
+            "".join(json.dumps(r) + "\n" for r in self.ledger))
+        out = self.stop()
+        self.assertIn("lines 1, 2", out)
+        self.assertIn("remove every line named here", out)
 
     def test_a_busy_background_worker_is_not_nudged(self):
         self.goal(next_="- do a thing (\u2192 Bo)")

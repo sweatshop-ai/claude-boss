@@ -237,6 +237,19 @@ class BackgroundCase(unittest.TestCase):
         self.assertIn("Do you want to proceed?", second)
         self.assertIn("logs ab12cd34", (self.tmp / "calls").read_text())
 
+    def test_a_job_id_over_forty_characters_is_still_watched(self):
+        long = "ab12" * 15
+        self.ledger({"sid": self.SID, "jobId": long, "name": "Wren", "cwd": "/w/api"})
+        (self.tmp / "logs" / long).write_bytes(self.fixture("bg-dialog.raw"))
+        first, second = self.runs(2)
+        self.assertIn("*permission-prompt*", second)
+        self.assertIn("logs " + long, (self.tmp / "calls").read_text())
+
+    def test_a_job_id_that_is_no_plain_word_is_never_given_to_a_command(self):
+        self.ledger({"sid": self.SID, "jobId": "j7; touch x", "name": "Wren", "cwd": "/w/api"})
+        self.runs(2)
+        self.assertFalse((self.tmp / "calls").exists())
+
     def test_an_api_error_alerts_on_the_second_run(self):
         self.screen(self.fixture("bg-working.raw") + drawn("API Error: Connection error."))
         first, second = self.runs(2)

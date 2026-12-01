@@ -1037,6 +1037,19 @@ class ListAndFields(unittest.TestCase):
         row = [line.split("\t") for line in r.stdout.splitlines() if "\tBo\t" in line]
         self.assertEqual(row, [["-", "bg:j7", "Bo", "gone", "-k", "-k", "mine", "/w/bo"]], r.stdout + r.stderr)
 
+    def test_list_keeps_a_worker_whose_job_id_is_refused_and_says_so(self):
+        (self.tmp / "pm" / ".boss-sessions").mkdir(parents=True)
+        (self.tmp / "pm" / ".boss-sessions" / "s-boss").write_text("alpha\n")
+        (self.tmp / "pm" / "alpha.bg-workers").write_text(
+            json.dumps({"sid": "s-bo", "jobId": "j7; true", "name": "Bo", "cwd": "/w/bo"}) + "\n")
+        self.session("s-boss", "%1", "Lucas", 1000)
+        r = self.call("list", "--boss", "%1", "--mine", script="boss-panes.py")
+        row = [line.split("\t") for line in r.stdout.splitlines() if "\tBo\t" in line]
+        self.assertEqual(row, [["-", "bg:-", "Bo", "gone", "-k", "-k refused-id", "mine", "/w/bo"]],
+                         r.stdout + r.stderr)
+        self.assertIn("ledger line 1", r.stdout)
+        self.assertNotIn("j7", r.stdout)
+
     def test_the_default_listing_names_a_background_worker_by_its_job(self):
         (self.tmp / "pm").mkdir()
         (self.tmp / "pm" / "alpha.bg-workers").write_text(

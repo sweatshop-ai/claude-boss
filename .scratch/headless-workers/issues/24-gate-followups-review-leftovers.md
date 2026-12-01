@@ -2,7 +2,7 @@
 
 **Claimed by:** Janusz 2026-12-01 20:29
 
-**Status:** in-progress
+**Status:** done (PR 198, merge be2cc5a, 0.38.1)
 
 **Blocked by:** none
 
@@ -22,6 +22,6 @@ From review round 1 of PR 197 (tickets 12, 13, 14). Each needs a hand-edited rec
 
 ## Done when
 
-- [ ] A malformed latest round at `since` makes the chain refuse (test)
-- [ ] The size and the base commit it was counted against come from one read, or the count is the pinned compare's (test)
-- [ ] The "no compare" case asserts `compare-failed` in the refusal
+- [x] A malformed latest round at `since` makes the chain refuse (test)
+- [x] The size and the base commit it was counted against come from one read, or the count is the pinned compare's (test)
+- [x] The "no compare" case asserts `compare-failed` in the refusal
