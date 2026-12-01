@@ -337,6 +337,18 @@ class TwoServersOneConfigDirectory(unittest.TestCase):
         finally:
             boss_store.track_of = orig
 
+    def test_a_renamed_session_keeps_its_workers_when_the_process_sits_under_the_pane(self):
+        mine = fleet.Pane("%5", key="renamed:@1.%5", pid=os.getppid())
+        r = dict(rec("s-wanda", "%5", "Wanda"), pid=os.getpid())
+        [seat] = fleet.view(fleet.MemoryTmux([mine]), [r])
+        self.assertEqual(seat.session["name"], "Wanda")
+
+    def test_a_window_linked_into_two_sessions_accepts_both_addresses(self):
+        a = fleet.Pane("%5", key="boss:@1.%5")
+        b = fleet.Pane("%5", key="other:@1.%5")
+        seats = fleet.view(fleet.MemoryTmux([a, b]), [rec("s-wanda", "%5", "Wanda")])
+        self.assertEqual([s.session and s.session["name"] for s in seats], ["Wanda", "Wanda"])
+
     def test_the_listing_asks_tmux_for_the_full_address(self):
         self.assertIn("#{session_name}:#{window_id}.#{pane_id}", fleet.FORMAT)
 
