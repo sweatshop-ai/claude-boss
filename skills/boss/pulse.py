@@ -60,8 +60,8 @@ FRONTIER_PY = Path(__file__).resolve().parent.parent / "hand-to-boss" / "frontie
 Facts = namedtuple(
     "Facts",
     "track idle size rungs fired blockers source ready broken outcome unmet next_items decided"
-    " parks workers cap cap_reason parked memshort answered refused nameless",
-    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", (), (), False))
+    " parks workers cap cap_reason parked memshort answered refused nameless closes",
+    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", (), (), False, ()))
 # An idle worker's park that no longer holds: state `over` (its event happened) or `expired`.
 Woken = namedtuple("Woken", "worker event state minutes")
 # A blocker line whose rung has come due: key into `fired`, the rung, minutes
@@ -174,7 +174,7 @@ def decide(facts):
         retire = spawn_wanted(facts) if longest_parked(facts) else 0
         spawn = spawn_next = 0
     if (not facts.idle and not facts.rungs and not facts.blockers and not facts.broken
-            and not facts.parks and not facts.answered and not facts.refused
+            and not facts.parks and not facts.answered and not facts.refused and not facts.closes
             and spawn <= 0 and spawn_next <= 0 and not retire):
         return None                               # team busy, nothing overdue
     overdue = list(facts.rungs[:3])
@@ -188,6 +188,8 @@ def decide(facts):
         actions.append(Action("ask"))
     if facts.refused:
         actions.append(Action("fix-ledger"))
+    if facts.closes:
+        actions.append(Action("check-close"))
     if facts.broken:
         actions.append(Action("fix-graph"))
     else:
@@ -241,6 +243,12 @@ def _read_answer(facts, action):
     return ("Read each answer with the `boss-ask` command above and act on it. An `ANSWER` closes its "
             "line under `## Open blockers` (a `Codex down` line stays until sync clears it); on `NO "
             "ANSWER` the line stays open. A card's answer is a choice, never consent.")
+
+
+def _check_close(facts, action):
+    return ("Each CLOSE line above is a worker's report of a finished ticket that origin/main does not bear "
+            "out. Read the ticket there and tell the worker what is missing; do not count it done until "
+            "main says so.")
 
 
 def _fix_graph(facts, action):
@@ -354,7 +362,7 @@ SAY = {"read-answer": _read_answer, "ask": _ask, "fix-graph": _fix_graph, "fix-l
        "wake": _wake, "dispatch-ready": _dispatch_ready,
        "spawn": _spawn, "retire-parked": _retire_parked, "dispatch-next": _dispatch_next,
        "spawn-next": _spawn_next, "refill-next": _refill_next, "retire": _retire,
-       "run-rung": _run_rung}
+       "run-rung": _run_rung, "check-close": _check_close}
 
 
 def block_reason(facts, decision):
@@ -406,6 +414,7 @@ def render(facts, decision):
         lines.append("IDLE NOW, yours: "
                      + ", ".join("%s (%s)" % (n, c) for n, c in facts.idle[:policy.LIST_MAX]))
     lines += [_woken_line(w, facts.track) for w in facts.parks[:policy.LIST_MAX]]
+    lines += ["CLOSE: " + c for c in facts.closes[:policy.LIST_MAX]]
     for r in decision.overdue:
         lines.append("OVERDUE: blocker open %d min, rung %d due - %s" % (r.minutes, r.rung, r.line))
     lines += ["ANSWERED %s: `boss-ask %s %s --wait`" % (i, facts.track, i) for i in facts.answered[:3]]

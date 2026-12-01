@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.4
+
+- **The pulse checks a worker's "ticket N done" report against the ticket on origin/main (headless-workers 31, 2026-12-02).** A cross-session message in the boss's transcript that says a ticket is done or closed and names a commit is read at the next Stop: the pulse fetches `origin/main` and looks at the ticket file there. If the Status is not `done`, a box is left unticked, or the commit does not touch that file (or is not on main), the pulse adds one `CLOSE:` line naming the ticket, the worker and the commit, with an action to read the ticket and send the worker back. A report that matches says nothing, and each report is judged once. It needs a folder under `## Tickets` in the goal file; a `gh:` graph is not checked. New: `skills/boss/close_check.py`; test: `test_close_check.py` and `ReportedCloses` in `test_boss_pulse.py`.
+
 ## 0.39.0
 
 - **The concierge is retired; a question to the owner is a card (headless-workers 16, 2026-12-01).** The boss no longer starts a concierge session: `boss-lifecycle.sh spawn|claim --concierge` is refused and points at `boss-ask`; the concierge brief and `references/concierge.md` are gone, and their rules (whose question it is, one question per card, the `Codex down` answer, a merge goes to the desk) now sit in SKILL.md under P12. The `AskUserQuestion` guard denies every question but a `CONSENT:` one and names `boss-ask`; the pulse's ask wording names it too; `concierge_holding`, `fleet.concierge_of`, `boss-panes.py concierge` and the watchdog's concierge exemptions are removed. The efficiency measure still reads both refusal wordings, so older transcripts count as before.

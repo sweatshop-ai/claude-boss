@@ -49,6 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ask  # noqa: E402
 import boss_store  # noqa: E402
+import close_check  # noqa: E402
 import codex_blocker  # noqa: E402
 import fleet  # noqa: E402
 import goal_graph  # noqa: E402
@@ -60,6 +61,7 @@ import pulse  # noqa: E402
 import registry  # noqa: E402
 import silence_log  # noqa: E402
 import tracker  # noqa: E402
+import transcript  # noqa: E402
 
 MIN_GAP_S = 60          # never twice inside a minute
 MAX_PER_HOUR = 12       # a boss needing more than this is in a loop, not a job
@@ -420,6 +422,30 @@ def due_rungs(track, fired, body=_UNREAD, answered=()):
 
 # ------------------------------------------------------------ rate limit
 
+def reported_closes(payload, source, st):
+    """(lines, keys): the worker reports of a closed ticket in the boss's transcript that origin/main
+    does not bear out, and the keys of every report read, so a report is judged once."""
+    path = payload.get("transcript_path")
+    if not path or not source or source.startswith("gh:"):
+        return (), ()
+    seen = set(st.get("closes_seen") or [])
+    fresh = [r for r in close_check.reports(transcript.tail(path)) if r.key not in seen]
+    if not fresh:
+        return (), ()
+    folder = Path(source)
+    if not folder.is_absolute():
+        folder = Path(payload.get("cwd") or ".") / folder
+    try:
+        top = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=3).stdout.strip()
+    except (subprocess.SubprocessError, OSError):
+        return (), ()
+    if not top:
+        return (), ()
+    rel = os.path.relpath(folder.resolve(), Path(top).resolve())
+    return tuple(close_check.check(top, rel, fresh, fetch=True)), tuple(r.key for r in fresh)
+
+
 def gate(sid):
     """(now, state) when the pulse may speak, (None, state) when it must not."""
     st = boss_store.read_state(sid, "pulse")
@@ -451,7 +477,7 @@ def reset_blocks(sid):
         boss_store.update_state(sid, "pulse", lambda st: st.pop("blocks", None))
 
 
-def commit(sid, now, fired, blocks=None):
+def commit(sid, now, fired, blocks=None, read=()):
     """Record that the pulse spoke. Under the store's lock, so the hour's count
     is the sum of every Stop hook that spoke, not the last writer's."""
     def spoke(st):
@@ -463,6 +489,8 @@ def commit(sid, now, fired, blocks=None):
         st["rungs"] = fired
         if blocks is not None:
             st["blocks"] = blocks
+        if read:
+            st["closes_seen"] = (list(st.get("closes_seen") or []) + list(read))[-200:]
     boss_store.update_state(sid, "pulse", spoke)
 
 
@@ -533,6 +561,7 @@ def main():
         draw_graph(track)
     idle, woken, parked = woken_parks(sid, track, idle, done, tracker_text)
     cap, cap_reason = objective.workers_cap(body) or (None, "")
+    closes, closes_read = reported_closes(payload, source, st)
     facts = pulse.Facts(
         track=track, idle=idle, size=size, rungs=rungs, fired=fired,
         blockers=blockers, decided=decided, source=source, ready=ready, broken=broken,
@@ -540,7 +569,7 @@ def main():
         next_items=objective.next_items(body), parks=woken, parked=parked,
         answered=answered,
         workers=None if names is None else tuple(names), cap=cap, cap_reason=cap_reason,
-        refused=refused, nameless=nameless)
+        refused=refused, nameless=nameless, closes=closes)
     if pulse.spawn_wanted(facts) > 0:
         facts = facts._replace(memshort=memory_short(sid))   # one meminfo read, only when a spawn may follow
     decision = pulse.decide(facts)
@@ -549,6 +578,9 @@ def main():
     if decision is None:
         # team busy, nothing overdue
         reset_blocks(sid)
+        if closes_read:                           # every report read matched: judged, never again
+            boss_store.update_state(sid, "pulse", lambda st: st.__setitem__(
+                "closes_seen", (list(st.get("closes_seen") or []) + list(closes_read))[-200:]))
         if short:
             return held("memory-short", idle=len(idle), unassigned=unassigned, refusal=short)
         return held("nothing-to-say", idle=len(idle), unassigned=unassigned)
@@ -558,7 +590,8 @@ def main():
         idle_key = ",".join(sorted(n for n, _ in idle))
         blocked = blocks_so_far(sid, idle_key, now)
         if blocked < pulse.BLOCK_LIMIT:
-            commit(sid, now, decision.fired, blocks={"set": idle_key, "n": blocked + 1, "at": now})
+            commit(sid, now, decision.fired, blocks={"set": idle_key, "n": blocked + 1, "at": now},
+                   read=closes_read)
             print(json.dumps({"decision": "block", "reason": pulse.block_reason(facts, decision)}))
             return held("blocked", idle=len(idle), unassigned=unassigned, blocks=blocked + 1,
                         refusal=short)
@@ -567,7 +600,8 @@ def main():
         "hookEventName": "Stop",
         "additionalContext": pulse.render(facts, decision),
     }}))
-    commit(sid, now, decision.fired, blocks={"set": idle_key, "n": let_go, "at": now} if let_go else {})
+    commit(sid, now, decision.fired, blocks={"set": idle_key, "n": let_go, "at": now} if let_go else {},
+           read=closes_read)
     if let_go:
         return held("block-let-go", idle=len(idle), unassigned=unassigned, blocks=let_go,
                     actions=",".join(a.kind for a in decision.actions))
