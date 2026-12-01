@@ -131,6 +131,10 @@ if argv[0] == "api" and "/commits/" in argv[1]:     # the merge commit's parents
     finish(e)
 if argv[0] == "api":
     e = entry("api")
+    if "/compare/" in argv[1] and "rc" not in e and '"type": "file"' in e.get("raw", ""):
+        # the call after the deploy list's, with no compare set up for it, lists one source file and the PR's own added lines
+        e = dict(e, raw=json.dumps({"status": "ahead", "files": [{"filename": "src/x.py", "status": "modified",
+                 "additions": json.loads(state_file.read_text()).get("additions", 0)}]}))
     sys.stdout.write(e.get("raw", ""))
     finish(e)
 sys.stderr.write("gh stub: no handler for %r\n" % (argv,))
@@ -791,6 +795,13 @@ class RoundsOut(Base):
         self.no_go(3, since=OTHER, files=["a.py"])
         self.assertEqual(self.run_out(dry_run=True), 0, self.err)
 
+    def test_a_malformed_latest_round_at_the_head_read_does_not_hand_the_pass_to_an_older_one(self):
+        self.gh.set_pr(additions=200)
+        self.no_go(1, head_sha=OTHER, files=["a.py"])
+        self.put(2, head_sha=OTHER, files="a.py")           # the latest round at that head: a GO, its files malformed
+        self.no_go(3, since=OTHER, files=["a.py"])
+        self.assertRefused(self.run_out(), 3, "fix-diff-needs-full-round")
+
     def test_a_redacted_ticket_name_keeps_the_number_and_class(self):
         self.no_go(findings=1)
         with mock.patch.object(bm.boss_review, "redact", return_value="[redacted]"):
@@ -913,12 +924,25 @@ class RoundsOut(Base):
                          ("an instruction file", dict(files=("skills/x/SKILL.md",))),
                          ("a rename out of the code", dict(files=(("docs/a.md", "src/a.py"),))),
                          ("no test_paths", dict(files=("docs/a.md",),
-                                                deploy={"version": 1, "non_deploying": ["main"]})),
-                         ("no compare", dict(files=(), listed={"rc": 1, "err": "HTTP 502"}))):
+                                                deploy={"version": 1, "non_deploying": ["main"]}))):
             with self.subTest(name):
                 files = kw.pop("files")
                 self.one_round_of(*files, **kw)
                 self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 3")
+
+    def test_a_pr_whose_compare_cannot_be_read_refuses_naming_it(self):
+        self.one_round_of(listed={"rc": 1, "err": "HTTP 502"})
+        self.assertRefused(self.run_out(), 3, "compare-failed")
+
+    def test_the_size_is_counted_against_the_pinned_base_not_the_base_as_it_is_now(self):
+        # `gh pr view` counts against the base it reads: a base that took in part of the PR and went back gives 200,
+        # the pinned compare gives 600 (ticket headless-workers 24)
+        self.gh.set_pr(additions=200)
+        self.gh.configure(api=[{"raw": deploy_answer(GOOD_DEPLOY)},
+                               {"raw": compare_answer("src/a.py", additions=600)}])
+        for n in (1, 2, 3):
+            self.no_go(n)
+        self.assertRefused(self.run_out(), 3, "too-large", "600")
 
     # ------------------------------------------------- the size and the base's commit (ticket 14) ----
     def test_a_base_that_moved_while_the_size_was_read_refuses_before_anything_is_posted(self):
@@ -1253,10 +1277,13 @@ DEPLOYING = {"version": 1, "non_deploying": ["staging"], "test_paths": ["tests/*
              "required_checks": ["ci0"]}      # `main` deploys
 
 
-def compare_answer(*files, status="ahead", **extra):
-    """What `gh api .../compare/<SINCE>...<head>` prints. A file is a name, or a (name, previous name) pair."""
+def compare_answer(*files, status="ahead", additions=None, **extra):
+    """What `gh api .../compare/<SINCE>...<head>` prints. A file is a name, or a (name, previous name) pair;
+    `additions` is the added lines of the first file."""
     listed = [{"filename": f[0], "previous_filename": f[1], "status": "renamed"} if isinstance(f, tuple)
               else {"filename": f, "status": "modified"} for f in files]
+    for i, entry in enumerate(listed):
+        entry["additions"] = additions if additions is not None and i == 0 else 0
     return json.dumps(dict({"status": status, "files": listed}, **extra))
 
 
