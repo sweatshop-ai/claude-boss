@@ -132,6 +132,8 @@ class Precision(GuardCase):
                     "boss-start demo",
                     "boss-unask list demo",
                     "boss-park demo Ada --until ticket:12",
+                    "boss-ask demo q7 --wait",
+                    "boss-ask demo q7 --asker Ada --option 'Yes::now' <<'EOF'\nShip?\nEOF",
                     "${CLAUDE_PLUGIN_ROOT}/skills/boss/bin/boss-park demo --list",
                     "printf '%s\\n' x | ${CLAUDE_PLUGIN_ROOT}/skills/boss/bin/boss-unask record demo k",
                     "/opt/whatever/claude-team/hooks/team-line abc --did x --n 0"):

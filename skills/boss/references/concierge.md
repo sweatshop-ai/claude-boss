@@ -47,6 +47,10 @@ through, so you can never be left unable to ask. On a trust dialog in that folde
 
 ## Asking
 
+A question can also be a FleetView card, with no concierge between: `boss-ask`, see
+`### Asking the owner by card` in `SKILL.md`. The concierge stays the default until the card's
+live round trip has passed.
+
 Pick an id, write it on the blocker's line under `## Open blockers`, and send:
 
 ```

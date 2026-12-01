@@ -45,6 +45,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ask  # noqa: E402
 import boss_store  # noqa: E402
 import codex_blocker  # noqa: E402
 import fleet  # noqa: E402
@@ -265,7 +266,7 @@ def draw_graph(track):
             pass
 
 
-def open_blockers(body):
+def open_blockers(body, carded=()):
     """Every line under `## Open blockers` that is an entry, newest last.
 
     `due_rungs` below answers "is a rung overdue". This answers the blunter
@@ -273,11 +274,15 @@ def open_blockers(body):
     needs a T+0 timestamp the boss must have written; this needs nothing but
     the line existing, which is the point — the failure being fixed is a boss
     that never armed a timer.
+
+    A line naming a question in `carded` (ids with a card nobody has read the answer
+    of) is asked already.
     """
     if body is None:
         return []
     decided = _decided_entries(body)
-    return [b[:160] for b in tracker.open_blockers(body) if b not in decided]
+    return [b[:160] for b in tracker.open_blockers(body)
+            if b not in decided and not any(park.names_question(b, i) for i in carded)]
 
 
 def _decided_entries(body):
@@ -349,6 +354,9 @@ TPLUS = re.compile(r"T\+0[^0-9]{0,12}(\d{4}-\d{2}-\d{2})?[T ]?(\d{2}):(\d{2})")
 
 
 _UNREAD = object()
+
+# `boss-ask <track> <id> --wait`, alone: the command a background task waits for a card with
+CARD_WAIT = re.compile(r"\s*(?:\S*/)?boss-ask\s+[\w.-]+\s+[\w-]+\s+--wait\s*")
 
 
 def due_rungs(track, fired, body=_UNREAD):
@@ -481,7 +489,9 @@ def main():
     # "Session is done" vs "session is paused waiting for background work" — the
     # runtime hands us the difference, so use it instead of guessing.
     for t in payload.get("background_tasks") or []:
-        if (t.get("status") or "").lower() in ("running", "pending"):
+        # a wait on a card is not work: the team is still the boss's to run
+        if (t.get("status") or "").lower() in ("running", "pending") and not CARD_WAIT.fullmatch(
+                t.get("command") or ""):
             return held("background-tasks")
 
     now, st = gate(sid)
@@ -498,7 +508,8 @@ def main():
     fired = dict(st.get("rungs") or {})
     tracker_text = boss_store.read_tracker(track)  # once per Stop, both consumers share it
     rungs = due_rungs(track, fired, tracker_text)
-    blockers = [] if concierge_holding(sid) else open_blockers(tracker_text)
+    cards = ask.cards(track)
+    blockers = [] if concierge_holding(sid) else open_blockers(tracker_text, cards)
     decided = decided_blockers(tracker_text)
     source = objective.tickets_source(body)
     ready, done, broken = read_graph(source, track) if source else ([], [], None)
@@ -511,6 +522,7 @@ def main():
         blockers=blockers, decided=decided, source=source, ready=ready, broken=broken,
         outcome=objective.section(body, "Outcome"), unmet=objective.unmet(body),
         next_items=objective.next_items(body), parks=woken, parked=parked,
+        answered=tuple(sorted(i for i, state in cards.items() if state == "answered")),
         workers=None if names is None else tuple(names), cap=cap, cap_reason=cap_reason)
     if pulse.spawn_wanted(facts) > 0:
         facts = facts._replace(memshort=memory_short(sid))   # one meminfo read, only when a spawn may follow

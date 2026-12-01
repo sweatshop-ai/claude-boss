@@ -49,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import boss_store  # noqa: E402
 import consent  # noqa: E402
 import fleet  # noqa: E402
+from owner_command import needs_paste  # noqa: E402
 import park  # noqa: E402
 import registry  # noqa: E402
 
@@ -70,6 +71,7 @@ ALLOWED_CMD = re.compile(
     r"(?:\S*/)?boss-start|"
     r"(?:\S*/)?boss-unask|"
     r"(?:\S*/)?boss-park|"
+    r"(?:\S*/)?boss-ask|"
     r"(?:\S*/)?boss-panes\.py|"
     r"(?:\S*/)?boss-run\b|"
     r"(?:\S*/)?team-line\b|"
@@ -311,10 +313,7 @@ def is_consent(questions):
                if isinstance(q, dict))
 
 
-# a command for the owner's hand, after `$ ` at a word start (a price like "5$ " does not match)
-OWNER_COMMAND = re.compile(r"(?:^|[\s`'\"(\[])\$ +[A-Za-z./~_'\"-]")
 ASK_MESSAGE = re.compile(r"\s*ASK\b")
-PASTE_NAMED = re.compile(r"\bpastes?\b", re.I)
 
 PASTE_DENIAL = (
     "This question has the owner type a command (after `$ `) and names no Paste. Make the Paste on your own card "
@@ -333,10 +332,6 @@ def question_text(questions):
         for o in q["options"] if isinstance(q.get("options"), list) else []:
             parts += [str(o.get("label") or ""), str(o.get("description") or "")] if isinstance(o, dict) else [str(o)]
     return "\n".join(parts)
-
-
-def needs_paste(text):
-    return bool(OWNER_COMMAND.search(text)) and not PASTE_NAMED.search(text)
 
 
 def flag_value(words, flag):
