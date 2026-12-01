@@ -109,7 +109,7 @@ Everything else is optional and degrades quietly:
 | | For | Move it with |
 |---|---|---|
 | a Slack credentials file | escalation alerts to a channel | `BOSS_SLACK_ENV` (default `~/.config/tiroir/slack.env`) |
-| a session dashboard that watches `status: waiting` | the chime that rings when the boss is waiting on you | — |
+| a session dashboard (FleetView) | the question card (`boss-ask`), the only way a boss asks you, and the chime that rings when the boss is waiting on you | — |
 | [cc-agent-names](https://github.com/sweatshop-ai/cc-agent-names) | human names in the roster instead of machine strings | — |
 
 cc-agent-names is **not** a dependency. Claude Code writes the session registry

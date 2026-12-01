@@ -1504,8 +1504,8 @@ before closing**, and the closing after both the state line and the objective.
 4. **Write the state line, before anything is closed.** One bullet under `## Open blockers`
    in the live tracker, edited in place, with no `[ladder …]` marker (a marker starts the
    escalation clock). It names every open item:
-   - an owner question still unanswered, with its options, marked as to be asked again by
-     the next boss;
+   - an owner question still unanswered, as its card id: the next boss runs `boss-ask <track> <id> --wait`
+     on it, never asks it again under a new id;
    - each open PR and what it waits on;
    - each desk item of yours, from `desk status` (`desk status` lists the whole desk and shows no owner: keep the PRs your tracker holds): the PR, `waiting` or what it says;
    - each CI run nobody watches any more;
