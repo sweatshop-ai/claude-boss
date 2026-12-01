@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.0
+
+- **The workers watch sees background workers (headless-workers 04, 2026-12-01).** A `claude --bg` worker has no pane, so a hung or erroring one raised nothing. `boss-workers-watch` now lists the workers of every `pm/<track>.bg-workers` ledger and reads each with `claude logs`, with or without a tmux server: `api-error`, `api-retrying`, `permission-prompt` and `frozen` as for panes, and `gone` (ledger line there, session not) in place of `at-shell`. New file `routines/boss-bg-screen.py`: `claude logs` prints the terminal stream, where words are placed by cursor moves, so deleting escape codes would glue them; it draws the stream on a grid. A run that cannot read a worker keeps an alerted condition and starts an unalerted count over.
+
 ## 0.33.1
 
 - **The pulse names a background worker (headless-workers 03, 2026-12-01).** An idle `claude --bg` worker read as `Name ()` and the retire advice asked for a pane it does not have. It now reads `Name (bg:<jobId>)`, and the advice gives `boss-lifecycle.sh retire bg:<jobId>`, which ticket 02 builds. Parks on such a worker and the memory floor already counted it through the fleet view; tests now cover both.

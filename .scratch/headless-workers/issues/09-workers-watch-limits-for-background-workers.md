@@ -1,0 +1,29 @@
+# 09: Limits of the workers watch for background workers
+
+**Status:** blocked
+
+**Blocked by:** 06
+
+## What it does
+
+Review findings of ticket 04, left until background workers are measured (06):
+
+- A live worker whose `claude logs` never reads (or `claude` missing from the unit's PATH) keeps
+  its last condition and raises nothing of its own.
+- Only the permission dialog and a mid-turn screen come from a real stream; the API error and
+  retry screens in the tests are drawn by hand. Whether `claude logs` keeps only the end of a long
+  stream, so that a still dialog could scroll out of it, is not measured.
+- The renderer ignores insert, delete and scroll-region sequences and gives a wide character one cell.
+- The unit's description and timeout comment, and the `fleet.py` text on `MemoryTmux`, still
+  speak of tmux only.
+- A tmux pane running a program named `worker-bg` or `worker-gone` collides with the labels the
+  script gives ledger rows (PR 191 review round 2).
+- With 11 or more reads hanging at once, the shuffle can skip a worker often enough that
+  `api-retrying`, five samples in a row, is reported very late (same round). Reading workers with
+  a count not yet alerted first would settle it.
+- The test of a pane running `bg` checks the alerts only, not that `claude` was never called
+  (same round).
+
+## Done when
+
+- [ ] Each is fixed with a test, or closed with the reason
