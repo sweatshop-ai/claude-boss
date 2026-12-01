@@ -76,6 +76,14 @@ class WhoOwnsAPane(unittest.TestCase):
         self.assertEqual([s.pane.id for s in fleet.owned(seats, "%1")], ["%5"])
         self.assertEqual([s.pane.id for s in fleet.owned(seats, "%9")], ["%7"])
 
+    def test_a_pane_still_marked_concierge_is_no_worker(self):
+        # The role survives an upgrade in tmux state: it takes no ticket and counts against no cap.
+        tmux = fleet.MemoryTmux([fleet.Pane("%1"), fleet.Pane("%5"), fleet.Pane("%6", role="concierge")])
+        for pane in ("%1", "%5", "%6"):
+            tmux.stamp(pane, "%1")
+        seats = fleet.view(tmux, [])
+        self.assertEqual([s.pane.id for s in fleet.workers(seats, "%1")], ["%5"])
+
     def test_no_boss_pane_owns_nothing(self):
         tmux = fleet.MemoryTmux([fleet.Pane("%5", owner="")])
         self.assertEqual(fleet.owned(fleet.view(tmux, []), ""), [])

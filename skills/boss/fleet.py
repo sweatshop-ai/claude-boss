@@ -100,6 +100,7 @@ FORMAT = "\t".join(["#{pane_id}", "#{session_name}:#{window_index}.#{pane_index}
                      "#{session_name}:#{window_id}.#{pane_id}", "#{pane_pid}"])
 
 STAMP = "@boss_pane"
+CONCIERGE = "concierge"      # a role tmux kept across the upgrade that retired it: no new pane gets it
 
 
 class TmuxUnavailable(Exception):
@@ -264,8 +265,8 @@ def owned(seats, boss_pane):
 
 
 def workers(seats, boss_pane):
-    """The seats a boss dispatches tickets to: all it owns."""
-    return owned(seats, boss_pane)
+    """The seats a boss dispatches tickets to: all it owns but a pane that still carries the retired concierge role."""
+    return [s for s in owned(seats, boss_pane) if s.pane.role != CONCIERGE]
 
 
 def seat_of(seats, pane=None, sid=None):

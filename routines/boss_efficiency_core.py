@@ -94,6 +94,8 @@ FROM_NAME = re.compile(r'<cross-session-message[^>]*? from-name="([^"]*)"')
 OWN_REF = re.compile(r"This session is ([A-Za-z0-9_][A-Za-z0-9._-]*) \[([0-9a-f]+)\]")
 SESSION_NAME = re.compile(r"Your name in this session is ([A-Za-z0-9_][A-Za-z0-9._-]*?)\.(?:\s|$)")
 GOAL_STATUS = re.compile(r"boss-goal\s+status\s+([a-z0-9._-]+)\s+(open|paused|met)\b")
+BOSS_ASK = re.compile(r"boss-ask\s+[a-z0-9._-]+\s+[A-Za-z0-9][A-Za-z0-9._-]*(?=\s|<|$)")
+ASK_READ = re.compile(r"(?<!\S)--(?:wait|list|withdraw)\b")
 _HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
 
@@ -228,6 +230,7 @@ def scan_session(path, tracks=()):
                name=None, refs=[], sends=[], heard=[], done_commits=[], goal_status=[], concierge=False, ask_msgs=[])
     ask_at = {}                                   # AskUserQuestion tool_use id -> time, dropped if the call fails
     pending_marks = {}                            # tool_use id -> goal marks, kept once the command succeeds
+    pending_cards = {}                            # tool_use id -> time of a `boss-ask` card, kept once it was made
     tracks = set(tracks)
     alt = "|".join(re.escape(t) for t in sorted(tracks, key=len, reverse=True))
     disp3 = re.compile(r"pm/(" + alt + r")\.(?:dispatch|md|goal)") if alt else None
@@ -263,6 +266,9 @@ def scan_session(path, tracks=()):
                             out["boss_regs"].append((T, r.group(1)))
                         found = [(T, g.group(1), g.group(2)) for g in GOAL_STATUS.finditer(c) if _runs(c, g)]
                         if found: pending_marks[b["id"]] = found
+                        n = sum(1 for k in BOSS_ASK.finditer(c)         # cards to the owner, counted once made
+                                if _runs(c, k) and not ASK_READ.search(re.split(r"[;&|\n]", c[k.start():], maxsplit=1)[0]))
+                        if n: pending_cards[b["id"]] = (T, n)
                         if DONE_WORD.search(c) and any(_runs(c, gc) for gc in GIT_COMMIT.finditer(c)):
                             out["done_commits"].append(T)
             recs.append((T, "a"))
@@ -274,6 +280,9 @@ def scan_session(path, tracks=()):
                     is_result = True
                     if b.get("tool_use_id") in ask_at and b.get("is_error") and any(r in json.dumps(b.get("content")) for r in GUARD_REFUSALS):
                         out["asks"].remove(ask_at.pop(b["tool_use_id"]))      # refused by the guard: the owner never saw it
+                    if b.get("tool_use_id") in pending_cards:
+                        T0, n = pending_cards.pop(b["tool_use_id"])
+                        if not b.get("is_error"): out["asks"].extend([T0] * n)           # a failed command made no card
                     if b.get("tool_use_id") in pending_marks and not b.get("is_error"):
                         out["goal_status"].extend(pending_marks.pop(b["tool_use_id"]))     # a failed command marks nothing
                     x = tools.get(b.get("tool_use_id"))
