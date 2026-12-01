@@ -798,6 +798,15 @@ class RoundsOut(Base):
         (comment,) = self.comments()
         self.assertIn("finding 1: class c, ticket [redacted]", comment.argv[comment.argv.index("--body") + 1])
 
+    def test_a_rule_that_matches_the_words_around_a_name_still_hides_it(self):
+        self.no_go(findings=1)
+        with mock.patch.object(bm.boss_review, "redact", side_effect=lambda t: t.replace("ticket 09", "[redacted]")):
+            self.assertEqual(self.run_out(minor=self.minor("c")), 0, self.err)
+        (comment,) = self.comments()
+        body = comment.argv[comment.argv.index("--body") + 1]
+        self.assertIn("finding 1: class c, ticket [redacted]", body)
+        self.assertNotIn("09-limit", body)
+
     def test_a_size_read_for_another_head_decides_nothing(self):
         self.no_go()
         real = bm._gh_json

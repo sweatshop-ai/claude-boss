@@ -786,11 +786,20 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
     return Decision(EXIT_MERGED, ROUNDS_OUT_REASON, got.round, got.kind), "", call
 
 
+def _class_line(finding: dict) -> str:
+    """One finding of the comment. A redaction rule may match the name alone or with the words around it: if either
+    does, no name is posted; the number and class always are."""
+    line = "finding %d: class %s, ticket %%s" % (finding["n"], finding["class"])
+    name = os.path.basename(finding["ticket"])
+    shown = line % name
+    safe = boss_review.redact(name) == name and boss_review.redact(shown) == shown
+    return shown if safe else line % "[redacted]"
+
+
 def post_rounds_out(repo: str, pr: int, head: str, number: int, call: dict, io_timeout: float) -> bool:
     """The PR comment that records the class call, before the merge: ticket file names only, redacted."""
-    try:        # each name alone: a rule that hits one must not take the finding's number and class with it
-        lines = ["finding %d: class %s, ticket %s" % (
-            f["n"], f["class"], boss_review.redact(os.path.basename(f["ticket"]))) for f in call["findings"]]
+    try:
+        lines = [_class_line(f) for f in call["findings"]]
     except OSError as exc:
         _say("the comment cannot be made safe to publish: %s" % exc)
         return False
