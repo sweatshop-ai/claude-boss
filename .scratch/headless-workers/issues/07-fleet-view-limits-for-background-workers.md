@@ -1,6 +1,8 @@
 # 07: Limits of the fleet view for background workers
 
-**Status:** blocked
+**Claimed by:** Wanda 2026-12-02 00:09
+
+**Status:** in-progress
 
 **Blocked by:** 06
 
