@@ -174,8 +174,8 @@ shows it as a card and writes the answer beside it. The files are in
 A question is open while it has no answer file. Every file is put in place whole (written beside,
 then linked or renamed), so a reader never sees half of one. `sid` is the asking session, whose row
 rings; `--wait` rewrites it when another session, a restarted boss, takes the wait over.
-`recommended` is there only when the asker passed `--recommend`. `<id>` is letters, digits,
-`-` and `_`, and is used once per track. An answer settles a choice and is never consent for a
+`recommended` is there only when the asker passed `--recommend`. `<id>` is `q` and a number (`q7`),
+and is used once per track. An answer settles a choice and is never consent for a
 gated action: any session of the machine can write the file. How the boss asks and waits:
 `### Asking the owner by card` in `skills/boss/SKILL.md`.
 

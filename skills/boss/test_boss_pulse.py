@@ -138,7 +138,10 @@ class StuckBoss(PulseCase):
         wait = {"status": "running", "type": "shell",
                 "command": "/opt/p/skills/boss/bin/boss-ask demo q7 --wait"}
         env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.tmp))
-        for tasks, speaks in (([wait], True), ([wait, {"status": "running"}], False),
+        quoted = dict(wait, command='boss-ask "demo" q7 --wait        # in the background')
+        for tasks, speaks in (([wait], True), ([quoted], True), ([wait, {"status": "running"}], False),
+                              ([dict(wait, command=wait["command"] + "\nmake test")], False),
+                              ([dict(wait, command=wait["command"] + "# x;make test")], False),
                               ([dict(wait, command=wait["command"] + "; make test")], False)):
             with self.subTest(tasks=tasks):
                 (self.tmp / "pm/.pulse" / (self.sid + ".json")).unlink(missing_ok=True)
@@ -589,6 +592,14 @@ class Frontier(PulseCase):
         out = self.pulse_with_team([], 2, names=["Ada", "Bo"])
         self.assertIn("ANSWERED q7: `boss-ask %s q7 --wait`" % TRACK, out)
         self.assertNotIn("without asking", out)
+
+    def test_an_answered_card_has_no_rung_to_post(self):
+        t0 = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() - 3600))
+        self.tracker(blockers="- q7 pick the org T+0 %s" % t0)
+        self.card("q7", answered=True)
+        out = self.pulse_with_team([], 2, names=["Ada", "Bo"])
+        self.assertIn("ANSWERED q7", out)
+        self.assertNotIn("boss-alert", out)
 
     def test_an_answer_already_read_is_not_announced_again(self):
         self.tracker(blockers="- q7 waiting on the owner to pick the org")

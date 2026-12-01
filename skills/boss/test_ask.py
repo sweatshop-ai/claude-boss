@@ -9,12 +9,17 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 BIN = HERE / "bin" / "boss-ask"
+sys.path.insert(0, str(HERE))
+import ask  # noqa: E402
+
 SID = "11111111-2222-3333-4444-555555555555"
 
 
@@ -74,6 +79,7 @@ class Writing(AskCase):
             "a consent question": dict(text="CONSENT: delete the key?"),
             "a command with no Paste": dict(text="Run this: $ ./apply.sh"),
             "a command in an option with no Paste": dict(args=("--option", "Run::type $ sudo true")),
+            "a command opening a description": dict(args=("--option", "Check::$ pwd")),
         }
         for name, case in cases.items():
             with self.subTest(name):
@@ -167,6 +173,44 @@ class Restart(AskCase):
         self.assertEqual(self.question()["sid"], env["CLAUDE_CODE_SESSION_ID"])
         self.answer(choices=["Yes"])
         self.assertEqual(proc.communicate(timeout=10)[0], "ANSWER q7: Yes\n")
+
+
+class Races(AskCase):
+    """What happens between two steps, driven in process."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(os.environ, self.env)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_an_answer_that_lands_during_a_withdraw_keeps_the_question(self):
+        self.ask()
+        real = os.replace
+
+        def replace(src, dst):
+            real(src, dst)
+            if str(dst).endswith(".withdrawn"):
+                self.answer(choices=["Yes"])
+
+        with mock.patch("os.replace", replace), self.assertRaises(ask.Refused):
+            ask.withdraw("maple", "q7")
+        self.assertEqual(ask.cards("maple"), {"q7": "answered"})
+
+    def test_ids_are_q_and_a_number_so_a_word_of_a_blocker_never_is_one(self):
+        for id in ("deploy", "q", "Q7", "q7b"):
+            with self.subTest(id):
+                self.assertEqual(self.ask(id).returncode, 2)
+
+    def test_an_answer_that_is_not_words_is_unreadable_not_a_crash(self):
+        self.ask("q1")
+        self.ask("q2")
+        self.answer("q1", choices=[None])
+        done = self.run_ask("maple", "--list")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("q1 unreadable", done.stdout)
+        self.assertIn("q2 open", done.stdout)
+        self.assertEqual(self.run_ask("maple", "q1", "--wait").returncode, 2)
 
 
 class WithdrawAndList(AskCase):

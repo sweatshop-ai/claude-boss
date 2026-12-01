@@ -230,8 +230,9 @@ def _ask(facts, action):
 
 
 def _read_answer(facts, action):
-    return ("Read each answer with the `boss-ask` command above, act on it, and close its line under "
-            "`## Open blockers`. A card's answer is a choice, never consent.")
+    return ("Read each answer with the `boss-ask` command above and act on it. An `ANSWER` closes its "
+            "line under `## Open blockers` (a `Codex down` line stays until sync clears it); on `NO "
+            "ANSWER` the line stays open. A card's answer is a choice, never consent.")
 
 
 def _fix_graph(facts, action):

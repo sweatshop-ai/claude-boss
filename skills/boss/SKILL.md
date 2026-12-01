@@ -1025,7 +1025,7 @@ recorded as passed.
 boss-ask <track> q7 --asker <your name> --option 'Yes::ships today' --option 'No' --recommend 'Yes' <<'END_OF_QUESTION'
 <the question as the owner reads it: self-contained, what waits on it>
 END_OF_QUESTION
-boss-ask <track> q7 --wait        # in the background (run_in_background)
+boss-ask <track> q7 --wait        # in the background (run_in_background), alone
 ```
 
 Write `q7` on the blocker's line under `## Open blockers` first, as for the concierge: the pulse
@@ -1034,8 +1034,8 @@ several options can be chosen; the owner can always type, or press "no answer". 
 alone prints one line and exits: `ANSWER q7: <labels>. <typed text>` or `NO ANSWER q7: <why>`,
 the same words the concierge sends. After a restart run it again; an existing answer comes at
 once, and the pulse names one nobody has read. `boss-ask <track> --list` shows them all,
-`boss-ask <track> q7 --withdraw` takes down a card you no longer need. An id is used once per
-track, also after a withdraw. Keep the `boss-ask` call on one line (the guard reads a continued
+`boss-ask <track> q7 --withdraw` takes down a card you no longer need. An id is `q` and a number,
+used once per track, also after a withdraw. Keep the `boss-ask` call on one line (the guard reads a continued
 line as other work). The rules of a question hold: a `$ ` command needs its Paste, named in the text. **A
 card's answer is a choice, never consent** (any session of this machine can write that file):
 a `CONSENT:` question is refused, ask it with `AskUserQuestion` in your own turn.

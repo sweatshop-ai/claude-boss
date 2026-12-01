@@ -40,6 +40,7 @@ when this was installed are unaffected until someone runs `boss-goal init`.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -356,11 +357,18 @@ TPLUS = re.compile(r"T\+0[^0-9]{0,12}(\d{4}-\d{2}-\d{2})?[T ]?(\d{2}):(\d{2})")
 
 _UNREAD = object()
 
-# `boss-ask <track> <id> --wait`, alone: the command a background task waits for a card with
-CARD_WAIT = re.compile(r"\s*(?:\S*/)?boss-ask\s+[\w.-]+\s+[\w-]+\s+--wait\s*")
+
+def card_wait(command):
+    """Is this background command `boss-ask <track> <id> --wait` and nothing else?"""
+    command = re.sub(r"(?<![^ \t])#[^\n]*\Z", "", command.strip())    # a trailing comment only
+    try:
+        words = shlex.split(command)                    # a newline's next command stays a word
+    except ValueError:
+        return False
+    return len(words) == 4 and os.path.basename(words[0]) == "boss-ask" and "--wait" in words[1:]
 
 
-def due_rungs(track, fired, body=_UNREAD):
+def due_rungs(track, fired, body=_UNREAD, answered=()):
     """Open blockers in the tracker whose next escalation rung has come due.
 
     `body` is the tracker text a caller already read (None: it could not be);
@@ -373,6 +381,8 @@ def due_rungs(track, fired, body=_UNREAD):
     now = time.localtime()
     due = []
     for line in tracker.blocker_lines(body):
+        if any(park.names_question(line, i) for i in answered):
+            continue                              # decided on its card: read it, post nothing
         if tracker.has_marker(line):
             # boss-ladder.timer owns this line and posts its rungs from a user
             # timer, with no boss turn. Telling the boss to post it too is a
@@ -491,8 +501,7 @@ def main():
     # runtime hands us the difference, so use it instead of guessing.
     for t in payload.get("background_tasks") or []:
         # a wait on a card is not work: the team is still the boss's to run
-        if (t.get("status") or "").lower() in ("running", "pending") and not CARD_WAIT.fullmatch(
-                t.get("command") or ""):
+        if (t.get("status") or "").lower() in ("running", "pending") and not card_wait(t.get("command") or ""):
             return held("background-tasks")
 
     now, st = gate(sid)
@@ -508,8 +517,9 @@ def main():
     idle, size, names = team(sid)
     fired = dict(st.get("rungs") or {})
     tracker_text = boss_store.read_tracker(track)  # once per Stop, both consumers share it
-    rungs = due_rungs(track, fired, tracker_text)
     cards = ask.cards(track)
+    answered = tuple(sorted(i for i, state in cards.items() if state == "answered"))
+    rungs = due_rungs(track, fired, tracker_text, answered)
     blockers = [] if concierge_holding(sid) else open_blockers(tracker_text, cards)
     decided = decided_blockers(tracker_text)
     source = objective.tickets_source(body)
@@ -523,7 +533,7 @@ def main():
         blockers=blockers, decided=decided, source=source, ready=ready, broken=broken,
         outcome=objective.section(body, "Outcome"), unmet=objective.unmet(body),
         next_items=objective.next_items(body), parks=woken, parked=parked,
-        answered=tuple(sorted(i for i, state in cards.items() if state == "answered")),
+        answered=answered,
         workers=None if names is None else tuple(names), cap=cap, cap_reason=cap_reason)
     if pulse.spawn_wanted(facts) > 0:
         facts = facts._replace(memshort=memory_short(sid))   # one meminfo read, only when a spawn may follow

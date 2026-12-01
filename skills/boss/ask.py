@@ -19,6 +19,8 @@ A question is open while it has no answer file. `sid` is the asking session, who
 An answer settles a choice and is never consent: any session of this machine can write the file.
 """
 import argparse
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -29,7 +31,8 @@ import time
 import boss_store
 from owner_command import needs_paste
 
-ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}\Z")     # no dot: `<id>.answer` is a file
+# q and a number: a blocker line names its card by this word, so it cannot be one of prose
+ID_RE = re.compile(r"q[0-9]{1,6}\Z")
 TEXT_MAX = 4000
 LABEL_MAX = 80
 DESCRIPTION_MAX = 300
@@ -72,6 +75,16 @@ def write_whole(path, body, new=False):
             os.unlink(tmp)
 
 
+@contextlib.contextmanager
+def locked(track):
+    """One writer of a track's question files at a time: ask, withdraw and a restart's re-ring."""
+    d = questions_dir(track)
+    d.mkdir(parents=True, exist_ok=True)
+    with open(d / ".lock", "a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)              # released on close
+        yield
+
+
 def one_line(text):
     return " / ".join(part.strip() for part in str(text).splitlines() if part.strip())
 
@@ -95,7 +108,9 @@ def read_answer(track, id):
         return None
     except (OSError, ValueError) as e:
         raise Refused("%s cannot be read: %s" % (path, e))
-    if not isinstance(answer, dict):
+    choices = answer.get("choices") or [] if isinstance(answer, dict) else None
+    if not (isinstance(choices, list) and all(isinstance(c, str) for c in choices)
+            and isinstance(answer.get("text") or "", str)):
         raise Refused("%s is not an answer" % path)
     return answer
 
@@ -135,21 +150,21 @@ def ask(track, id, asker, text, specs=(), recommend=None, multi=False):
     options = options_of(specs, recommend)
     if multi and not options:
         raise Refused("--multi needs options")
-    if needs_paste("\n".join([text, *specs])):
+    if needs_paste("\n".join([text, *(v for o in options for v in (o["label"], o.get("description", "")))])):
         raise Refused("the owner would type a command (after `$ `) and no Paste is named: make the "
                       "Paste on your own card first and name its title in the question")
     question, answer, read = paths(track, id)
     used = "%s was already used in this track: take a new id" % id
-    if answer.exists() or withdrawn_path(question).exists():
-        raise Refused(used)
-    question.parent.mkdir(parents=True, exist_ok=True)
     body = {"v": 1, "id": id, "track": track, "sid": sid, "asker": asker, "asked_at": time.time(),
             "text": text, "multi": multi, "options": options}
-    try:
-        write_whole(question, body, new=True)
-    except FileExistsError:
-        raise Refused(used)
-    read.unlink(missing_ok=True)
+    with locked(track):
+        if answer.exists() or withdrawn_path(question).exists():
+            raise Refused(used)
+        try:
+            write_whole(question, body, new=True)
+        except FileExistsError:
+            raise Refused(used)
+        read.unlink(missing_ok=True)
 
 
 def ring_for_me(question):
@@ -168,7 +183,8 @@ def wait(track, id):
     if not (question.exists() or answer_file.exists() or withdrawn_path(question).exists()):
         raise Refused("%s was never asked in track %s" % (id, track))
     if question.exists() and not answer_file.exists():
-        ring_for_me(question)
+        with locked(track):                         # a withdrawn card is not written back
+            ring_for_me(question)
     while True:
         there = question.exists()
         answer = read_answer(track, id)             # read after: an answered one is never "withdrawn"
@@ -183,13 +199,18 @@ def wait(track, id):
 
 
 def withdraw(track, id):
-    question = paths(track, id)[0]
-    if read_answer(track, id) is not None:
-        raise Refused("%s is answered already: read it with --wait" % id)
-    try:
-        os.replace(question, withdrawn_path(question))
-    except FileNotFoundError:
-        raise Refused("%s is not an open question of track %s" % (id, track))
+    question, answer = paths(track, id)[:2]
+    answered = "%s is answered already: read it with --wait" % id
+    with locked(track):
+        if answer.exists():
+            raise Refused(answered)
+        try:
+            os.replace(question, withdrawn_path(question))
+        except FileNotFoundError:
+            raise Refused("%s is not an open question of track %s" % (id, track))
+        if answer.exists():                         # clicked meanwhile: the click wins
+            os.replace(withdrawn_path(question), question)
+            raise Refused(answered)
 
 
 def cards(track, cfg=None):
@@ -232,7 +253,7 @@ def main(argv):
                 print(line)
             return 0
         if not args.id or not ID_RE.match(args.id):
-            raise Refused("an id is letters, digits, `-` and `_`: %r" % args.id)
+            raise Refused("an id is q and a number, as q7: %r" % args.id)
         if args.wait:
             wait(args.track, args.id)
         elif args.withdraw:
