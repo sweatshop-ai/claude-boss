@@ -1,6 +1,8 @@
 # 24: Merge gate follow-ups 12-14: far-fetched and test findings left by the review
 
-**Status:** open
+**Claimed by:** Janusz 2026-12-01 20:29
+
+**Status:** in-progress
 
 **Blocked by:** none
 
