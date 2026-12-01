@@ -1,6 +1,8 @@
 # 15: A second card from a waiting session does not ring again
 
-**Status:** open
+**Claimed by:** Nuno 2026-12-01 22:54
+
+**Status:** in-progress
 
 **Blocked by:** 11
 
