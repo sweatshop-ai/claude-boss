@@ -2,8 +2,8 @@
 
 ## 0.39.0
 
-
 - **The concierge is retired; a question to the owner is a card (headless-workers 16, 2026-12-01).** The boss no longer starts a concierge session: `boss-lifecycle.sh spawn|claim --concierge` is refused and points at `boss-ask`; the concierge brief and `references/concierge.md` are gone, and their rules (whose question it is, one question per card, the `Codex down` answer, a merge goes to the desk) now sit in SKILL.md under P12. The `AskUserQuestion` guard denies every question but a `CONSENT:` one and names `boss-ask`; the pulse's ask wording names it too; `concierge_holding`, `fleet.concierge_of`, `boss-panes.py concierge` and the watchdog's concierge exemptions are removed. The efficiency measure still reads both refusal wordings, so older transcripts count as before.
+
 ## 0.38.6
 
 - **`who` places a sender after claude removed the peer record (headless-workers 25, 2026-12-01).** Checked live on claude 2.1.330: `claude stop` deletes `sessions/<pid>.json` at once, so a message sent just before the worker ended could no longer be tied to its ledger row. `boss_bg.py add` now keeps the peer's `messagingSocketPath` as `socket` in the row, and `who uds:<socket>` falls back to it, after any live peer record has been tried. The socket is the one `spawn` saw in its own wait loop. Rows written before this have no `socket` and keep the old behaviour.
