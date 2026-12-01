@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.7
+
+- **A background worker's spawn prompt counts as its track's first dispatch (headless-workers 06, 2026-12-01).** `spawn --bg` starts a worker on a plain prompt, not a cross-session message, so `boss_efficiency_core` never tied it to a track and its tokens went uncounted. A session whose first user text opens with `Boss dispatch from X, track T` for a known track now counts as T's first dispatch, under the pseudo-socket `spawn:<sid>`. A boss session that opens that way gets no wake-up from it.
+
 ## 0.38.4
 
 - **`boss-alert` no longer reads the gate's stdin (headless-workers 21, 2026-12-01).** `boss_merge` started `boss-alert` with the stdin of the gate itself. A caller whose stdin is an open pipe (a worker session, `pytest -s`) made any alert that reads its input wait for the 20 s timeout, and the failure was said as a timeout instead of the alert's own exit code, which failed `test_an_alert_that_fails_is_said_and_the_exit_code_stands` for two workers. The alert now gets `/dev/null`, in `codex_blocker` and the ladder routine as well: each ran the alert with the caller's stdin.
