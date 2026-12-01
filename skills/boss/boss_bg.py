@@ -93,8 +93,12 @@ def main(argv):
     elif cmd == "pid":
         line(next((a.get("pid") for a in json.load(sys.stdin) if a.get("id") == args[0]), None))
     elif cmd == "job":
-        named = [r["jobId"] for _, r in boss_store.bg_workers()
-                 if (r.get("name") or "").casefold() == args[0].casefold()]
+        want = args[0].casefold()
+        named = []
+        for _, r in boss_store.bg_workers():
+            rec = live(r["sid"])      # a rename or a late naming hook shows in the session, not in the row
+            if want in (str(r.get("name") or "").casefold(), str((rec or {}).get("name") or "").casefold()):
+                named.append(r["jobId"])
         if not named:
             return 3
         if len(named) > 1:
@@ -103,8 +107,9 @@ def main(argv):
     elif cmd == "who":
         sender = args[0]
         sock = sender[len("uds:"):] if sender.startswith("uds:") else None
-        sid_by_socket = next((r.get("sessionId") for r in sessions()
-                        if r.get("kind") == "bg" and sock and r.get("messagingSocketPath") == sock), None)
+        # Every peer record, ended sessions too: a worker may send and exit before the boss reads it.
+        sid_by_socket = next((r.get("sessionId") for r in registry.records(boss_store.config_dir())
+                              if r.get("kind") == "bg" and sock and r.get("messagingSocketPath") == sock), None)
         found = next(((t, r) for t, r in boss_store.bg_workers()
                       if sender in (r["sid"], "bg:" + r["jobId"]) or sid_by_socket == r["sid"]), None)
         if not found:

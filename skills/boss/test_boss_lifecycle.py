@@ -1570,8 +1570,48 @@ class Background(unittest.TestCase):
                 path.unlink()
         r = self.run_it("attach", "bg:" + row["jobId"])
         self.assertEqual(r.returncode, 1)
-        self.assertIn("not running", r.stderr)
+        self.assertIn("no live session record", r.stderr)
+        self.assertNotIn("restart bg", r.stderr)
         self.assertEqual(self.tmux_calls(), [])
+
+    def test_attach_finds_a_worker_by_the_name_its_session_shows_now(self):
+        _, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                path.write_text(json.dumps(dict(rec, name="Renamed")))
+        r = self.run_it("attach", "Renamed")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.splitlines()[0], "claude attach %s" % row["jobId"])
+
+    def test_a_numeric_name_in_a_row_does_not_break_lookup_by_name(self):
+        _, row = self.spawn("Wanda")
+        other = dict(row, sid="x-1", jobId="abcd1234", name=7)
+        boss_store.bg_add("alpha", other, cfg=self.tmp)
+        r = self.run_it("attach", "Wanda")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_attach_leaves_another_boss_s_worker_alone_without_force(self):
+        _, row = self.spawn("Wanda")
+        r = self.run_it("attach", "bg:" + row["jobId"], TMUX_PANE="%2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("another boss", r.stderr)
+        self.assertEqual(self.tmux_calls(), [])
+
+    def test_who_works_outside_tmux_and_after_the_worker_has_ended(self):
+        _, row = self.spawn("Wanda")
+        sock = None
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                sock = "/run/cc-socks/%d.sock" % rec["pid"]
+                path.write_text(json.dumps(dict(rec, messagingSocketPath=sock)))
+                os.kill(rec["pid"], 9)
+        env = {k: v for k, v in self.env.items() if k not in ("TMUX", "TMUX_PANE")}
+        r = subprocess.run(["bash", str(HERE / "boss-lifecycle.sh"), "who", "uds:" + sock], env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "%s\tWanda\talpha\n" % row["jobId"])
 
     def test_a_message_is_placed_by_its_socket_or_session_not_by_the_name_it_carries(self):
         _, row = self.spawn("Wanda")
