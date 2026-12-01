@@ -133,6 +133,29 @@ class StuckBoss(PulseCase):
                              capture_output=True, text=True, env=env, timeout=20)
         self.assertEqual(res.stdout.strip(), "")
 
+    def test_a_blocker_whose_card_has_an_unreadable_answer_is_pressed_again(self):
+        import importlib.util
+        qdir = self.tmp / "pm" / "questions" / TRACK
+        qdir.mkdir(parents=True)
+        (qdir / "q1.json").write_text("{}")
+        body = "## Open blockers\n- q1: pick the org\n\n## Next\n"
+        spec = importlib.util.spec_from_file_location("pulse_u_%d" % time.monotonic_ns(), str(PULSE))
+        mod = importlib.util.module_from_spec(spec)
+        old = os.environ.get("CLAUDE_CONFIG_DIR")
+        os.environ["CLAUDE_CONFIG_DIR"] = str(self.tmp)
+        try:
+            spec.loader.exec_module(mod)
+            for answer, listed in (('{"choices": [1]}', True), ('{"choices": ["Yes"]}', False)):
+                (qdir / "q1.answer.json").write_text(answer)
+                cards = mod.ask.cards(TRACK)
+                with self.subTest(answer=answer):
+                    self.assertEqual(mod.open_blockers(body, cards) != [], listed)
+        finally:
+            if old is None:
+                os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            else:
+                os.environ["CLAUDE_CONFIG_DIR"] = old
+
     def test_waiting_on_a_card_does_not_hold_the_pulse(self):
         self.tracker(blockers="- pick the org")
         wait = {"status": "running", "type": "shell",
@@ -144,7 +167,9 @@ class StuckBoss(PulseCase):
                               ([dict(wait, command=wait["command"] + "# x;make test")], False),
                               ([dict(wait, command=wait["command"] + "; make test")], False),
                               ([dict(wait, command="boss-ask --wait demo q7;make")], False),
-                              ([dict(wait, command="boss-ask --wait demo q7&&make")], False)):
+                              ([dict(wait, command="boss-ask --wait demo q7&&make")], False),
+                              ([dict(wait, command="boss-ask --wait;make")], False),
+                              ([dict(wait, command="boss-ask demo deploy --wait")], False)):
             with self.subTest(tasks=tasks):
                 (self.tmp / "pm/.pulse" / (self.sid + ".json")).unlink(missing_ok=True)
                 payload = {"session_id": self.sid, "hook_event_name": "Stop",

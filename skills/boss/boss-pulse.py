@@ -384,7 +384,8 @@ def card_wait(command):
         words = list(lex)                               # a newline's next command stays a word
     except ValueError:
         return False
-    return len(words) == 4 and os.path.basename(words[0]) == "boss-ask" and "--wait" in words[1:]
+    return (len(words) == 4 and os.path.basename(words[0]) == "boss-ask" and words[3] == "--wait"
+            and boss_store.valid_track(words[1]) and bool(ask.ID_RE.match(words[2])))
 
 
 def due_rungs(track, fired, body=_UNREAD, answered=()):

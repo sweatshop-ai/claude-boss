@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.38.10
+
+- **Question card edge cases from the ticket 11 review (headless-workers 18, 2026-12-01).** `boss-ask --wait` refuses an answer file that says none of `choices`, `text` or `no_answer` (`{}`). `ask.cards(track, cfg)` reads the answer under `cfg`, not the default config. An unreadable answer no longer counts as a card, so its blocker is pressed again, with or without a `T+0`. The pulse takes a background command as a card wait only when it is exactly `boss-ask <track> <id> --wait` with a real track and a card id, so `boss-ask --wait;make` holds the pulse like any other work.
 ## 0.38.9
 
 - **The ladder timer posts no rung for an answered, unread card (headless-workers 20, 2026-12-01).** `boss-pulse` already skipped a blocker whose question card the owner had answered; the `[ladder ...]` timer did not look at cards, so between the click and the boss's `boss-ask --wait` it could still post a rung for a decided blocker. It now skips a line that names an answered card nobody has read, and posts again if the line stays open after the answer was read. It reads the cards from its own track directory (`BOSS_LADDER_PM`) and rechecks the card just before each rung, so an answer that lands while an earlier rung posts is caught. `ask.cards`, `ids`, `paths` and `read_answer` take an optional `pm`. Test: `skills/boss/test_ladder_card.py`.

@@ -167,7 +167,7 @@ shows it as a card and writes the answer beside it. The files are in
 | File | Written by | Content |
 |---|---|---|
 | `<id>.json` | `boss-ask` | `{"v": 1, "id", "track", "sid", "asker", "asked_at", "text", "multi", "options": [{"label", "description"?, "recommended"?}]}` |
-| `<id>.answer.json` | FleetView, once | `{"v": 1, "id", "answered_at", "choices": [label], "text", "no_answer"}` |
+| `<id>.answer.json` | FleetView, once | `{"v": 1, "id", "answered_at", "choices": [label], "text", "no_answer"}`; at least one of `choices`, `text`, `no_answer` |
 | `<id>.read` | `boss-ask --wait` | empty: the answer has been read |
 | `<id>.withdrawn` | `boss-ask --withdraw` | the question file, renamed: the card goes, the id stays taken |
 

@@ -34,6 +34,7 @@ from owner_command import needs_paste
 
 # q and a number: a blocker line names its card by this word, so it cannot be one of prose
 ID_RE = re.compile(r"q[0-9]{1,6}\Z")
+ANSWER_KEYS = {"choices", "text", "no_answer"}     # an answer says at least one of them
 TEXT_MAX = 4000
 LABEL_MAX = 80
 DESCRIPTION_MAX = 300
@@ -111,7 +112,7 @@ def read_answer(track, id, cfg=None, pm=None):
     except (OSError, ValueError) as e:
         raise Refused("%s cannot be read: %s" % (path, e))
     choices = answer.get("choices", []) if isinstance(answer, dict) else None
-    if not (isinstance(choices, list) and all(isinstance(c, str) for c in choices)
+    if not (isinstance(answer, dict) and ANSWER_KEYS & answer.keys() and isinstance(choices, list) and all(isinstance(c, str) for c in choices)
             and isinstance(answer.get("text", ""), str)):
         raise Refused("%s is not an answer" % path)
     return answer
@@ -221,10 +222,10 @@ def cards(track, cfg=None, pm=None):
     for id in ids(track, cfg, pm):
         _, answer, read = paths(track, id, cfg, pm)
         if not read.exists():
-            try:                    # one that cannot be read is not an answer: its blocker stays due
+            try:
                 out[id] = "open" if read_answer(track, id, cfg, pm) is None else "answered"
             except Refused:
-                out[id] = "open"
+                pass                # one that cannot be read is no card: its blocker is pressed again
     return out
 
 
