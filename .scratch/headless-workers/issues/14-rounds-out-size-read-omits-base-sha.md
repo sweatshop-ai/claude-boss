@@ -1,6 +1,8 @@
 # 14: the size `--rounds-out` reads is not pinned to the base's commit
 
-**Status:** open
+**Claimed by:** Janusz 2026-12-01 20:12
+
+**Status:** in-progress
 
 **Blocked by:** none
 

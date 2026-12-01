@@ -4,6 +4,10 @@
 
 - **A question to the owner as a card (headless-workers 11, 2026-12-01).** `boss-ask <track> <id>` writes a question as a file that FleetView shows as a card; the click writes the answer file and `boss-ask <track> <id> --wait` prints `ANSWER <id>: ...`, the concierge's words. The pulse does not press a blocker whose card is unread, names an answered card nobody has read, and a background `--wait` does not hold it. A card's answer is never consent. The concierge stays the default until the live round trip passes (ticket 16 retires it).
 
+## 0.35.1
+
+- **No more `team-line` (the owner, 2026-12-01).** The owner does not read the per-turn status line, and it cost 8.4–18.5% of all spend from 16 Nov to 1 Dec: the extra call each turn plus the paragraph AgentView's `turn_line.py` injected into every prompt. Those hooks are gone from the owner's settings; the boss skill no longer asks for the call or counts open items in it. The chime is unaffected: FleetView reads the waiting/ready flag from the transcript.
+
 ## 0.35.0
 
 - **The gate merges a PR whose review rounds ran out (headless-workers 08, 2026-12-01).** The skill said such a PR merges with its open findings as tickets, while `boss_merge.py` refused any head without a GO, so one PR had to be merged by hand. `--rounds-out --sensitive yes|no --minor N:c|d=TICKET.md` merges a posted NO-GO on the live head only when the base is listed as non-deploying, CI is green, the PR has used the rounds its size allows (1 under 100 added lines and not sensitive, else 3), and every `FINDING:` line of that round is classed far-fetched or tests/docs/style and names a ticket file that exists. A finding classed a or b, a deploying base, rounds left or a missing ticket refuse, each by name. The class is the boss's judgement, not the reviewer's tag; it is recorded in `merges.jsonl` and in a PR comment posted before the merge. No GO round is written. A deploying branch still needs the owner, and `boss-run` still refuses `gh pr merge`.
