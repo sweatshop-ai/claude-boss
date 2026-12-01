@@ -141,7 +141,7 @@ Which carrier a job gets is decided by the job, not by habit. A pane costs token
 |---|---|
 | Read-only, under about an hour, one answer comes back to you: an inventory, a render check, a dependency graph from the trackers | **Subagent**: `subagent_type` `Explore` or `Plan` (no Edit, Write or NotebookEdit; they keep Bash, so the job brief says read-only), always `run_in_background: true`, never with a `name` (that is a teammate, refused above) |
 | Waiting on an external state: CI green, a cron firing | **`Monitor`** or a background shell. Neither is in the guard's watched set |
-| It writes to a repo or a box, holds state for hours (a stage, a PR taken to merge) and nobody needs to see its screen | **Background worker** (`spawn --bg`): the same session with no pane and no window; the owner opens one with `attach` |
+| It writes to a repo or a box, holds state for hours (a stage, a PR taken to merge) and the owner can work without watching its screen | **Background worker** (`spawn --bg`): the same session with no pane and no window; the owner opens one with `attach` |
 | It writes to a repo or a box, holds state for hours, or needs the owner's word in its pane | **Worker** in its own pane |
 | A review | **Not a boss subagent.** The one-round rule stands: the worker's `code-review` plus `/codex-review` is the round, and you run none of your own |
 
@@ -182,7 +182,7 @@ pane. `boss-lifecycle.sh` reads it from the plugin and mirrors it — it no long
 invents a second one. Use the name as-is; append ` [ref]` only when a listing
 shows two identical names or an error asks you to disambiguate.
 
-Report a worker to the owner as **name + pane coordinate**: "Mei (39:0.4)".
+Report a worker to the owner as **name + pane coordinate**: "Mei (39:0.4)"; a background worker has no pane, so its place is `claude attach <jobId>`.
 `boss-lifecycle.sh list` prints the `session:window.pane` coordinate, and
 `ListAgents` prints the same. **Pane indexes collide across tmux sessions** — three
 different terminals are routinely all "pane 0" — so quote the qualified coordinate
@@ -262,7 +262,8 @@ boss-lifecycle.sh who <from>                              # which background wor
 boss-lifecycle.sh claim <pane-id> [name] [--concierge]    # adopt a worker; --concierge re-marks a restarted concierge
 boss-lifecycle.sh retire <pane-id> [--kill]               # refuses if BUSY
 boss-lifecycle.sh restart <pane-id>                       # keeps name + model
-boss-lifecycle.sh retire bg:<jobId>                       # restart bg:<jobId> likewise; same refusals as a pane
+boss-lifecycle.sh retire bg:<jobId>                       # refuses BUSY, like a pane
+boss-lifecycle.sh restart bg:<jobId>                      # keeps name, folder, model
 boss-lifecycle.sh move <pane-id> <new-project-dir>
 boss-lifecycle.sh list [--mine]                           # + CTX and COST/TURN
 boss-lifecycle.sh ctx [pane]                              # raw context numbers
@@ -296,10 +297,8 @@ it yours; its address is `bg:<jobId>`.
   coordinate is for a pane worker.
 - **Sender.** Place a message by its `from` (`boss-lifecycle.sh who <from>` gives job, name and
   track), never the `from-name`, which can be a title Claude Code made up.
-- **Lifecycle.** `retire` and `restart` take `bg:<jobId>` and keep the refusals of a pane worker
-  (BUSY, `--require-idle`, another boss's worker). `spawn --bg` exits 1 and starts nothing in an
-  untrusted folder (`Workspace not trusted`): the owner opens that folder in `claude` once and
-  accepts the prompt.
+- **Trust.** `spawn --bg` works in a folder the owner has trusted: for `Workspace not trusted`
+  (exit 1, nothing started) the owner opens that folder in `claude` once and accepts the prompt.
 - **Window.** `attach` opens a tmux window running `claude attach <jobId>`: a second view of the
   same session. Closing the window leaves the worker running.
 

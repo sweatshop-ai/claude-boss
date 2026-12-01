@@ -295,6 +295,11 @@ class BackgroundWorkers(unittest.TestCase):
         text = flat()
         self.assertIn("Name the pane, or for a background worker `claude attach <jobId>`", text)
 
+    def test_the_ladder_names_the_attach_command_for_a_background_worker(self):
+        ladder = " ".join((HERE / "references" / "escalation.md").read_text().split())
+        self.assertEqual(ladder.count("`claude attach <jobId>`"), 2)
+        self.assertIn("the pane (or the attach command)", ladder)
+
     def test_the_team_skill_places_a_sender_by_from(self):
         text = " ".join(self.TEAM.read_text().split())
         self.assertIn("`from-name` can be a title Claude Code made up", text)

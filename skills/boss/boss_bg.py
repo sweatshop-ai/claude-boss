@@ -103,10 +103,10 @@ def main(argv):
     elif cmd == "who":
         sender = args[0]
         sock = sender[len("uds:"):] if sender.startswith("uds:") else None
-        by_sock = next((r.get("sessionId") for r in sessions()
+        sid_by_socket = next((r.get("sessionId") for r in sessions()
                         if r.get("kind") == "bg" and sock and r.get("messagingSocketPath") == sock), None)
         found = next(((t, r) for t, r in boss_store.bg_workers()
-                      if sender in (r["sid"], "bg:" + r["jobId"]) or by_sock == r["sid"]), None)
+                      if sender in (r["sid"], "bg:" + r["jobId"]) or sid_by_socket == r["sid"]), None)
         if not found:
             return 3
         line(found[1]["jobId"], found[1].get("name"), found[0])

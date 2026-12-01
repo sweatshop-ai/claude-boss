@@ -847,10 +847,10 @@ cmd_attach() {
   fi
   bg_load "$job"
   bg_py live "$BG_SID" >/dev/null || die "bg:$job is not running: there is nothing to attach to (restart bg:$job starts it again)"
-  printf 'claude attach %s\n' "$job"
   # shellcheck disable=SC2086  # BOSS_CLAUDE_CMD may hold arguments
   tmux new-window -a ${BOSS_PANE:+-t "$BOSS_PANE"} -n "${BG_NAME:-$job}" "$CLAUDE_CMD attach $job" >/dev/null ||
     die "tmux opened no window; the owner can type: claude attach $job"
+  printf 'claude attach %s\n' "$job"
 }
 
 cmd_who() {
