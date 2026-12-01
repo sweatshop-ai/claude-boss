@@ -67,6 +67,7 @@ class Rungs(unittest.TestCase):
 # contain. Change a number in policy.py and this names the files to update.
 QUOTES = {
     "skills/boss/SKILL.md": [
+        "do not clear it; the sync clears it when Codex answers.",
         "At **%s** a worker shows `CTX-SPLIT`" % k(policy.WORKER_SPLIT),
         "At **%s** it shows\n`CTX-OVER`" % k(policy.WORKER_OVER),
         "- Waiting on CI or merging, with the PR open: never restart.",
@@ -93,9 +94,6 @@ QUOTES = {
         "A task bigger than ~%s gets split" % k(policy.WORKER_SPLIT),
         "past ~%s the split is overdue" % k(policy.WORKER_OVER),
         "unless your PR is open and\nwaiting on CI or a merge",
-    ],
-    "skills/boss/references/concierge.md": [
-        "do not clear it; the sync clears it when Codex answers.",
     ],
     "skills/boss/references/models.md": [
         "the context lines (%s/%s\nfor workers, %s/%s for the boss) and the %s/%s cost-per-turn lines"

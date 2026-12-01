@@ -152,32 +152,10 @@ while IFS=$'\t' read -r id idx cmd path role name; do
         hash=$(printf '%s' "$cap" | md5sum | cut -d' ' -f1)
         prev_hash=$(awk -F'\t' -v p="$id" '$1==p{print $2}' "$HASHES")
         NEW_HASHES+="$id"$'\t'"$hash"$'\n'
-        # A live dialog sits at the bottom of the screen. A concierge relays
-        # questions that may themselves read "Do you want to proceed ...?" or
-        # offer "Yes, and always ...", so for it only the last lines count, not
-        # the scrollback: 7 non-blank lines for the header and option wording
-        # (a question without option descriptions starts matching at 7, the
-        # footer check below covers it), 15 for the permission footer and
-        # trust prompt, which no question carries. Wraps on a narrow
-        # pane split a phrase over two lines, so each window is joined into one.
+        # A live dialog sits at the bottom of the screen. Wraps on a narrow pane split a
+        # phrase over two lines, so the capture is joined into one.
         dialog_cap=$(tr -s '[:space:]' ' ' <<<"$cap")
         dialog_foot="$dialog_cap"
-        if [ "$role" = "concierge" ]; then
-            nb=$(grep -v '^[[:space:]]*$' <<<"$cap")
-            dialog_cap=$(tail -n 7 <<<"$nb" | tr -s '[:space:]' ' ')
-            dialog_foot=$(tail -n 15 <<<"$nb" | tr -s '[:space:]' ' ')
-            # An AskUserQuestion ends in "Enter to select ... Esc to cancel"; a
-            # permission dialog or the trust prompt never does. With that footer
-            # at the bottom the dialog is the owner's question, whatever its
-            # options say, so a question with short options (the "Yes, and
-            # always ..." option inside the 7 rows) stays silent.
-            # A permission option that quotes the phrase still carries 'Tab to amend'.
-            tail4=$(tail -n 4 <<<"$nb" | tr -s '[:space:]' ' ')
-            if grep -q 'Enter to select' <<<"$tail4" && ! grep -q 'Tab to amend' <<<"$tail4"; then
-                dialog_cap=""
-                dialog_foot=""
-            fi
-        fi
 
         # Case-sensitive on purpose: the TUI banner says "API Error"; a
         # transcribed conversation about "an API error" (lowercase) must not
@@ -191,12 +169,7 @@ while IFS=$'\t' read -r id idx cmd path role name; do
         elif grep -qE 'Do you want to (proceed|allow|make this edit|create|run)|Yes, and (always|don.t ask|switch to)' <<<"$dialog_cap" \
              || grep -qE 'Yes, I trust this folder|Tab to amend' <<<"$dialog_foot"; then
             cond="permission-prompt"
-        elif [ "$role" != "concierge" ] && grep -qE '❯ 1\. Yes' <<<"$cap"; then
-            # A concierge's whole job is an AskUserQuestion dialog whose first
-            # option can start with Yes; it is the owner's question, not a
-            # stuck session. Its permission dialog still matches above: the
-            # header, the trust prompt, the permission footer 'Tab to amend'
-            # or a 'Yes, and always|switch to ...' option.
+        elif grep -qE '❯ 1\. Yes' <<<"$cap"; then
             cond="permission-prompt"
         elif grep -qE 'esc to interrupt' <<<"$cap" && [ -n "$prev_hash" ] && [ "$hash" = "$prev_hash" ]; then
             # Mid-turn the TUI spinner redraws constantly; identical content

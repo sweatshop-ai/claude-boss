@@ -92,7 +92,7 @@ def flags_of(seat, ctx, cost):
     rec = seat.session
     role = policy.BOSS if boss_store.is_boss(rec.get("sessionId") or "") else policy.WORKER
     pol = policy.flag_for(ctx, cost, role) if transcript_for(rec) else []
-    return ([fleet.CONCIERGE] if seat.pane.role == fleet.CONCIERGE else []) + pol + seat.flags()
+    return pol + seat.flags()
 
 
 # Every field `get` knows, and how to read it off a seat.
@@ -171,17 +171,6 @@ def main():
     if args and args[0] == "list":
         boss = args[args.index("--boss") + 1] if "--boss" in args[:-1] else ""
         return cmd_list(boss, "--mine" in args)
-    if args and args[0] == "concierge":
-        # boss-lifecycle spawn --concierge: pane and name of the live one, if any,
-        # one waiting on a permission prompt included (a second would double it).
-        boss = args[args.index("--boss") + 1] if "--boss" in args[:-1] else ""
-        try:
-            seat = fleet.concierge_of(seats(), boss, blocked=True)
-        except fleet.TmuxUnavailable:
-            return 1
-        if seat:
-            print("%s\t%s" % (seat.pane.id, seat.session.get("name") or "unnamed"))
-        return 0
     if args and args[0] == "stamp-self":
         # boss-lifecycle's self_register: stamp the calling pane with itself only
         # when the session in it is a boss (has a boss file). A worker that runs the

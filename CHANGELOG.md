@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.0
+
+- **The concierge is retired; a question to the owner is a card (headless-workers 16, 2026-12-01).** The boss no longer starts a concierge session: `boss-lifecycle.sh spawn|claim --concierge` is refused and points at `boss-ask`; the concierge brief and `references/concierge.md` are gone, and their rules (whose question it is, one question per card, the `Codex down` answer, a merge goes to the desk) now sit in SKILL.md under P12. The `AskUserQuestion` guard denies every question but a `CONSENT:` one and names `boss-ask`; the pulse's ask wording names it too; `concierge_holding`, `fleet.concierge_of`, `boss-panes.py concierge` and the watchdog's concierge exemptions are removed. The efficiency measure still reads both refusal wordings, so older transcripts count as before.
+
 ## 0.38.5
 
 - **A nameless worker keeps the NEXT marks; a refused worker's lines are named whole (headless-workers 26, 2026-12-01).** A live worker with no name and a refused job id left the roster without a name for it, so a NEXT item marked with a name it once went by was read as unassigned and could be handed out twice. `team()` now says when a live worker is nameless and the pulse calls no mark gone then; unmarked items still dispatch and spawn. The repair notice cut the list of ledger lines at 12 even inside one worker, which left rows behind that kept the worker in the roster: it now names every line of each worker it lists.

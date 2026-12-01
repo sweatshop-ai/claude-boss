@@ -14,8 +14,8 @@ Restart at T+0 each time a NEW blocker appears; run to completion or until it cl
 
 | When | Action |
 |---|---|
-| **T+0** | The question to your concierge when the blocker has discrete choices (`references/concierge.md`; `AskUserQuestion` yourself only if you have none) — its question rings the FleetView chime and raises a phone notification; plain text otherwise, and TTS too if `voice: ON`. Name **one** action, where it must happen (the pane, or for a background worker `claude attach <jobId>`), and what is idle waiting for it. Set the client emoji on the blocked worker's pane as an attention marker (a background worker has no pane: skip this) (`~/.claude/skills/afk/colors.json`). **Write the blocker, the pane (or the attach command) and the T+0 time into the tracker's `## Open blockers`** — you compact, and a ladder that lives only in your context dies with the compaction. Start the timer. |
-| **T+5 min** | Re-check first. Still blocked → `boss-alert 5 "<text>"`, shorter. With a concierge never send the question again: it is already on the owner's screen. |
+| **T+0** | The question by card (`boss-ask`, SKILL.md `### Asking the owner by card`) when the blocker has discrete choices — its card rings the FleetView chime and raises a phone notification; plain text otherwise, and TTS too if `voice: ON`. Name **one** action, where it must happen (the pane, or for a background worker `claude attach <jobId>`), and what is idle waiting for it. Set the client emoji on the blocked worker's pane as an attention marker (a background worker has no pane: skip this) (`~/.claude/skills/afk/colors.json`). **Write the blocker, the pane (or the attach command) and the T+0 time into the tracker's `## Open blockers`** — you compact, and a ladder that lives only in your context dies with the compaction. Start the timer. |
+| **T+5 min** | Re-check first. Still blocked → `boss-alert 5 "<text>"`, shorter. Never send the question again: its card is already on the owner's page. |
 | **T+15 min** | `boss-alert 15 "<text>"`, naming the cost: how long, how many workers idle, what it holds up. |
 | **T+30, T+60, T+120, then every 120** | Keep going, widening the interval, and stop at 24 h. A blocker that has held two hours is more urgent than one that has held five minutes, not less. The rungs are `policy.RUNGS` (`skills/boss/policy.py`); the ladder routine and the pulse both read them there. |
 | **cleared** | `boss-alert clear "<text>"`, strip the emoji, say so. An alert channel that keeps firing after the fact becomes wallpaper. |
@@ -49,15 +49,14 @@ reply supersedes the timer.
   to agents, which they then run themselves). Before you send an `ASK` or an `AskUserQuestion`: write the command to
   a file in your scratchpad, run agentview's `hooks/paste create <session-id> <file> --title '<short>' --provider
   claude` (`/home/tiroir/Projects/agentview/hooks/paste` on the author's machine), and name the title in the
-  question ("Paste: <title> on my card"; in a `CONSENT:` question, in an option's description, never in the question line, which `consent.py` matches whole). The concierge is not
-  the one who makes it: it only backs you up if you forget. The guard refuses an `ASK` or `AskUserQuestion` with a
+  question ("Paste: <title> on my card"; in a `CONSENT:` question, in an option's description, never in the question line, which `consent.py` matches whole). The guard refuses a card or `AskUserQuestion` with a
   `$ ` command that names no Paste. When an answer picks an option that means "I type it", your first action is the
   Paste, if it is not there yet; send nothing before. On 2026-11-01 three `gh run cancel` lines sat only in an
   `AskUserQuestion`; the owner ran them, then looked for them on the card and found nothing.
 - **A PR for the owner's merge is not an ask.** It goes to the desk with `desk ready` (SKILL.md P13/P14), not to a
   Paste and an `ASK` per PR; the owner merges from the desk page.
 - **Say who is asking.** Open the message with your name and your track, and send one
-  question per `ASK` (`references/concierge.md`): the owner reads the concierge's pane,
+  question per card: the owner reads the card,
   where nothing else says who is asking.
 - **State what it costs.** Idle workers and elapsed time are what make an
   interrupt worth it.

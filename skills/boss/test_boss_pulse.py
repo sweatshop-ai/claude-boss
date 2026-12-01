@@ -209,7 +209,7 @@ class Frontier(PulseCase):
         return self.tmp / "pm/.pulse" / ("%s.%s.frontier.json" % (
             TRACK, hashlib.sha1(source.encode()).hexdigest()[:10]))
 
-    def pulse_with_team(self, idle, size, holding=False, names=None, statuses=None, memshort=""):
+    def pulse_with_team(self, idle, size, names=None, statuses=None, memshort=""):
         """Run main() in-process with a stand-in for the tmux roster."""
         import contextlib
         import importlib.util
@@ -221,7 +221,6 @@ class Frontier(PulseCase):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             mod.team = lambda sid: (idle, size, [n for n, _ in idle] if names is None else names, (), False)
-            mod.concierge_holding = lambda sid: holding
             mod.worker_statuses = lambda sid: dict(statuses or {})
             mod.memory_short = lambda sid: memshort
             payload = {"session_id": self.sid, "hook_event_name": "Stop", "stop_hook_active": False}
@@ -273,7 +272,8 @@ class Frontier(PulseCase):
         self.graph_one_done_one_open()
         self.tracker(blockers="- the org name q7")
         self.park("Ada", "owner:q7")
-        self.assertEqual(self.pulse_with_team([("Ada", "w:1.0")], 2, holding=True), "")
+        self.card("q7")
+        self.assertEqual(self.pulse_with_team([("Ada", "w:1.0")], 2), "")
         self.tracker(blockers="")
         out = self.pulse_with_team([("Ada", "w:1.0")], 2)
         self.assertIn("Ada's wait is over (q7 answered)", out)
@@ -564,11 +564,6 @@ class Frontier(PulseCase):
         self.assertNotIn("11 API", out)
         self.assertIn("acme/other#5 has no sub-issues", out)
 
-    def test_a_blocker_the_concierge_holds_is_not_asked_again(self):
-        self.tracker(blockers="- waiting on the owner to pick the org")
-        self.goal(next_="- do a thing (→ Ada)")
-        self.assertEqual(self.pulse_with_team([], 2, holding=True, names=["Ada", "Bo"]), "")
-
     def card(self, id, answered=False):
         d = self.tmp / "pm" / "questions" / TRACK
         d.mkdir(parents=True, exist_ok=True)
@@ -611,29 +606,12 @@ class Frontier(PulseCase):
         out = self.pulse_with_team([], 2, names=["Ada", "Bo"])
         self.assertIn("without asking", out)       # read, and the blocker line was left open
 
-    def test_idle_workers_still_get_work_while_the_concierge_holds_a_question(self):
-        self.tracker(blockers="- waiting on the owner to pick the org")
-        out = self.pulse_with_team([("Wanda", "w:1.1")], 2, holding=True)
+    def test_idle_workers_still_get_work_while_a_card_is_open(self):
+        self.tracker(blockers="- q7 waiting on the owner to pick the org")
+        self.card("q7")
+        out = self.pulse_with_team([("Wanda", "w:1.1")], 2)
         self.assertIn("Wanda", out)
         self.assertNotIn("without asking", out)
-
-    def test_an_idle_concierge_is_not_an_idle_worker(self):
-        # It sits idle by design; a pulse naming it would ask the boss to give it a ticket.
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("pulse_team", str(PULSE))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        tmux = mod.fleet.MemoryTmux([
-            mod.fleet.Pane("%1", coord="b:0.0", owner="%1", command="claude"),
-            mod.fleet.Pane("%5", coord="b:0.1", owner="%1", command="claude"),
-            mod.fleet.Pane("%6", coord="b:0.2", owner="%1", command="claude", role="concierge")])
-        rows = [{"sessionId": s, "tmux": "b:@1.%s" % p, "name": n, "status": "idle",
-                 "startedAt": 1000, "pid": 1}
-                for s, p, n in (("boss", "%1", "Petra"), ("w", "%5", "Wanda"), ("c", "%6", "Odile"))]
-        from unittest import mock
-        with mock.patch.object(mod.fleet, "Tmux", lambda timeout=3: tmux), \
-                mock.patch.object(mod.registry, "live", lambda cfg=None: rows):
-            self.assertEqual(mod.team("boss"), ([("Wanda", "b:0.1")], 1, ["Wanda"], (), False))
 
     def test_more_idle_workers_than_tickets_stops_at_the_frontier(self):
         (self.issues / "01-x.md").write_text(ticket("01", "API"))
@@ -765,13 +743,6 @@ class BackgroundWorkers(PulseCase):
         self.goal(next_="- one\n- two")
         self.bg("Bo", "busy", "j7.1")
         self.assertIn("Spawn", self.stop())
-
-    def test_a_refused_concierge_has_its_line_in_the_repair_notice(self):
-        self.goal(next_="- none")
-        self.bg("Odile", "idle", "j.1")
-        rows = [dict(r, role="concierge") for r in self.ledger]
-        (self.tmp / "pm" / (TRACK + ".bg-workers")).write_text("".join(json.dumps(r) + "\n" for r in rows))
-        self.assertIn("bg-workers`, line 1", self.stop())
 
     def test_a_refused_worker_counts_against_the_team_cap(self):
         self.goal(next_="- one\n- two")

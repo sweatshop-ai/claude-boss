@@ -9,7 +9,7 @@
 
 The events, in `WAKE`: `ticket:<id>` (the ticket graph reports it done), `worker:<name>` (that
 worker's session is idle or gone), `owner:<question id>` (no open blocker of the tracker
-names the question any more: the boss clears it when the concierge's `ANSWER` comes),
+names the question any more: the boss clears it when the card's `ANSWER` comes),
 `pr:<owner/repo#N>-merged` (the PR is merged, or closed and so never will be) and
 `ci:<owner/repo#N>` (every check run of the PR's head has concluded, or the PR is no longer
 open). The two GitHub events are read with one `gh pr view` per PR, cached for `GH_CACHE_S`,

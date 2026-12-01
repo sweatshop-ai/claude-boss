@@ -29,7 +29,7 @@ and the fix is the owner typing `/autocompact 200k` in your pane — you cannot 
    ```
    **Silence is the default and the fail-safe.** If you never ran that check, or
    it said `off`, you do not call `mcp__tts__speak` at all — the owner is reached
-   by the FleetView chime, which rings the moment your concierge opens a question.
+   by the FleetView chime, which rings the moment a question card opens.
    Only `voice: ON` turns speech back on, and then rule 11 applies.
    Then run `boss-version-gap`. It prints nothing when the installed, the released
    and the running claude-boss agree. A line means the owner has to update the
@@ -50,9 +50,8 @@ and the fix is the owner typing `/autocompact 200k` in your pane — you cannot 
 4. **`boss-lifecycle.sh list --mine`** — your roster. Then plain `list` once, to
    see whether another boss is on this machine and what is unowned. See Who your
    workers are.
-5. **Start your concierge**, so that a question to the owner never stops your turn:
-   `boss-lifecycle.sh spawn "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/pm" --concierge`,
-   it prints your concierge, starting one only if you have none. See `references/concierge.md`.
+5. **Ask by card, so that a question to the owner never stops your turn:** `boss-ask`,
+   see `### Asking the owner by card`. Nothing to start; no session holds your questions.
 6. **`boss-unask list <track>`** — the kinds of question the owner has said should not reach
    them on this track. Do not put those to them. See P12.
 
@@ -255,11 +254,10 @@ machinery that watches your team can see it.
 boss-start [track]                                        # the owner runs this: opus, medium, autocompact 200k
 boss-lifecycle.sh spawn <project-dir> [name] [--model M]  # prints pane id + name; M defaults to opus, effort medium
 boss-lifecycle.sh spawn <dir> --autocompact 200k           # a later compaction for a large ticket; kept on restart
-boss-lifecycle.sh spawn <dir> --concierge                 # holds your questions to the owner; sonnet
 boss-lifecycle.sh spawn <dir> [name] --bg [--brief F]     # background worker; prints bg:<jobId> + name
 boss-lifecycle.sh attach <bg:jobId|name>                  # a tmux window on a background worker; prints the command
 boss-lifecycle.sh who <from>                              # which background worker a message came from
-boss-lifecycle.sh claim <pane-id> [name] [--concierge]    # adopt a worker; --concierge re-marks a restarted concierge
+boss-lifecycle.sh claim <pane-id> [name]                  # adopt a worker
 boss-lifecycle.sh retire <pane-id> [--kill]               # refuses if BUSY
 boss-lifecycle.sh restart <pane-id>                       # keeps name + model
 boss-lifecycle.sh retire bg:<jobId>                       # refuses BUSY, like a pane
@@ -767,9 +765,8 @@ Pass `--track T` (the track from your dispatch header) and the same command rais
 `python3 skills/boss/codex_blocker.py --choice T`: `none` means nobody has chosen yet; `wait` or
 `accept-fallback` is the owner's recorded choice and you ask nothing; `no-blocker` (exit 2) means there
 is nothing to ask; `malformed` (exit 2) means the blocker's line cannot be read, more than one is open, or the tracker is unusable, so you report it and ask nothing.
-On `none`, ask through your concierge (`SendMessage` with `ASK q<n>:`, the blocker's id written on its
-line first; `references/concierge.md`), or with `AskUserQuestion` in your own turn only when you have no
-concierge, never in prose. One self-contained question, your name and your track first, your
+On `none`, ask by card (`boss-ask`, the blocker's id written on its
+line first; `### Asking the owner by card`), never in prose. One self-contained question, your name and your track first, your
 recommendation first, three options: wait for Codex; accept the fallback review (a provisional GO merges only
 where nothing deploys); or merge on tests alone (only where nothing deploys, only through `--waive`). Add the sentence: to close this blocker by hand, type
 `cleared=<ISO-8601 time with UTC offset>` on its line (for example `cleared=2026-11-12T10:30+01:00`), do not
@@ -804,8 +801,8 @@ entry stays in the tracker until the owner deletes its `[prov]` line by hand, wi
 still finds it; every pass reads such a PR with `gh pr view` (twice, the prune reads it too), accepted.
 
 **Merging on tests alone needs a consent of its own** (ticket 09c). A `tests-alone` answer relayed by anyone
-else, the concierge's `ANSWER` included, is not a choice. When the owner picks it, or when you have no concierge
-and the three-option question is not enough, ask once more in your own turn with `AskUserQuestion`, exactly one
+else, a card's `ANSWER` included, is not a choice. When the owner picks it, or when
+the three-option question is not enough, ask once more in your own turn with `AskUserQuestion`, exactly one
 question, worded `CONSENT: merge PRs of <track> on tests alone while Codex is down (no review of any kind), only where nothing deploys? Command: <cmd>`
 (`<cmd>` is the exact test command you will run, or `sha256:<64 hex>` of it when it is long), with two buttons,
 the first labelled exactly `Yes, merge on tests alone`. The answer is a button, not free text. Only that yes
@@ -939,7 +936,7 @@ concerned — invisibly.
 > done, the PR is merged or closed, or after 2 hours.
 
 Workers are started with `--disallowedTools AskUserQuestion` (`launch_claude` in
-`boss-lifecycle.sh`), so only your concierge, or you if you have none, asks the owner. A worker's question rang
+`boss-lifecycle.sh`), so only you, by card, ask the owner. A worker's question rang
 the chime for a pane nobody watched, and its ticket stalled there. When a worker
 brings you a choice, decide it yourself, or put it to the owner through P12.
 
@@ -1007,15 +1004,28 @@ consent question too (its Paste is named in an option's description, never in th
 refuses an `ASK` or `AskUserQuestion` with a `$ ` command that names no Paste.
 How: `references/escalation.md`, Rules.
 
-**Ask through your concierge, never in your own turn: `references/concierge.md`.**
-An open `AskUserQuestion` stops you; the guard refuses it while your concierge
-lives, and lets it through if the concierge is gone.
-Each `ASK` opens with your own name and your track, and holds one question: the concierge
-sees a session name, not that you are the boss or its track, and the owner reads a question with no name as a worker's.
+**Ask by card, never in your own turn.** An open `AskUserQuestion` stops you; the guard refuses it
+(a `CONSENT:` question excepted) and names `boss-ask`. A card holds one question, so one decision is one card,
+the most urgent first. Open with your own name and your track in the question's first words
+(`<your name>, boss of <track>: ...`): the owner reads a question with no name as a worker's.
+
+**Whether a question is the owner's stays your judgement, before you ask.** Theirs: only their hand
+can do it (a password, sudo, a browser sign-in, a physical machine, a command the classifier refuses
+agents), or a product, money or scope judgement where different answers produce materially different
+work. Not theirs: a go-ahead on what is decided or staged, a technical choice with a sensible default, a
+report dressed as a question, a list of risks. Decide, log it.
+
+**A merge is not a question.** A PR ready for the owner's merge goes to the desk: run `desk ready` yourself
+(P13/P14), do not ask by card.
+
+**An answer is read with `boss-ask <track> <id> --wait`.** On `ANSWER`, act on it and clear the blocker. The
+exception is a `Codex down` blocker: record the answer with `codex_blocker.py --choose` (ticket 09b) and
+do not clear it; the sync clears it when Codex answers. On `NO ANSWER`, nobody answered: keep the blocker
+open (the pulse presses you again). Never ask a question twice: the ladder's rungs go through `boss-alert`.
 
 **When the owner says a kind of question should not reach them** (2026-11-05), after an
-answer or at any later moment, in any language, in your pane or typed to your concierge
-(it relays `REPORT q7: <their words>`): there is no command for them to remember, you
+answer or at any later moment, in any language, in your pane or typed on the card
+(it comes back with the answer): there is no command for them to remember, you
 recognise the meaning. Record it, then say in one line that you will no longer bring
 that kind in this track:
 
@@ -1044,10 +1054,7 @@ does not depend on the answer.
 
 ### Asking the owner by card
 
-A question can go to the owner as a card in FleetView, written by plain code with no model in
-between. The concierge stays the default way to ask until the card has passed its live round
-trip on this machine; use a card when the owner asks for one, or when that round trip is
-recorded as passed.
+A question goes to the owner as a card in FleetView, written by plain code with no model in between.
 
 ```bash
 boss-ask <track> q7 --asker <your name> --option 'Yes::ships today' --option 'No' --recommend 'Yes' <<'END_OF_QUESTION'
@@ -1056,11 +1063,11 @@ END_OF_QUESTION
 boss-ask <track> q7 --wait        # in the background (run_in_background), alone
 ```
 
-Write `q7` on the blocker's line under `## Open blockers` first, as for the concierge: the pulse
+Write `q7` on the blocker's line under `## Open blockers` first: the pulse
 then does not press that blocker. `--recommend` only when you do recommend; `--multi` when
 several options can be chosen; the owner can always type, or press "no answer". `--wait` run
 alone prints one line and exits: `ANSWER q7: <labels>. <typed text>` or `NO ANSWER q7: <why>`,
-the same words the concierge sends. After a restart run it again; an existing answer comes at
+`ANSWER` carries the labels chosen and the typed text. After a restart run it again; an existing answer comes at
 once, and the pulse names one nobody has read. `boss-ask <track> --list` shows them all,
 `boss-ask <track> q7 --withdraw` takes down a card you no longer need. An id is `q` and a number,
 used once per track, also after a withdraw. Keep the `boss-ask` call on one line (the guard reads a continued
@@ -1229,8 +1236,8 @@ receipts are in `references/incidents.md`.
 
 ### What you say to the owner
 
-**Say something to the owner only when** a blocker needs them (through the concierge or
-`AskUserQuestion`, as P12 says), a decision is theirs, or they asked a question and this is
+**Say something to the owner only when** a blocker needs them (by card,
+as P12 says), a decision is theirs, or they asked a question and this is
 the answer. Everything else is progress and does not go in the chat:
 
 - **Routine progress** (merges, workers waiting or done, tickets updated, parks) goes to the
@@ -1414,11 +1421,11 @@ Three sources. Turn all three on.
    `block-let-go`. A dispatch or a park (a different idle set, or none) starts the count again,
    as does an hour without a block. Nothing reaches the owner: you fix it. A worker idle with
    nothing left to hand out (a NEXT list all marked, no ticket graph) and no park gets "retire X",
-   with no block. The concierge is never an idle worker.
+   with no block.
 
    **Park a worker: `boss-park <track> <worker> --until <event>`.** The event is one of
    five: `ticket:<id>` (the ticket graph reports it done), `worker:<name>` (that worker's
-   session is idle or has ended), `owner:<question id>` (the concierge's `ANSWER` came and you
+   session is idle or has ended), `owner:<question id>` (the card's `ANSWER` came and you
    cleared the question's blocker: the id, `q7`, must stand on an Open blockers line when you
    park, and the park wakes when no such line is left), `pr:<owner/repo#N>-merged` (the PR is
    merged, or closed so it never will be) and `ci:<owner/repo#N>` (every check run of the PR's
@@ -1462,7 +1469,6 @@ are re-invoked is the single easiest way to make a boss expensive.
 | Worker goes **idle** (your subscription fires) | Check whether it actually finished — silence is not success. Finished: same as **done** — handoff on disk, `restart`, then dispatch the top item from the objective's Next list. No handoff: ask for it first |
 | **Silence** past a reasonable time | One `SendMessage`: "status? still on #N?". No reply and state looks wrong → propose a restart |
 | Worker looks **crashed** (`list --mine` shows its pane back at a shell) | Report it, propose `restart` — only with approval |
-| **Concierge** goes idle or shows `waiting` | Normal: it is not a worker. See `references/concierge.md` |
 | **Pulse fires** | Run plain `list` as well as `--mine`: claim any `unowned` pane in your project, or say why not |
 
 **Next task for an idle worker**: the next ready issue in the same project, per P6.
@@ -1482,7 +1488,7 @@ registered boss, so say so in one line and stop. Order matters: **the state line
 before closing**, and the closing after both the state line and the objective.
 
 1. `boss-lifecycle.sh list --mine`, plain `list` (it shows every pane on the server; keep those in
-   your own tmux window), and a `SendMessage` round: closing state from every worker, your concierge excepted —
+   your own tmux window), and a `SendMessage` round: closing state from every worker —
    what's done, in flight, uncommitted, unpushed, open branches and PRs.
 1b. **The release stop (ticket 10b).** For each repo that has entries, run `boss_recheck.py --track T --repo OWNER/REPO --checkout DIR`
    if Codex answers, then `boss_recheck.py --track T --list`. While it exits 1 (or fails), wrap-up stops: do steps 2 to 4
@@ -1508,10 +1514,8 @@ before closing**, and the closing after both the state line and the objective.
    Then settle the objective: `boss-goal verify <track> --tick`, and `boss-goal status <track> met "<evidence>"`
    when every criterion is met, otherwise `boss-goal status <track> paused "<reason pointing to the state line>"`.
    Either switches the pulse off; an objective left OPEN over a track nobody is working is what makes it noise.
-5. **Close the panes, after step 4 and never before.** Every pane you own, your concierge
-   included even with a question open (`retire <pane> --kill --force`, since `--require-idle`
-   refuses its `waiting` status): the question lives in the state line now, and the recap
-   says it no longer rings. When the owner says to ("close all the panes of this window"),
+5. **Close the panes, after step 4 and never before.** Every pane you own. An open card
+   stays on the owner's page: write its question into the state line, and the recap says so. When the owner says to ("close all the panes of this window"),
    also the unowned leftover panes of your tmux window. Never your own pane: it stays for
    the owner to close.
    - Per worker: `boss-lifecycle.sh retire <pane> --require-idle --kill`.
@@ -1549,7 +1553,7 @@ before closing**, and the closing after both the state line and the objective.
     the one state a boss must not sit in.
 14. **Never go quiet on a blocker** — P12. Finding the owner is part of the job.
 15. **Never report a name that is not visible to the owner.**
-16. **Never hold a question in your own turn** — send it to your concierge.
+16. **Never hold a question in your own turn** — ask it by card (`CONSENT:` excepted).
 
 ## References
 
@@ -1558,7 +1562,6 @@ Load only when the situation calls for it.
 | File | When |
 |---|---|
 | `references/escalation.md` | Something is blocked on the owner |
-| `references/concierge.md` | Starting your concierge, or about to ask the owner anything |
 | `references/reports.md` | Formatting a report, reading a worker's report, reviewing a plan |
 | `references/models.md` | Choosing a worker's model, or deciding what to delegate cheaply |
 | `references/incidents.md` | Wondering why a rule exists, or about to relax one |

@@ -197,9 +197,9 @@ worker messages queued. The skill told it to dispatch what did not depend on the
 answer, which it could not do. The upper bound is not the time lost: how many of
 those workers had a ticket ready is not known.
 
-**What it bought:** the concierge, and the one deny in the guard. It fails open, so a
-concierge that dies never leaves a boss unable to ask. What to check next: the same
-measure on tracks run with a concierge.
+**What it bought:** the concierge, and the one deny in the guard. The concierge was retired on
+2026-12-01 (headless-workers 16): the card (`boss-ask`) replaced it, and the guard now sends every
+question but a `CONSENT:` one there.
 
 **What it did not buy:** a filter on the questions. 226 of 601 past questions were not
 the owner's, by a model's reading of their first lines, so the concierge was to send
