@@ -168,7 +168,11 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
     lo, hi = blockers_range(lines)
     # Cards the owner has answered and nobody has read: the blocker is decided, the boss's
     # `boss-ask --wait` only has not read it yet. boss-pulse posts nothing for these either.
-    answered = tuple(i for i, st in ask.cards(track).items() if st == "answered")
+    def answered_card(line: str) -> bool:
+        # Read fresh at each use, from this timer's own track directory: an answer can land
+        # while an earlier rung is posting, and BOSS_LADDER_PM may point away from the config dir.
+        return any(st == "answered" and park.names_question(line, i)
+                   for i, st in ask.cards(track, pm=PM_DIR).items())
     for n in range(lo, hi):
         line = lines[n]
         try:
@@ -192,7 +196,7 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
             counts["cleared"] += 1
             state["markers"].pop(key, None)
             continue
-        if any(park.names_question(line, i) for i in answered):
+        if answered_card(line):
             print(f"{tag} names an answered, unread card, no rung")
             continue
 
@@ -257,6 +261,9 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
         print(f"{tag} DUE rung {due} (elapsed {elapsed}m, last {m['last']})")
         if DRY_RUN:
             print(f"    would post: boss-alert {due} {text!r}")
+            continue
+        if answered_card(line):
+            print(f"{tag} card answered while earlier rungs posted, no rung")
             continue
         # Record the intent before posting. If we die mid-post we do not know
         # whether it landed, and the adopt path above then declines to repeat it.

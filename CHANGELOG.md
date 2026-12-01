@@ -2,7 +2,7 @@
 
 ## 0.38.9
 
-- **The ladder timer posts no rung for an answered, unread card (headless-workers 20, 2026-12-01).** `boss-pulse` already skipped a blocker whose question card the owner had answered; the `[ladder ...]` timer did not look at cards, so between the click and the boss's `boss-ask --wait` it could still post a rung for a decided blocker. It now skips a line that names an answered card nobody has read, and posts again if the line stays open after the answer was read. Test: `skills/boss/test_ladder_card.py`.
+- **The ladder timer posts no rung for an answered, unread card (headless-workers 20, 2026-12-01).** `boss-pulse` already skipped a blocker whose question card the owner had answered; the `[ladder ...]` timer did not look at cards, so between the click and the boss's `boss-ask --wait` it could still post a rung for a decided blocker. It now skips a line that names an answered card nobody has read, and posts again if the line stays open after the answer was read. It reads the cards from its own track directory (`BOSS_LADDER_PM`) and rechecks the card just before each rung, so an answer that lands while an earlier rung posts is caught. `ask.cards`, `ids`, `paths` and `read_answer` take an optional `pm`. Test: `skills/boss/test_ladder_card.py`.
 
 ## 0.38.5
 

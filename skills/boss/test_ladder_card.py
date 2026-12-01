@@ -92,6 +92,32 @@ class LadderCardCase(unittest.TestCase):
         posts, _ = self._run()
         self.assertEqual(len(posts), 1)
 
+    def test_cards_are_read_from_the_ladders_own_directory(self):
+        other = self.cfg / "elsewhere"
+        shutil.copytree(self.pm, other, ignore=shutil.ignore_patterns("questions"))
+        (other / "questions" / "maple").mkdir(parents=True)
+        self.core.PM_DIR = other
+        (other / "questions" / "maple" / "q1.json").write_text("{}")
+        (other / "questions" / "maple" / "q1.answer.json").write_text(json.dumps(
+            {"v": 1, "id": "q1", "answered_at": "x", "choices": ["Yes"], "text": "",
+             "no_answer": False}))
+        posts, _ = self._run()                    # config dir holds no card at all
+        self.assertEqual(posts, [])
+
+    def test_a_card_answered_while_an_earlier_rung_posts_gets_none(self):
+        two = ('- first [ladder id=aaa1 t0=2026-09-18T10:00+02:00 last=0 '
+               'next=2026-09-18T10:05+02:00 ask="first"]\n' + LINE)
+        (self.pm / "maple.md").write_text("## Open blockers\n" + two)
+        (self.qdir / "q1.json").write_text("{}")
+        answer = self.qdir / "q1.answer.json"
+        alert = Path(self.env["BOSS_ALERT"])
+        alert.write_text('#!/usr/bin/env bash\nprintf "%s\\t%s\\n" "$1" "$2" >> ' + str(self.log)
+                         + "\necho '{\"v\":1,\"id\":\"q1\",\"answered_at\":\"x\",\"choices\":[\"Yes\"],"
+                         + "\"text\":\"\",\"no_answer\":false}' > " + str(answer) + "\n")
+        posts, _ = self._run()
+        self.assertEqual(len(posts), 1)
+        self.assertIn("first", posts[0])
+
 
 if __name__ == "__main__":
     unittest.main()
