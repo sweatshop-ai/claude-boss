@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What boss-lifecycle.sh asks about a background worker (`claude --bg`), and its ledger writes.
 
-    track PANE                      the track of the boss session in PANE
+    track PANE                      the track of the boss session in PANE; exit 5 (and the pane) when a
+                                    newer boss on that track has taken it over
     get JOB                         sid, track, owner, name, cwd, model, autocompact; exit 3 if no row
     state JOB                       sid, status ("gone" with no live record), pin, past-exit pin, turn over
     live SID                        pid and name of the live background session; exit 1 if there is none.
@@ -61,6 +62,10 @@ def main(argv):
         track = boss_store.track_of((seat and seat.session or {}).get("sessionId") or "")
         if not track:
             return 1
+        newest = fleet.track_boss(fleet.Tmux(timeout=10), sessions(), track)
+        if newest and newest != args[0]:
+            print(newest)
+            return 5
         print(track)
     elif cmd == "get":
         found = row_of(args[0])

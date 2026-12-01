@@ -67,6 +67,7 @@ EXPECT_LAST=""
 WAIT_IDLE=""
 BG=""
 BRIEF=""
+BRIEF_TEXT=""
 _args=()
 _want=""
 for _a in "$@"; do
@@ -142,9 +143,11 @@ if [[ -n "$BRIEF" ]]; then
   fi
   if [[ ! -f "$BRIEF" || ! -r "$BRIEF" ]]; then printf 'cannot read the brief %s\n' "$BRIEF" >&2; exit 1; fi
   BRIEF=$(cd "$(dirname "$BRIEF")" && pwd)/$(basename "$BRIEF")
+  # Read once, here: a file that grows during `restart --wait-idle` cannot outgrow the check below.
   # It travels as one argument, which Linux caps at 128 KiB. Refused here, before a
   # restart removes the old worker.
-  if (( $(wc -c < "$BRIEF") > 100000 )); then
+  BRIEF_TEXT=$(cat "$BRIEF") || { printf 'cannot read the brief %s\n' "$BRIEF" >&2; exit 1; }
+  if (( $(printf '%s' "$BRIEF_TEXT" | wc -c) > 100000 )); then
     printf 'the brief %s is too long for a prompt (over 100000 bytes): name the file in a short brief\n' "$BRIEF" >&2; exit 1
   fi
 fi
@@ -635,8 +638,9 @@ bg_load() {
 
 bg_not_foreign() {
   local job=$1
-  [[ -n "$BG_OWNER" && -n "$BOSS_PANE" && "$BG_OWNER" != "$BOSS_PANE" ]] || return 0
-  [[ -n "$FORCE" ]] || die "bg:$job belongs to another boss (pane $BG_OWNER, track $BG_TRACK), not you ($BOSS_PANE).
+  # A caller with no pane of its own (TMUX set, TMUX_PANE not) is no owner: it is not let through.
+  [[ -n "$BG_OWNER" && "$BG_OWNER" != "$BOSS_PANE" ]] || return 0
+  [[ -n "$FORCE" ]] || die "bg:$job belongs to another boss (pane $BG_OWNER, track $BG_TRACK), not you (${BOSS_PANE:-no pane}).
   Ask the owner, or pass --force if they have told you to take it over."
   printf 'WARN: --force: operating on bg:%s, owned by another boss (pane %s)\n' "$job" "$BG_OWNER" >&2
 }
@@ -765,7 +769,7 @@ launch_bg() {
   if [[ -n "$ac" ]]; then args+=(--autocompact "$ac"); fi
   # claude's own job title, which its messages carry; the session name is agent-name's.
   if [[ -n "$name" ]]; then args+=(--name "$name"); fi
-  if [[ -n "$BRIEF" ]]; then args+=(-- "$(cat "$BRIEF")"); fi
+  if [[ -n "$BRIEF" ]]; then args+=(-- "$BRIEF_TEXT"); fi
   out=$(mktemp) || die "cannot make a temporary file"
   # A file, not $(...): a daemon this starts would hold the pipe open. It must not
   # hold the spawn lock either, nor pass for a session in the boss's pane.
@@ -821,7 +825,13 @@ launch_bg() {
 spawn_bg() {
   local dir=$1 name=$2 track memlock=
   [[ -n "$BOSS_PANE" ]] || die "spawn --bg needs a boss pane (TMUX_PANE is unset)"
-  track=$(bg_py track "$BOSS_PANE") ||
+  # The ledger and the restart read a folder back as one tab-separated line, and claude's
+  # "backgrounded <id>" line is found line by line: neither keeps a folder name with either.
+  [[ "$dir" != *[$'\t\n']* ]] || die "the folder name holds a tab or a newline, which a background worker's ledger line cannot keep: $(printf '%q' "$dir")"
+  local rc=0
+  track=$(bg_py track "$BOSS_PANE") || rc=$?
+  [[ $rc != 5 ]] || die "a newer boss (pane $track) has taken this track over: a worker started here would be given to it. Ask it, or register a track of your own"
+  [[ $rc == 0 ]] ||
     die "this boss has no track, so a background worker would have no ledger: boss-marker register <track> first"
   take_spawn_lock
   launch_bg "$dir" "$name" "$track" "${MODEL:-$WORKER_MODEL_DEFAULT}" "$AUTOCOMPACT"
@@ -868,14 +878,21 @@ cmd_who() {
 }
 
 cmd_bg_restart() {
-  local job=$1 dir name track model ac
+  local job=$1 dir name track model ac memlock=
   bg_load "$job"
   bg_not_foreign "$job"
   dir=$BG_DIR name=$BG_NAME track=$BG_TRACK model=${MODEL:-${BG_MODEL:-$WORKER_MODEL_DEFAULT}} ac=$BG_AC
   [[ -d "$dir" ]] || die "bg:$job: its folder $dir is gone, so it could not be started again; not retiring"
+  # As a spawn does, and before the old worker goes: a refusal leaves it running.
+  take_spawn_lock
   cmd_bg_retire "$job"
   printf 'retired bg:%s; starting %s again in %s\n' "$job" "${name:-the worker}" "$dir" >&2
   launch_bg "$dir" "$name" "$track" "$model" "$ac"
+  if [[ -n "$BG_PID" ]]; then
+    python3 "$(dirname "${BASH_SOURCE[0]}")/memfloor.py" settle --boss "$BOSS_PANE" \
+      --pid "$BG_PID" --timeout "${BOSS_SPAWN_SETTLE:-30}" || true
+  fi
+  exec {memlock}>&-
   printf 'restarted bg:%s as bg:%s in %s as %s\n' "$job" "$BG_JOB" "$dir" "${BG_STARTED:-an unnamed session}"
 }
 
