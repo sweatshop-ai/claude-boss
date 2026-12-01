@@ -32,6 +32,15 @@ def width(ch):
     return 2 if unicodedata.east_asian_width(ch) in "WF" else 1
 
 
+def mend(row):
+    """Blank what half a wide character leaves: a lone second cell, a first with no second."""
+    for i, cell in enumerate(row):
+        if cell == "" and not (i and row[i - 1] and width(row[i - 1][0]) == 2):
+            row[i] = " "
+        elif cell and width(cell[0]) == 2 and (i + 1 == len(row) or row[i + 1] != ""):
+            row[i] = " "
+
+
 def render(stream):
     rows, cols = size(stream)
     grid = [[" "] * cols for _ in range(rows)]
@@ -74,6 +83,7 @@ def render(stream):
                 if w == 2:
                     grid[r][c + 1] = ""
                 c += w
+            mend(grid[r])
         elif ctrl == "\r":
             c = 0
         elif ctrl == "\n":
@@ -107,14 +117,16 @@ def render(stream):
                     scroll(r, -n if final == "L" else n)
                     c = 0
             elif final in "@PX":
-                n = min(n, cols - c)
+                e = min(c, cols - 1)  # a full line leaves the cursor on its last cell
+                n = min(n, cols - e)
                 row = grid[r]
                 if final == "@":
-                    grid[r] = row[:c] + [" "] * n + row[c:cols - n]
+                    grid[r] = row[:e] + [" "] * n + row[e:cols - n]
                 elif final == "P":
-                    grid[r] = row[:c] + row[c + n:] + [" "] * n
+                    grid[r] = row[:e] + row[e + n:] + [" "] * n
                 else:
-                    row[c:c + n] = [" "] * n
+                    row[e:e + n] = [" "] * n
+                mend(grid[r])
             elif final == "r":
                 lo = (a[0] or 1) - 1
                 hi = ((a[1] if len(a) > 1 else 0) or rows) - 1
@@ -127,8 +139,10 @@ def render(stream):
                 elif a[0] == 2:
                     grid = blank(rows)
             elif final == "K":
-                lo, hi = {0: (c, cols), 1: (0, c + 1), 2: (0, cols)}.get(a[0], (0, 0))
+                e = min(c, cols - 1)
+                lo, hi = {0: (e, cols), 1: (0, e + 1), 2: (0, cols)}.get(a[0], (0, 0))
                 grid[r][lo:hi] = [" "] * len(grid[r][lo:hi])
+                mend(grid[r])
     return "\n".join("".join(row).rstrip() for row in grid).rstrip() + "\n"
 
 

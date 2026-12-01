@@ -377,6 +377,38 @@ class BackgroundCase(unittest.TestCase):
         self.env["BOSS_WATCH_BG_BUDGET"] = "0"
         self.assertEqual("".join(self.runs(6)), "")
 
+    def test_a_worker_gone_for_one_run_keeps_its_unreadable_alert_for_the_recovery(self):
+        self.runs(5)
+        self.end_session()
+        self.run_once()
+        self.record()
+        self.screen(self.fixture("bg-working.raw"))
+        self.assertIn("recovered (was unreadable)", self.run_once())
+
+    def test_a_pending_screen_count_is_read_before_a_worker_that_times_out(self):
+        # Two workers whose reads hang (unread counts climbing) must not crowd out the one
+        # whose api-retrying count is climbing.
+        sids = ["5f0c0000-0000-4000-8000-00000000000%d" % n for n in (2, 3)]
+        self.ledger({"sid": self.SID, "jobId": "ab12cd34", "name": "Wren", "cwd": "/w/api"},
+                    *({"sid": sid, "jobId": job, "name": job, "cwd": "/w/web"}
+                      for sid, job in zip(sids, ("cc99dd00", "ee11ff22"))))
+        start = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
+        for n, sid in enumerate(sids):
+            (self.cfg / "sessions" / ("x%d.json" % n)).write_text(json.dumps(
+                {"pid": os.getpid(), "procStart": start, "sessionId": sid, "kind": "bg"}))
+        stub = self.tmp / "bin" / "claude"
+        stub.write_text('#!/bin/sh\n[ "$2" != ab12cd34 ] && [ -e "%s/hang" ] && sleep 8\n'
+                        '[ "$1" = logs ] && cat "%s/logs/$2"\n' % (self.tmp, self.tmp))
+        self.screen(self.fixture("bg-working.raw") + drawn("API Error \u00b7 Retrying in 20 seconds"))
+        for job in ("cc99dd00", "ee11ff22"):
+            (self.tmp / "logs" / job).write_bytes(self.fixture("bg-working.raw") + drawn("(1s)"))
+        self.run_once()
+        (self.tmp / "hang").write_text("")
+        self.env["BOSS_WATCH_BG_BUDGET"] = "4"
+        out = self.runs(7)
+        self.assertEqual(sum("*api-retrying*" in o for o in out), 1)
+        self.assertIn("*api-retrying*", out[3])  # the fifth sample in a row
+
     def test_a_missing_claude_is_reported_unreadable_too(self):
         home = self.tmp / "home"
         (home / ".local" / "bin").mkdir(parents=True)
@@ -438,6 +470,17 @@ class ScreenCase(unittest.TestCase):
     def test_a_wide_character_takes_two_cells(self):
         self.assertEqual(self.render("\u4e2d\x1b[1;3Hx".encode()), "\u4e2dx\n")
         self.assertEqual(self.render("ab\u4e2d\x1b[1;5Hx".encode()), "ab\u4e2dx\n")
+
+    def test_erasing_half_a_wide_character_clears_both_cells(self):
+        self.assertEqual(self.render("API\u4e2dError\x1b[1;4H\x1b[1X".encode()), "API  Error\n")
+        self.assertEqual(self.render("ab\u4e2dcd\x1b[1;4H\x1b[1P".encode()), "ab cd\n")
+        self.assertEqual(self.render("ab\u4e2d\x1b[1;4Hx".encode()), "ab x\n")
+
+    def test_a_character_edit_at_the_right_margin_acts_on_the_last_cell(self):
+        # A full line leaves the cursor on its last cell, pending a wrap.
+        line = ("a" * 199 + "z").encode()
+        self.assertEqual(self.render(line + b"\x1b[1X"), "a" * 199 + "\n")
+        self.assertEqual(self.render(line + b"\x1b[K"), "a" * 199 + "\n")
 
     def test_a_character_set_switch_leaves_no_letter(self):
         self.assertEqual(self.render(b"\x1b(Bhello"), "hello\n")

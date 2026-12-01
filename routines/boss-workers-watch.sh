@@ -116,13 +116,16 @@ threshold_for() {
 }
 
 PANES=$(panes_list)
-# Workers with a count not yet alerted first, so a hung read ahead of one cannot delay its
-# alert; the rest shuffled, so when hung reads spend the run's time another is last next minute.
+# Workers with a screen count not yet alerted first, then those whose reads keep failing, so a
+# hung read ahead of one cannot delay its alert; the rest shuffled, so when hung reads spend the run's time another is last next minute.
 BG=$(bg_list | shuf)
 if [ -n "$BG" ]; then
-    PENDING=$({ awk -F'\t' '$4==0{print $1}' "$STATE"; awk -F'\t' '$3==0{print $1}' "$UNREAD"; })
-    BG=$(awk -F'\t' -v pending="$PENDING" 'BEGIN{n=split(pending,a,"\n"); for(i=1;i<=n;i++) p[a[i]]=1}
-                 {print ($1 in p ? "0" : "1") "\t" $0}' <<<"$BG" | sort -s -k1,1 | cut -f2-)
+    PENDING=$(awk -F'\t' '$4==0{print $1}' "$STATE")
+    UNREADING=$(awk -F'\t' '$3==0{print $1}' "$UNREAD")
+    BG=$(awk -F'\t' -v pending="$PENDING" -v unreading="$UNREADING" '
+            BEGIN{n=split(pending,a,"\n"); for(i=1;i<=n;i++) p[a[i]]=1
+                  n=split(unreading,a,"\n"); for(i=1;i<=n;i++) u[a[i]]=1}
+            {print ($1 in p ? "0" : ($1 in u ? "1" : "2")) "\t" $0}' <<<"$BG" | sort -s -k1,1 | cut -f2-)
 fi
 [ -n "$BG" ] && PANES+="${PANES:+$'\n'}$BG"
 if [ -z "$PANES" ]; then
@@ -216,6 +219,9 @@ while IFS=$'\t' read -r id idx cmd path role name; do
         # cleanup. Worth one alert either way; the boss knows which it was.
         cond="at-shell"
     elif [ "$kind" = "ledger-gone" ]; then
+        # An unreadable alert stands until the worker reads again, whatever the session did meanwhile.
+        uline=$(awk -F'\t' -v p="$id" '$1==p && $3==1{print; exit}' "$UNREAD")
+        [ -n "$uline" ] && NEW_UNREAD+="$uline"$'\n'
         cond="gone"
     fi
 
