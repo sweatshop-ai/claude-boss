@@ -1,6 +1,8 @@
 # 05: A background worker opens in a window on demand; skill text
 
-**Status:** blocked
+**Claimed by:** Piotr 2026-12-01 21:09
+
+**Status:** in-progress
 
 **Blocked by:** 02
 

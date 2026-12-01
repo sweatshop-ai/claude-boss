@@ -3,6 +3,13 @@
 ## 0.38.2
 
 - **A worker with a refused job id keeps its seat (headless-workers 17, 2026-12-01).** 0.37.2 dropped a ledger row whose job id was not a plain word from the roster, so the worker left the team size and memory estimate, its parks woke as finished, a second concierge could be spawned, and `boss-lifecycle.sh list` said nothing. The row now stays: counted, listed with a `refused-id` flag and a `bg:-` coordinate, reached by its name; only the id is withheld from commands and park names. The workers watch reads ids over 40 characters again (any plain word is safe in `claude logs`). The pulse takes the refused lines from the same roster read as the team, names every line of the sid (removing only the last would bring an older row back) and says how many more than 12 there are; an unmarked NEXT item is no longer held back while a row is refused.
+## 0.38.1
+
+- **Two gaps of the merge gate closed (headless-workers 24, 2026-12-01).** A fix pass now picks the round at its `since` head before it holds that round to the record rules, so a latest round that is malformed, or has an unknown status, ends the chain instead of leaving an older NO-GO to answer for it. `--rounds-out` counts the PR's added lines from the compare against the pinned base, not from `gh pr view`, which follows a moving base; a compare that cannot be read refuses as `compare-failed` instead of leaving the limit of the PR's size.
+
+## 0.38.0
+
+- **Spawn, restart and retire a background worker (headless-workers 02, 2026-12-01).** `boss-lifecycle.sh spawn --bg <dir> [name-hint] [--model M] [--brief FILE]` starts a `claude --bg` worker, which has no pane, with `AskUserQuestion` disallowed and the brief as its prompt, and writes its row in `pm/<track>.bg-workers`. It must be run from the pane of the boss registered on the track. `retire bg:<jobId>` runs `claude stop` and `claude rm` and removes the row; `--require-idle` reads the session record's status instead of a pane. `restart bg:<jobId>` retires and spawns again in the same folder with the same name, model and autocompact. An untrusted folder is refused with Claude Code's own message, naming it; no trust setting is edited. Two traps of Claude Code 2.1.330: `--bg` ignores `--session-id`, so the session id is read after the start from `claude agents --json --all`; and `claude --bg --help` starts a session.
 
 ## 0.37.2
 

@@ -135,7 +135,7 @@ def version_gap_cache(cfg=None):
 def bg_workers_path(track, cfg=None):
     """`pm/<track>.bg-workers`: the ledger of the track's background workers, or None.
 
-    One JSON object per line: sid, jobId, name, cwd, model, role, spawned_at.
+    One JSON object per line: sid, jobId, name, cwd, model, role, spawned_at[, autocompact].
     A retired worker's line is removed: every line left stands for a worker (`bg_workers` says which it takes)."""
     return pm_dir(cfg) / (track + ".bg-workers") if valid_track(track) else None
 
@@ -187,6 +187,42 @@ def bg_workers(cfg=None):
                 row = dict(row, jobId="", lines=lines)
             found.append((track, row))
     return found
+
+
+def _bg_rewrite(track, change, cfg):
+    """Replace the track's ledger by `change(lines)`, under a lock shared by every ledger.
+    Lines stay raw bytes, so one that cannot be read survives a write of another."""
+    path = bg_workers_path(track, cfg)
+    if path is None:
+        raise ValueError("not a track name: %r" % track)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.parent / ".bg-ledger.lock", "a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            lines = path.read_bytes().splitlines()
+        except FileNotFoundError:
+            lines = []
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".bg-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(b"".join(x + b"\n" for x in change(lines)))
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+
+def bg_add(track, row, cfg=None):
+    _bg_rewrite(track, lambda lines: lines + [json.dumps(row).encode()], cfg)
+
+
+def bg_remove(track, sid, cfg=None):
+    def other(line):
+        try:
+            return json.loads(line).get("sid") != sid
+        except (ValueError, AttributeError):
+            return True
+    _bg_rewrite(track, lambda lines: [x for x in lines if other(x)], cfg)
 
 
 def valid_track(track):
