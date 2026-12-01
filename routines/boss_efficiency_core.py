@@ -84,7 +84,7 @@ GUARD_REFUSAL = "Send it to your concierge"          # boss-guard.py's deny reas
 ASK_MSG = re.compile(r"\s*ASK \S+:")
 FROM = re.compile(r'<cross-session-message from="([^"]+)"')
 DISP = re.compile(r"Boss dispatch from ([^,\n]+), track [`'\"]?([A-Za-z0-9._-]+)")
-BG_SOCK = "bg:"                                   # stands for the socket of a worker spawned on a plain prompt
+BG_SOCK = "spawn:"                                  # stands for the socket of a worker spawned on a plain prompt
 DISP_OPENS = re.compile(r"\s*" + DISP.pattern)
 NOTIF = re.compile(r"<tool-use-id>(toolu_\w+)</tool-use-id>")
 FROM_NAME = re.compile(r'<cross-session-message[^>]*? from-name="([^"]*)"')
@@ -285,7 +285,7 @@ def scan_session(path, tracks=()):
         if not is_result:
             tx = text_of(m)
             f = FROM.search(tx[:400])
-            if not f and not first_prompt:
+            if not first_prompt and (not f or DISP_OPENS.match(tx)):
                 first_prompt.append(T)
                 g = DISP_OPENS.match(tx)                  # a `spawn --bg` worker opens on a plain prompt
                 trk = g and g.group(2).rstrip(".`")
