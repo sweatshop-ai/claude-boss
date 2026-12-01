@@ -8,7 +8,7 @@
 
 Found by the ticket 06 measurement (`.scratch/headless-workers/06-result.md`, finding 4). The ticket 27 bg worker reported "pushed 18f9a1e", but that commit only adds ticket 28; the ticket was closed correctly later. A "done" report that the boss accepts without reading the ticket file on `main` can leave a ticket open while the track believes it closed.
 
-**Where it is fixed:** the boss pulse (`routines/boss-pulse`, the worker-report path) or the merge step (`boss_merge`). The ticket's worker decides which is smaller; the check is the same: for a message that says a ticket is done, read `origin/main:<ticket file>` and compare its `Status` and ticked boxes with the report.
+**Where it is fixed:** the boss pulse (`skills/boss/boss-pulse.py`, the worker-report path) or the merge step (`skills/boss/boss_merge.py`). The ticket's worker decides which is smaller; the check is the same: for a message that says a ticket is done, read `origin/main:<ticket file>` and compare its `Status` and ticked boxes with the report.
 
 ## Done when
 
