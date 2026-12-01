@@ -4,6 +4,14 @@
 
 - **`boss-alert` no longer reads the gate's stdin (headless-workers 21, 2026-12-01).** `boss_merge` started `boss-alert` with the stdin of the gate itself. A caller whose stdin is an open pipe (a worker session, `pytest -s`) made any alert that reads its input wait for the 20 s timeout, and the failure was said as a timeout instead of the alert's own exit code, which failed `test_an_alert_that_fails_is_said_and_the_exit_code_stands` for two workers. The alert now gets `/dev/null`, in `codex_blocker` and the ladder routine as well: each ran the alert with the caller's stdin.
 
+## 0.38.3
+
+- **A background worker opens in a window; its messages are placed by socket (headless-workers 05, 2026-12-01).** `boss-lifecycle.sh attach <bg:jobId|name>` opens a tmux window running `claude attach <jobId>` and prints that command, which is what a report to the owner names where a pane worker has a coordinate; it refuses a worker that is not running. `boss-lifecycle.sh who <from>` says which ledger worker a message came from, by its socket (`uds:`), session id or `bg:<jobId>`, never by `from-name`, which Claude Code fills with its own title for a background session. `skills/boss/SKILL.md` has a carrier row, the lifecycle lines and a "Background workers" section; `skills/team/SKILL.md` says to place a sender by `from`.
+
+## 0.38.2
+
+- **A worker with a refused job id keeps its seat (headless-workers 17, 2026-12-01).** 0.37.2 dropped a ledger row whose job id was not a plain word from the roster, so the worker left the team size and memory estimate, its parks woke as finished, a second concierge could be spawned, and `boss-lifecycle.sh list` said nothing. The row now stays: counted, listed with a `refused-id` flag and a `bg:-` coordinate, reached by its name; only the id is withheld from commands and park names. The workers watch reads ids over 40 characters again (any plain word is safe in `claude logs`). The pulse takes the refused lines from the same roster read as the team, names every line of the sid (removing only the last would bring an older row back) and says how many more than 12 there are; an unmarked NEXT item is no longer held back while a row is refused.
+
 ## 0.38.1
 
 - **Two gaps of the merge gate closed (headless-workers 24, 2026-12-01).** A fix pass now picks the round at its `since` head before it holds that round to the record rules, so a latest round that is malformed, or has an unknown status, ends the chain instead of leaving an older NO-GO to answer for it. `--rounds-out` counts the PR's added lines from the compare against the pinned base, not from `gh pr view`, which follows a moving base; a compare that cannot be read refuses as `compare-failed` instead of leaving the limit of the PR's size.

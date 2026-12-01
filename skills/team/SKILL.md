@@ -46,7 +46,7 @@ Call `ListAgents` and present name, status, session age, and location when shown
 
 ## Receiving messages (CRITICAL)
 
-Peer messages arrive wrapped as `<cross-session-message from="…">`. **Always reply with `SendMessage`, copying the `from` attribute into `to`.** Your plain text output is invisible to the sender — answering only in your own conversation is identical to ignoring them. Answer a peer's question before resuming your own work.
+Peer messages arrive wrapped as `<cross-session-message from="…">`. **Always reply with `SendMessage`, copying the `from` attribute into `to`.** Your plain text output is invisible to the sender — answering only in your own conversation is identical to ignoring them. Answer a peer's question before resuming your own work. Place a sender by `from`, not by `from-name`: `from-name` can be a title Claude Code made up for a background session, and `boss-lifecycle.sh who <from>` names the boss's background worker behind a `from`.
 
 ## @mentions in natural language
 

@@ -43,7 +43,8 @@ class Pane:
 class Seat:
     """One pane and the session running in it, if any.
 
-    A background worker's seat has a `job` (its jobId) and a pane with no id
+    A background worker's seat has a `job` (its jobId, empty when the ledger's is
+    not a plain word: then `refused` holds the ledger lines to put right) and a pane with no id
     and no coordinate; the pane only holds what the ledger says of it. With no
     live record the session is None and the pane's command reads "gone".
 
@@ -56,12 +57,18 @@ class Seat:
     session: dict = None
     others: list = field(default_factory=list)
     job: str = ""
+    refused: tuple = ()
+    track: str = ""         # the ledger of a background worker
 
     def flags(self):
-        return ["shared-pane"] if self.others else []
+        return (["refused-id"] if self.refused else []) + (["shared-pane"] if self.others else [])
 
     def explain(self):
         """Why this seat is flagged, in words a boss can act on; "" if it is not."""
+        if self.refused:
+            return ("refused-id: the job id on ledger line %s is not a plain word, so this worker is "
+                    "listed, counted and reached by its name, but no command or park takes its id."
+                    % ", ".join(map(str, self.refused)))
         if not self.others:
             return ""
         also = "; ".join(_who(r) for r in self.others)
@@ -177,7 +184,7 @@ def _background(rows, sessions, by_pane, cfg):
         pane = Pane("", owner=max(boss_panes.get(track, [(0, "")]))[1],
                     command="bg" if rec else "gone", path=str(row.get("cwd") or ""),
                     mirror=name, role=str(row.get("role") or ""))
-        seats.append(Seat(pane, rec, job=row["jobId"]))
+        seats.append(Seat(pane, rec, job=row["jobId"], refused=tuple(row.get("lines") or ()), track=track))
     return seats
 
 

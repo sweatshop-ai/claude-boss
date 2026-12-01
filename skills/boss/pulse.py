@@ -246,11 +246,16 @@ def _fix_graph(facts, action):
 
 
 def _fix_ledger(facts, action):
-    return ("Fix the ledger `pm/%s.bg-workers`, line %s: a job id there is not a plain word "
-            "(letters, digits, `_` and `-`, at most 40 characters, starting with a letter or "
-            "digit), so that worker is not listed, parked or retired: it may still be running "
-            "(`claude agents --json`), so see to it by hand, then remove the line." % (
-                facts.track, ", ".join(map(str, facts.refused[:policy.LIST_MAX]))))
+    shown = facts.refused[:policy.LIST_MAX]
+    more = len(facts.refused) - len(shown)
+    return ("Fix the ledger `pm/%s.bg-workers`, line%s %s%s: the job id of a worker there is not a plain "
+            "word (letters, digits, `_` and `-`, starting with a letter or digit). It stays listed, "
+            "counted and reached by its name, but no command or park takes its id. Correct the id "
+            "on the last line of each worker; to drop a worker, remove every line named here for "
+            "it, or an older line of the same worker takes its place. Check `claude agents --json` first: "
+            "a worker whose lines go while it runs is left outside the team and the memory estimate." % (
+                facts.track, "s" if len(facts.refused) > 1 else "", ", ".join(map(str, shown)),
+                " and %d more" % more if more else ""))
 
 
 def _woken_line(w, track):

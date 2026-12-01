@@ -2,7 +2,7 @@
 
 **Claimed by:** Bilal 2026-12-01 20:52
 
-**Status:** in-progress
+**Status:** done (PR 200, merge 4342164, 0.38.2)
 
 **Blocked by:** nothing
 
@@ -28,4 +28,4 @@ One way out: keep the seat in the roster and withhold only the job id from comma
 
 ## Done when
 
-- [ ] A fixture test for each case above.
+- [x] A fixture test for each case above. Evidence: test_fleet (40), test_boss_pulse (73), test_pulse, test_pulse_block, test_workers_watch (40) and the bg tests of test_boss_lifecycle pass; PR 200 CI green. Two far-fetched findings went to ticket 26.

@@ -8,6 +8,10 @@
                                     The name is "-" while it is still Claude Code's own label
     sid JOB                         the session id of a job, from `claude agents --json --all` on stdin
     pid JOB                         its pid or "-", from the same list; exit 1 if the list cannot be read
+    job NAME                        the job id of the ledger worker with that name; exit 3 if none, 4 if several
+    who FROM                        job, name and track of the ledger worker a message came from. FROM is the
+                                    `from` of the message (uds:<socket>), a session id or bg:<jobId>; never the
+                                    `from-name`, which can be Claude Code's own label. Exit 3 if no worker
     add TRACK SID JOB NAME CWD MODEL AUTOCOMPACT
     remove TRACK SID
 
@@ -43,7 +47,7 @@ def live(sid):
 
 
 def row_of(job):
-    return next(((t, r) for t, r in boss_store.bg_workers() if r["jobId"] == job), None)
+    return next(((t, r) for t, r in boss_store.bg_workers() if job and r["jobId"] == job), None)
 
 
 def line(*fields):
@@ -88,6 +92,31 @@ def main(argv):
         print(found)
     elif cmd == "pid":
         line(next((a.get("pid") for a in json.load(sys.stdin) if a.get("id") == args[0]), None))
+    elif cmd == "job":
+        want = args[0].casefold()
+        # The roster shows the live name, whatever made it, else the one saved at spawn: type what it shows.
+        # The saved name still finds a worker when no roster name matches.
+        shown = {r.get("sessionId"): r.get("name") for r in sessions() if r.get("kind") == "bg"}   # one scan
+        rows = [r for _, r in boss_store.bg_workers()]
+        named = [r["jobId"] for r in rows if str(shown.get(r["sid"]) or r.get("name") or "").casefold() == want]
+        if not named:
+            named = [r["jobId"] for r in rows if str(r.get("name") or "").casefold() == want]
+        if not named:
+            return 3
+        if len(named) > 1:
+            return 4
+        print(named[0])
+    elif cmd == "who":
+        sender = args[0]
+        sock = sender[len("uds:"):] if sender.startswith("uds:") else None
+        # Every peer record, ended sessions too: a worker may send and exit before the boss reads it.
+        sid_by_socket = next((r.get("sessionId") for r in registry.records(boss_store.config_dir())
+                              if r.get("kind") == "bg" and sock and r.get("messagingSocketPath") == sock), None)
+        found = next(((t, r) for t, r in boss_store.bg_workers()
+                      if sender in (r["sid"], "bg:" + r["jobId"]) or sid_by_socket == r["sid"]), None)
+        if not found:
+            return 3
+        line(found[1]["jobId"], found[1].get("name"), found[0])
     elif cmd == "add":
         track, sid, job, name, cwd, model, autocompact = args
         row = {"sid": sid, "jobId": job, "name": name, "cwd": cwd, "model": model, "role": "worker",
@@ -98,7 +127,7 @@ def main(argv):
     elif cmd == "remove":
         boss_store.bg_remove(args[0], args[1])
     else:
-        print("usage: boss_bg.py track|get|state|live|sid|pid|add|remove ...", file=sys.stderr)
+        print("usage: boss_bg.py track|get|state|live|sid|pid|job|who|add|remove ...", file=sys.stderr)
         return 2
     return 0
 
