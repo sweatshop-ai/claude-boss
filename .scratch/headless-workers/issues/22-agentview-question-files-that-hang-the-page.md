@@ -1,6 +1,8 @@
 # 22: agentview: a question folder that hangs an answer or the poll
 
-**Status:** open
+**Claimed by:** Lennart 2026-12-01 22:54
+
+**Status:** in-progress
 
 **Blocked by:** 11
 
