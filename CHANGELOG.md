@@ -2,7 +2,7 @@
 
 ## 0.39.1
 
-- **Cards count in the efficiency measure; a surviving concierge pane is kept out of the fleet (headless-workers 29, 2026-12-02).** `boss_efficiency_core` counts each `boss-ask <track> <id> ...` that succeeded as one question on its track; `--wait`, `--list`, `--withdraw`, a failed command and text that only names the command count nothing, so a track that asks only by card no longer reports zero questions. A pane that still carries `@worker_role=concierge` after the upgrade is left out of `fleet.workers()` (no ticket, no place against the cap), and `retire`/`restart` refuse it while it holds a question, as before ticket 16 (`--force` overrides).
+- **Cards count in the efficiency measure; a surviving concierge pane is kept out of the fleet (headless-workers 29, 2026-12-02).** `boss_efficiency_core` counts each `boss-ask <track> <id> ...` that succeeded as one question on its track; `--wait`, `--list`, `--withdraw`, a failed command and text that only names the command count nothing, so a track that asks only by card no longer reports zero questions. A pane that still carries `@worker_role=concierge` after the upgrade is left out of `fleet.workers()` (no ticket, no place against the cap), and `retire`/`restart` refuse it while it holds a question, as before ticket 16 (`--force` overrides); `boss-panes list` tags it `concierge`, so `--mine` leaves it out.
 
 ## 0.39.0
 

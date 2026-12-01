@@ -981,6 +981,15 @@ class ListAndFields(unittest.TestCase):
         r = self.call("list", "--mine")
         self.assertEqual([ln.split("\t")[0] for ln in r.stdout.splitlines()[1:]], ["%1", "%5"])
 
+    def test_a_pane_still_marked_concierge_is_not_in_the_roster(self):
+        (self.tmp / "panes").write_text(
+            "%1\tboss:0.0\t%1\tclaude\t/w/boss\t-\t-\n"
+            "%5\tboss:0.1\t%1\tclaude\t/w/api\tWanda\tconcierge\n")
+        mine = self.call("list", "--mine").stdout.splitlines()[1:]
+        self.assertEqual([ln.split("\t")[0] for ln in mine], ["%1"])
+        rows = {ln.split("\t")[0]: ln.split("\t")[6] for ln in self.call("list").stdout.splitlines() if ln.startswith("%")}
+        self.assertEqual(rows["%5"], "concierge")
+
     def test_an_owner_tmux_cannot_list_refuses_instead_of_reading_as_unowned(self):
         self.session("s-wanda", "%5", "Wanda", 1000)
         (self.tmp / "tmux-fails").touch()
