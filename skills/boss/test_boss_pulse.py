@@ -805,6 +805,25 @@ class BackgroundWorkers(PulseCase):
         self.assertIn("lines 1, 2", out)
         self.assertIn("remove every line named here", out)
 
+    def test_with_a_nameless_refused_worker_a_mark_on_an_absent_name_is_kept(self):
+        # The nameless worker may be the one that went by "Bo": the roster is not complete.
+        self.goal(next_="- do a thing (\u2192 Bo)")
+        self.bg("", "busy", "j7.1")
+        out = self.stop()
+        self.assertIn("pm/%s.bg-workers`, line 1" % TRACK, out)
+        self.assertNotIn("Dispatch NEXT", out)
+        self.assertNotIn("Spawn", out)
+
+    def test_a_sid_with_more_lines_than_the_list_holds_is_named_whole(self):
+        self.goal(next_="- none")
+        self.bg("Bo", "busy", "old")
+        for i in range(14):
+            self.ledger.append(dict(self.ledger[0], jobId="j.%d" % i))
+        (self.tmp / "pm" / (TRACK + ".bg-workers")).write_text(
+            "".join(json.dumps(r) + "\n" for r in self.ledger))
+        out = self.stop()
+        self.assertIn("lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15", out)
+
     def test_a_busy_background_worker_is_not_nudged(self):
         self.goal(next_="- do a thing (\u2192 Bo)")
         self.bg("Bo", "busy", "j7")

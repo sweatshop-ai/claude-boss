@@ -54,7 +54,8 @@ FRONTIER_PY = Path(__file__).resolve().parent.parent / "hand-to-boss" / "frontie
 # parked: the idle workers whose park still holds, as Woken with state `waiting`.
 # memshort: why a spawn would be refused now (memfloor.refusal), "" when it would fit.
 # answered: ids of question cards the owner has answered and nobody has read.
-# refused: line numbers of the track's background-worker ledger refused for their job id.
+# refused: for each worker of the track's background-worker ledger refused for its job id, the tuple
+# of its ledger line numbers.
 Facts = namedtuple(
     "Facts",
     "track idle size rungs fired blockers source ready broken outcome unmet next_items decided"
@@ -246,15 +247,22 @@ def _fix_graph(facts, action):
 
 
 def _fix_ledger(facts, action):
-    shown = facts.refused[:policy.LIST_MAX]
-    more = len(facts.refused) - len(shown)
+    # Whole workers, never half of one: a worker whose lines are only partly named keeps a row.
+    shown, count = [], 0
+    for lines in facts.refused:
+        if count >= policy.LIST_MAX:
+            break
+        shown.extend(lines)
+        count += len(lines)
+    total = sum(len(lines) for lines in facts.refused)
+    more = total - len(shown)
     return ("Fix the ledger `pm/%s.bg-workers`, line%s %s%s: the job id of a worker there is not a plain "
             "word (letters, digits, `_` and `-`, starting with a letter or digit). It stays listed, "
             "counted and reached by its name, but no command or park takes its id. Correct the id "
             "on the last line of each worker; to drop a worker, remove every line named here for "
             "it, or an older line of the same worker takes its place. Check `claude agents --json` first: "
             "a worker whose lines go while it runs is left outside the team and the memory estimate." % (
-                facts.track, "s" if len(facts.refused) > 1 else "", ", ".join(map(str, shown)),
+                facts.track, "s" if total > 1 else "", ", ".join(map(str, shown)),
                 " and %d more" % more if more else ""))
 
 

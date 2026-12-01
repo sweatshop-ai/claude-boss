@@ -87,9 +87,9 @@ def called(seat):
 
 def team(sid):
     """This boss's live workers: (the idle ones as (name, coordinate), how many in all,
-    the names of all of them, None when the roster cannot be read, the ledger lines whose job
-    id is refused). A worker whose job id is refused keeps its place: it is counted and goes by
-    its name, and only its id is left out of every command.
+    the names of all of them, None when the roster cannot be read or holds a worker with no name,
+    the ledger lines whose job id is refused, one tuple per worker). A worker whose job id is refused keeps its place: it is
+    counted and goes by its name, and only its id is left out of every command.
 
     The concierge is not one: it sits idle by design, and no ticket is for it.
 
@@ -107,22 +107,27 @@ def team(sid):
     if not me:
         return [], 0, None, ()
     idle, size, names, refused = [], 0, [], set()
+    nameless = False
     track = boss_store.track_of(sid)
     # Every seat of the boss, its concierge too; a pane shared by two bosses holds two ledgers.
     for seat in fleet.owned(seats, me.pane.id):
         if seat.track == track:
-            refused.update(seat.refused)
+            if seat.refused:
+                refused.add(tuple(seat.refused))
     for seat in fleet.workers(seats, me.pane.id):
         if not seat.session:
             continue
         size += 1
         name = called(seat)
         if not name:
+            nameless = True
             continue
         names.append(name)
         if (seat.session.get("status") or "") == "idle":
             idle.append((name, coordinate(seat)))
-    return idle, size, names, tuple(sorted(refused))
+    # A worker without a name may be the one a NEXT mark still names: the roster is not complete,
+    # so no mark is called gone (the same answer as a roster that cannot be read).
+    return idle, size, None if nameless else names, tuple(sorted(refused))
 
 
 def worker_statuses(sid):
