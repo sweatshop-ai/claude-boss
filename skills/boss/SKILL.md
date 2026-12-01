@@ -480,7 +480,6 @@ hours: 235 `gh pr list`, 142 `cat` of task output, 120 `team-line`, 39 `sleep`.
 - **An idle notice after the report is a no-op.** When the worker's report has
   already arrived by `SendMessage` and you acted on it, the later idle notice
   needs no tool call: end the turn.
-- **`team-line` once, at the end of the turn**, not after each step.
 - **Batch.** Several tracker lines go in one edit; several reports that arrive
   together get one turn.
 
@@ -1184,9 +1183,9 @@ receipts are in `references/incidents.md`.
 the answer. Everything else is progress and does not go in the chat:
 
 - **Routine progress** (merges, workers waiting or done, tickets updated, parks) goes to the
-  tracker, the goal page and `team-line`. At most one line in the chat.
+  tracker and the goal page. At most one line in the chat.
 - **An answer answers the question asked**, without the state of the whole track beside it.
-- **No closing line "nothing is open for you".** `team-line --n 0` says it already.
+- **No closing line "nothing is open for you".** Silence says it already.
 
 The phases that report (Phase A `status`, Phase C `report`, the Phase E recap) report when the owner
 asks for them or at wrap-up. Phase A run as the session-start ritual or after a compaction is for
@@ -1472,9 +1471,8 @@ before closing**, and the closing after both the state line and the objective.
    - **A worker with uncommitted code, or commits on no remote, is not closed.** Name it,
      name what is at risk, and stop for it: the owner or the worker saves the work first.
 6. Present the recap per `references/reports.md`, sourced from tracker and board: what got
-   done (PR and merge ids), each open item from the state line (the desk items with it; a waiting desk item is the owner's, so the team-line counts it), what the next boss picks up
-   first. The team-line goes to n=0 once everything is closed, because nothing rings any
-   more; a worker left open with work at risk is left for the owner, so count it. With `voice: ON`, speak it.
+   done (PR and merge ids), each open item from the state line (the desk items with it; a waiting desk item is the owner's), what the next boss picks up
+   first. A worker left open with work at risk is left for the owner: name it. With `voice: ON`, speak it.
 
 ---
 

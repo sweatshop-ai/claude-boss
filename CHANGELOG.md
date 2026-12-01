@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.35.1
+## 0.35.2
 
 - **A job id of an unusual shape is refused and reported (headless-workers 10, 2026-12-01).** The ledger took any non-empty job id: one such as `j7.1` got no retire command of its own in the pulse's advice, and a nameless worker whose id held a colon or ran over 40 characters was called by a name `boss-park` refuses. A ledger row now counts only when its job id is letters, digits, `_` and `-`, at most 40, starting with a letter or digit. Such a worker is not listed, and the pulse says which line of `pm/<track>.bg-workers` to fix, without repeating the id.
+
+## 0.35.1
+
+- **No more `team-line` (the owner, 2026-12-01).** The owner does not read the per-turn status line, and it cost 8.4–18.5% of all spend from 16 Nov to 1 Dec: the extra call each turn plus the paragraph AgentView's `turn_line.py` injected into every prompt. Those hooks are gone from the owner's settings; the boss skill no longer asks for the call or counts open items in it. The chime is unaffected: FleetView reads the waiting/ready flag from the transcript.
 
 ## 0.35.0
 

@@ -1,6 +1,8 @@
 # 12: `--rounds-out` asks three rounds of a docs-only or tests-only PR
 
-**Status:** open
+**Claimed by:** Janusz 2026-12-01 20:12
+
+**Status:** in-progress
 
 **Blocked by:** none
 
