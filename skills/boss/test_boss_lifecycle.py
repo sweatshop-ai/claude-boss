@@ -1552,6 +1552,136 @@ class Background(unittest.TestCase):
         self.assertEqual(len(self.rows()), 1)
 
 
+    # --- ticket 05: a window on demand, and who a message came from
+
+    def tmux_calls(self):
+        return [l for l in (self.tmp / "calls").read_text().splitlines() if l.startswith("new-window")]
+
+    def test_attach_opens_a_window_running_claude_attach_and_says_the_command(self):
+        _, row = self.spawn("Wanda")
+        for arg in ("bg:" + row["jobId"], "Wanda"):
+            (self.tmp / "calls").write_text("")
+            r = self.run_it("attach", arg)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.splitlines()[0], "claude attach %s" % row["jobId"])
+            win, = self.tmux_calls()
+            self.assertIn("-n Wanda", win)
+            self.assertTrue(win.endswith("claude attach %s" % row["jobId"]), win)
+        self.assertEqual(self.calls("attach"), [])               # the fake claude is never run by the script itself
+
+    def test_attach_takes_the_name_the_roster_shows_even_when_it_is_a_made_up_title(self):
+        _, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                path.write_text(json.dumps(dict(rec, name="Fix the thing", nameSource="auto")))
+        for name in ("Fix the thing", "Wanda"):
+            r = self.run_it("attach", name)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.splitlines()[0], "claude attach %s" % row["jobId"])
+
+    def test_the_window_of_a_worker_with_a_made_up_title_carries_the_ledger_name(self):
+        _, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                path.write_text(json.dumps(dict(rec, name="Fix the thing", nameSource="auto")))
+        (self.tmp / "calls").write_text("")
+        r = self.run_it("attach", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        win, = self.tmux_calls()
+        self.assertIn("-n Wanda", win)
+
+    def test_attach_refuses_what_it_cannot_open(self):
+        _, row = self.spawn("Wanda")
+        r = self.run_it("attach", "bg:feedbeef")
+        self.assertEqual(r.returncode, 1)
+        r = self.run_it("attach", "Nobody")
+        self.assertEqual(r.returncode, 1)
+        self.set_status("idle")
+        for path in (self.tmp / "sessions").glob("*.json"):       # the worker has ended: nothing to attach to
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                os.kill(rec["pid"], 9)
+                path.unlink()
+        r = self.run_it("attach", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no live session record", r.stderr)
+        self.assertNotIn("restart bg", r.stderr)
+        self.assertEqual(self.tmux_calls(), [])
+
+    def test_attach_finds_a_worker_by_the_name_its_session_shows_now(self):
+        _, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                path.write_text(json.dumps(dict(rec, name="Renamed")))
+        r = self.run_it("attach", "Renamed")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.splitlines()[0], "claude attach %s" % row["jobId"])
+
+    def test_a_numeric_name_in_a_row_does_not_break_lookup_by_name(self):
+        _, row = self.spawn("Wanda")
+        other = dict(row, sid="x-1", jobId="abcd1234", name=7)
+        boss_store.bg_add("alpha", other, cfg=self.tmp)
+        r = self.run_it("attach", "Wanda")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_attach_leaves_another_boss_s_worker_alone_without_force(self):
+        _, row = self.spawn("Wanda")
+        r = self.run_it("attach", "bg:" + row["jobId"], TMUX_PANE="%2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("another boss", r.stderr)
+        self.assertEqual(self.tmux_calls(), [])
+
+    def test_who_works_outside_tmux_and_after_the_worker_has_ended(self):
+        _, row = self.spawn("Wanda")
+        sock = None
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                sock = "/run/cc-socks/%d.sock" % rec["pid"]
+                path.write_text(json.dumps(dict(rec, messagingSocketPath=sock)))
+                os.kill(rec["pid"], 9)
+        env = {k: v for k, v in self.env.items() if k not in ("TMUX", "TMUX_PANE")}
+        r = subprocess.run(["bash", str(HERE / "boss-lifecycle.sh"), "who", "uds:" + sock], env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "%s\tWanda\talpha\n" % row["jobId"])
+
+    def test_a_name_taken_after_a_rename_is_not_ambiguous(self):
+        _, first = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg" and rec.get("sessionId") == first["sid"]:
+                path.write_text(json.dumps(dict(rec, name="Mei")))
+        _, second = self.spawn("Wanda")
+        r = self.run_it("attach", "Wanda")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.splitlines()[0], "claude attach %s" % second["jobId"])
+
+    def test_attach_needs_a_pane_to_compare_with_another_boss_s_worker(self):
+        _, row = self.spawn("Wanda")
+        env = {k: v for k, v in self.env.items() if k != "TMUX_PANE"}
+        r = subprocess.run(["bash", str(HERE / "boss-lifecycle.sh"), "attach", "bg:" + row["jobId"]], env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("another boss", r.stderr)
+
+    def test_a_message_is_placed_by_its_socket_or_session_not_by_the_name_it_carries(self):
+        _, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":                           # claude's own title rides in from-name
+                path.write_text(json.dumps(dict(rec, messagingSocketPath="/run/cc-socks/%d.sock" % rec["pid"])))
+                sock = "uds:/run/cc-socks/%d.sock" % rec["pid"]
+        for sender in (sock, row["sid"], "bg:" + row["jobId"]):
+            r = self.run_it("who", sender)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout, "%s\tWanda\talpha\n" % row["jobId"])
+        self.assertEqual(self.run_it("who", "uds:/run/cc-socks/1.sock").returncode, 1)
+        self.assertEqual(self.run_it("who", "Hooked").returncode, 1)     # a name is not an address
+
 
 class ConciergeTexts(unittest.TestCase):
     """The owner read a boss's question as a lesser worker's: nothing on it said who wrote it."""

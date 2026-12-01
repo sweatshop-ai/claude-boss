@@ -14,7 +14,7 @@ Restart at T+0 each time a NEW blocker appears; run to completion or until it cl
 
 | When | Action |
 |---|---|
-| **T+0** | The question to your concierge when the blocker has discrete choices (`references/concierge.md`; `AskUserQuestion` yourself only if you have none) — its question rings the FleetView chime and raises a phone notification; plain text otherwise, and TTS too if `voice: ON`. Name **one** action, where it must happen (pane), and what is idle waiting for it. Set the client emoji on the blocked worker's pane as an attention marker (`~/.claude/skills/afk/colors.json`). **Write the blocker, the pane and the T+0 time into the tracker's `## Open blockers`** — you compact, and a ladder that lives only in your context dies with the compaction. Start the timer. |
+| **T+0** | The question to your concierge when the blocker has discrete choices (`references/concierge.md`; `AskUserQuestion` yourself only if you have none) — its question rings the FleetView chime and raises a phone notification; plain text otherwise, and TTS too if `voice: ON`. Name **one** action, where it must happen (the pane, or for a background worker `claude attach <jobId>`), and what is idle waiting for it. Set the client emoji on the blocked worker's pane as an attention marker (a background worker has no pane: skip this) (`~/.claude/skills/afk/colors.json`). **Write the blocker, the pane (or the attach command) and the T+0 time into the tracker's `## Open blockers`** — you compact, and a ladder that lives only in your context dies with the compaction. Start the timer. |
 | **T+5 min** | Re-check first. Still blocked → `boss-alert 5 "<text>"`, shorter. With a concierge never send the question again: it is already on the owner's screen. |
 | **T+15 min** | `boss-alert 15 "<text>"`, naming the cost: how long, how many workers idle, what it holds up. |
 | **T+30, T+60, T+120, then every 120** | Keep going, widening the interval, and stop at 24 h. A blocker that has held two hours is more urgent than one that has held five minutes, not less. The rungs are `policy.RUNGS` (`skills/boss/policy.py`); the ladder routine and the pulse both read them there. |
@@ -82,7 +82,7 @@ gws MCPs only create drafts.
 Both are blockers; they need different words to the owner.
 
 - **A real interactive prompt** shows the worker as `waiting` in `ListAgents`.
-  There is something on screen for them to click. Say which pane.
+  There is something on screen for them to click. Say which pane, or for a background worker give `claude attach <jobId>`.
 - **A classifier denial** renders nothing. There is no dialog to hunt for, and
   sending them looking for one wastes their time. Say plainly that the fix is a
   permission rule or a direct instruction **in that worker's own session** —
