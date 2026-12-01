@@ -1,6 +1,8 @@
 # 09: Limits of the workers watch for background workers
 
-**Status:** blocked
+**Claimed by:** Thea 2026-12-02 00:09
+
+**Status:** in-progress
 
 **Blocked by:** 06
 
