@@ -1,6 +1,8 @@
 # 13: the fix-diff check looks only one round back
 
-**Status:** open
+**Claimed by:** Janusz 2026-12-01 20:12
+
+**Status:** in-progress
 
 **Blocked by:** none
 
