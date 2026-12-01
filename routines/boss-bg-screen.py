@@ -4,11 +4,13 @@
 `claude logs` prints the terminal stream, not the screen. Words are placed by
 cursor moves ("Do", column 5, "you"), so deleting the escape codes would glue
 them together and keep every overwritten frame. This replays the sequences the
-TUI emits (cursor moves, erase, scroll) on a grid and prints what is left on it. Colours
-and other modes are ignored.
+TUI emits (cursor moves, erase, insert and delete of lines and characters, scroll regions,
+double-width characters) on a grid and prints what is left on it. Colours and other modes
+are ignored.
 """
 import re
 import sys
+import unicodedata
 
 ROWS, COLS = 50, 200    # the size of a `claude --bg` terminal
 LARGEST = 1000          # a larger one, from the stream itself, up to this
@@ -23,29 +25,55 @@ def size(stream):
     return min(rows, LARGEST), min(cols, LARGEST)
 
 
+def width(ch):
+    """Cells a character takes: 0 for a combining mark, 2 for a wide one, else 1."""
+    if unicodedata.combining(ch):
+        return 0
+    return 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+
+
 def render(stream):
     rows, cols = size(stream)
     grid = [[" "] * cols for _ in range(rows)]
     r = c = 0
     saved = (0, 0)
+    top, bottom = 0, rows - 1   # the scroll region
+
+    def blank(n):
+        return [[" "] * cols for _ in range(n)]
+
+    def scroll(lo, n):
+        """Move rows lo..bottom up by n (down by -n), blank rows entering."""
+        nonlocal grid
+        n = max(min(n, bottom - lo + 1), -(bottom - lo + 1))
+        if n > 0:
+            grid[lo:bottom + 1] = grid[lo + n:bottom + 1] + blank(n)
+        elif n < 0:
+            grid[lo:bottom + 1] = blank(-n) + grid[lo:bottom + 1 + n]
 
     def down():
         nonlocal r
-        if r == rows - 1:
-            grid.pop(0)
-            grid.append([" "] * cols)
-        else:
+        if r == bottom:
+            scroll(top, 1)
+        elif r < rows - 1:
             r += 1
 
     for m in TOKEN.finditer(stream):
         params, final, esc, ctrl, text = m.groups()
         if text:
             for ch in text:
-                if c >= cols:
+                w = width(ch)
+                if w == 0:
+                    if c > 0:
+                        grid[r][c - 1] += ch
+                    continue
+                if c + w > cols:
                     c = 0
                     down()
                 grid[r][c] = ch
-                c += 1
+                if w == 2:
+                    grid[r][c + 1] = ""
+                c += w
         elif ctrl == "\r":
             c = 0
         elif ctrl == "\n":
@@ -73,15 +101,31 @@ def render(stream):
                 r = min(n, rows) - 1
                 c = min((a[1] if len(a) > 1 else 0) or 1, cols) - 1
             elif final in "ST":
-                n = min(n, rows)
-                blank = [[" "] * cols for _ in range(n)]
-                grid = grid[n:] + blank if final == "S" else blank + grid[:-n]
+                scroll(top, n if final == "S" else -n)
+            elif final in "LM":
+                if top <= r <= bottom:
+                    scroll(r, -n if final == "L" else n)
+                    c = 0
+            elif final in "@PX":
+                n = min(n, cols - c)
+                row = grid[r]
+                if final == "@":
+                    grid[r] = row[:c] + [" "] * n + row[c:cols - n]
+                elif final == "P":
+                    grid[r] = row[:c] + row[c + n:] + [" "] * n
+                else:
+                    row[c:c + n] = [" "] * n
+            elif final == "r":
+                lo = (a[0] or 1) - 1
+                hi = ((a[1] if len(a) > 1 else 0) or rows) - 1
+                top, bottom = (lo, hi) if 0 <= lo < hi < rows else (0, rows - 1)
+                r = c = 0
             elif final == "J":
                 if a[0] == 0:
                     grid[r][c:] = [" "] * (cols - c)
                     grid[r + 1:] = [[" "] * cols for _ in range(rows - r - 1)]
                 elif a[0] == 2:
-                    grid = [[" "] * cols for _ in range(rows)]
+                    grid = blank(rows)
             elif final == "K":
                 lo, hi = {0: (c, cols), 1: (0, c + 1), 2: (0, cols)}.get(a[0], (0, 0))
                 grid[r][lo:hi] = [" "] * len(grid[r][lo:hi])

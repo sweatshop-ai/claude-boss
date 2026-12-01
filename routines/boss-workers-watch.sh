@@ -21,6 +21,8 @@
 #   gone               a background worker's ledger line stands but its
 #                      session does not (retiring removes
 #                      the line)                          → alert after 2 runs
+#   unreadable         a background worker whose `claude logs` gave nothing
+#                      (claude missing, hung, a blank screen) in 5 runs in a row
 #
 # Alerts once per pane+condition (Slack #claude-ops + desktop notify-send, the
 # latter works even with no internet), posts a recovery note when it clears.
@@ -50,9 +52,10 @@ ROUTINES="${BOSS_ROUTINE_STATE:-$CFG/routines}"
 STATE_DIR="${WATCH_STATE_DIR:-$ROUTINES/state}"
 STATE="$STATE_DIR/boss-workers-watch.state"    # pane <TAB> cond <TAB> count <TAB> alerted
 HASHES="$STATE_DIR/boss-workers-watch.hashes"  # pane <TAB> md5-of-capture
+UNREAD="$STATE_DIR/boss-workers-watch.unread"  # bg id <TAB> runs unread in a row <TAB> alerted
 LOG="$ROUTINES/logs/boss-workers-watch.log"
 mkdir -p "$STATE_DIR" "$ROUTINES/logs"
-touch "$STATE" "$HASHES"
+touch "$STATE" "$HASHES" "$UNREAD"
 
 # A per-minute watchdog must keep its own log bounded.
 if [ -f "$LOG" ] && [ "$(stat -c%s "$LOG" 2>/dev/null || echo 0)" -gt 524288 ]; then
@@ -88,11 +91,12 @@ PY
 }
 
 # Fails when there is nothing to read, so an unanswered `claude logs` is not
-# taken for a healthy screen.
+# taken for a healthy screen. Status 2: not asked at all, the run's time was spent;
+# 1: asked and nothing came.
 bg_capture() {  # $1=jobId
     local out
     # Reads are sequential and each may hang: stop in time for the alerts and the state.
-    [ "$SECONDS" -lt "${BOSS_WATCH_BG_BUDGET:-30}" ] || return 1
+    [ "$SECONDS" -lt "${BOSS_WATCH_BG_BUDGET:-30}" ] || return 2
     out=$(set -o pipefail; timeout -k 2 5 claude logs "$1" 2>/dev/null \
           | timeout -k 2 5 python3 -I "$HERE/boss-bg-screen.py") || return 1
     [ -n "$out" ] && printf '%s' "$out"
@@ -112,8 +116,14 @@ threshold_for() {
 }
 
 PANES=$(panes_list)
-# Shuffled: when hung reads spend the run's time, another worker is last next minute.
+# Workers with a count not yet alerted first, so a hung read ahead of one cannot delay its
+# alert; the rest shuffled, so when hung reads spend the run's time another is last next minute.
 BG=$(bg_list | shuf)
+if [ -n "$BG" ]; then
+    PENDING=$(awk -F'\t' '$4==0{print $1}' "$STATE")
+    BG=$(awk -F'\t' -v pending="$PENDING" 'BEGIN{n=split(pending,a,"\n"); for(i=1;i<=n;i++) p[a[i]]=1}
+                 {print ($1 in p ? "0" : "1") "\t" $0}' <<<"$BG" | sort -s -k1,1 | cut -f2-)
+fi
 [ -n "$BG" ] && PANES+="${PANES:+$'\n'}$BG"
 if [ -z "$PANES" ]; then
     # No pane and no background worker — nothing to watch, stay silent.
@@ -122,6 +132,7 @@ fi
 
 NEW_STATE=""
 NEW_HASHES=""
+NEW_UNREAD=""
 ALERTS=""
 RECOVERIES=""
 
@@ -130,24 +141,48 @@ while IFS=$'\t' read -r id idx cmd path role name; do
     cond="none"
     cap=""
 
-    # A background row is known by its id: a pane may run a program named "bg" or "gone".
+    # A background row is known by its id, never by the command: a pane may run a program
+    # named "bg", "gone" or anything else the script calls a ledger row.
     kind="$cmd"
     if [[ "$id" == bg:* ]]; then
-        kind="worker-$cmd"
+        kind="ledger-$cmd"
+    else
+        kind="pane-$cmd"
     fi
 
-    if [[ "$kind" =~ ^(claude|node|worker-bg)$ ]]; then
-        if [ "$kind" != "worker-bg" ]; then
+    if [[ "$kind" == "pane-claude" || "$kind" == "pane-node" || "$kind" == "ledger-bg" ]]; then
+        if [ "$kind" != "ledger-bg" ]; then
             cap=$(capture "$id")
-        elif ! cap=$(bg_capture "${id#bg:}"); then
-            # Unread this run: keep an alerted condition, claim neither way. A count
-            # not yet alerted starts over: its samples would not be consecutive.
-            line=$(awk -F'\t' -v p="$id" '$1==p && $4==1{print; exit}' "$STATE")
-            [ -n "$line" ] || continue
-            NEW_STATE+="$line"$'\n'
-            line=$(awk -F'\t' -v p="$id" '$1==p{print; exit}' "$HASHES")
-            [ -n "$line" ] && NEW_HASHES+="$line"$'\n'
-            continue
+        else
+            cap=$(bg_capture "${id#bg:}"); rc=$?
+            if [ "$rc" -ne 0 ]; then
+                # Unread this run: keep an alerted condition, claim neither way. A count
+                # not yet alerted starts over: its samples would not be consecutive.
+                line=$(awk -F'\t' -v p="$id" '$1==p && $4==1{print; exit}' "$STATE")
+                if [ -n "$line" ]; then
+                    NEW_STATE+="$line"$'\n'
+                    line=$(awk -F'\t' -v p="$id" '$1==p{print; exit}' "$HASHES")
+                    [ -n "$line" ] && NEW_HASHES+="$line"$'\n'
+                fi
+                # A read that was asked and gave nothing, run after run, is a finding of its
+                # own; one never asked (the run's time was spent) says nothing of the worker.
+                uline=$(awk -F'\t' -v p="$id" '$1==p{print; exit}' "$UNREAD")
+                ucount=$(cut -f2 <<<"$uline"); ualerted=$(cut -f3 <<<"$uline")
+                if [ "$rc" -eq 2 ]; then
+                    [ -n "$uline" ] && NEW_UNREAD+="$uline"$'\n'
+                else
+                    ucount=$(( ${ucount:-0} + 1 ))
+                    ualerted="${ualerted:-0}"
+                    if [ "$ualerted" = "0" ] && [ "$ucount" -ge 5 ]; then
+                        ALERTS+="• bg ${id#bg:}${name:+ ($name)} — ${path##*/}: *unreadable* (${ucount} min) — claude logs gave nothing"$'\n'
+                        ualerted=1
+                    fi
+                    NEW_UNREAD+="$id"$'\t'"$ucount"$'\t'"$ualerted"$'\n'
+                fi
+                continue
+            fi
+            uline=$(awk -F'\t' -v p="$id" '$1==p && $3==1{print; exit}' "$UNREAD")
+            [ -n "$uline" ] && RECOVERIES+="• bg ${id#bg:}${name:+ ($name)} — ${path##*/}: recovered (was unreadable)"$'\n'
         fi
         hash=$(printf '%s' "$cap" | md5sum | cut -d' ' -f1)
         prev_hash=$(awk -F'\t' -v p="$id" '$1==p{print $2}' "$HASHES")
@@ -176,11 +211,11 @@ while IFS=$'\t' read -r id idx cmd path role name; do
             # across whole runs means the session is wedged, not thinking.
             cond="frozen"
         fi
-    elif [ -n "$name" ] && [[ "$cmd" =~ ^(bash|zsh|fish|sh|dash)$ ]]; then
+    elif [ "$kind" = "pane-$cmd" ] && [ -n "$name" ] && [[ "$cmd" =~ ^(bash|zsh|fish|sh|dash)$ ]]; then
         # A named worker pane back at a shell: crashed, or retired without
         # cleanup. Worth one alert either way; the boss knows which it was.
         cond="at-shell"
-    elif [ "$kind" = "worker-gone" ]; then
+    elif [ "$kind" = "ledger-gone" ]; then
         cond="gone"
     fi
 
@@ -255,6 +290,7 @@ fi
 if [ -z "$DRY_RUN" ] || [ -n "${WATCH_STATE_DIR:-}" ]; then
     printf '%s' "$NEW_STATE"  > "$STATE"
     printf '%s' "$NEW_HASHES" > "$HASHES"
+    printf '%s' "$NEW_UNREAD" > "$UNREAD"
 fi
 
 # Reap the per-session state of sessions that are gone. The SessionEnd hook

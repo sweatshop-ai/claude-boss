@@ -19,7 +19,8 @@ session is the live `kind: "bg"` record with the row's sid, and its owner is the
 pane of the boss marked with that track.
 
 tmux sits behind an adapter: `Tmux` talks to the real server, `MemoryTmux`
-holds panes in a list for tests.
+holds panes in a list for tests. A background worker never goes through it: its seat comes
+from the ledger, and the watch reads its screen with `claude logs`.
 """
 import subprocess
 import time
