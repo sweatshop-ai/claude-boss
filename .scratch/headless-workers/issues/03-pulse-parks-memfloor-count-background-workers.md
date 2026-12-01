@@ -1,6 +1,8 @@
 # 03: Pulse, parks and memory floor count background workers
 
-**Status:** blocked
+**Claimed by:** Otilia 2026-12-01 19:05
+
+**Status:** in-progress
 
 **Blocked by:** 01
 

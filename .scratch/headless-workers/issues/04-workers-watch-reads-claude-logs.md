@@ -1,6 +1,8 @@
 # 04: The workers watch reads background workers through `claude logs`
 
-**Status:** blocked
+**Claimed by:** Bilal 2026-12-01 19:05
+
+**Status:** in-progress
 
 **Blocked by:** 01
 
