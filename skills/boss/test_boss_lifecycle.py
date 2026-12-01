@@ -823,6 +823,20 @@ class RestartKeepsName(unittest.TestCase):
         return subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh")] + list(args),
                               env=env, capture_output=True, text=True, timeout=60)
 
+    def test_a_surviving_concierge_holding_a_question_cannot_be_stopped(self):
+        # A pane that kept @worker_role=concierge across the upgrade: stopping it erases the question.
+        (self.tmp / "role").write_text("concierge\n")
+        for args in (["retire", "%5"], ["restart", "%5"]):
+            r = self.run_lifecycle(*args)
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertIn("question", r.stderr)
+
+    def test_a_surviving_concierge_stuck_on_a_prompt_can_be_stopped(self):
+        (self.tmp / "role").write_text("concierge\n")
+        os.environ["STUB_WAITING"] = "permission prompt"
+        self.addCleanup(os.environ.pop, "STUB_WAITING", None)
+        self.assertEqual(self.run_lifecycle("retire", "%5").returncode, 0)
+
     def test_a_worker_waiting_on_a_prompt_can_still_be_retired(self):
         self.assertEqual(self.run_lifecycle("retire", "%5").returncode, 0)
 

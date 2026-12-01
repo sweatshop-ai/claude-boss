@@ -566,6 +566,40 @@ class Measures(unittest.TestCase):
         self.assertGreaterEqual(m["ci_s"], 590)
 
 
+class CardQuestions(unittest.TestCase):
+    """A question by `boss-ask` card counts once on its track; waiting for, listing or taking one down does not."""
+
+    def asked(self, cmds, asks=0):
+        c = Cfg()
+        c.goal("alpha-x")
+        c.worker(NOW - DAY, [(NOW - DAY + 20, "uds:/run/cc-socks/1.sock", "Boss dispatch from A, track `alpha-x`.")], until=NOW - DAY + 3600)
+        c.boss("alpha-x", [], NOW - DAY, asks=asks, cmds=cmds, until=NOW - DAY + 3600)
+        idx, _, _ = week(c.dir)
+        return core.measure_track(idx, "alpha-x", NOW - 7 * DAY, NOW)["asks"]
+
+    def test_a_track_that_asks_only_by_card_counts_each_card(self):
+        t = NOW - DAY + 100
+        self.assertEqual(self.asked([
+            (t, "boss-ask alpha-x q1 'Which?' --option 'A::one' --option 'B::two' --recommend A"),
+            (t + 60, "/x/skills/boss/bin/boss-ask alpha-x q2 'Again?' --option 'Y' --asker Otilia")]), 2)
+
+    def test_waiting_listing_and_withdrawing_count_nothing(self):
+        t = NOW - DAY + 100
+        self.assertEqual(self.asked([
+            (t, "boss-ask alpha-x q1 --wait"), (t + 5, "boss-ask alpha-x --list"),
+            (t + 9, "boss-ask alpha-x q1 --withdraw")]), 0)
+
+    def test_a_failed_card_counts_nothing(self):
+        t = NOW - DAY + 100
+        self.assertEqual(self.asked([(t, "boss-ask alpha-x q1 'Which?' --option A", False)]), 0)
+
+    def test_a_card_beside_an_ask_user_question_counts_both(self):
+        self.assertEqual(self.asked([(NOW - DAY + 100, "boss-ask alpha-x q1 'Which?' --option A")], asks=1), 2)
+
+    def test_a_search_that_names_boss_ask_is_no_card(self):
+        self.assertEqual(self.asked([(NOW - DAY + 100, "grep -rn 'boss-ask alpha-x q1 x' .")]), 0)
+
+
 class ConciergeQuestions(unittest.TestCase):
     """The concierge asks the owner for the boss; it is a worker session, not a boss."""
 

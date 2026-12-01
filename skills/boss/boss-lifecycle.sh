@@ -233,6 +233,14 @@ mirror_name() {
 assert_not_busy() {
   local pane=$1 st
   st=$(agent_status "$pane")
+  # A pane that kept @worker_role=concierge across the upgrade may still hold a question card's
+  # predecessor: stopping it on its dialog erases the question and those queued behind it.
+  local wf; wf=$(pane_field "$pane" waiting_for)
+  if [[ "$st" == "waiting" && ( "$wf" == "input needed" || "$wf" == "-" ) \
+        && "$(pane_prop "$pane" '#{@worker_role}' 2>/dev/null || true)" == concierge ]]; then
+    [[ -n "$FORCE" ]] && { printf 'WARN: --force: stopping %s with a question open\n' "$pane" >&2; return 0; }
+    die "$pane is a concierge holding the owner's question. Wait for the answer."
+  fi
   [[ "$st" == "busy" ]] || return 0
   [[ -n "$FORCE" ]] && { printf 'WARN: --force: stopping %s while it is BUSY; its in-flight turn is lost\n' "$pane" >&2; return 0; }
   die "$pane is BUSY — a turn is in flight and stopping it now aborts that work.
