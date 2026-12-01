@@ -1,6 +1,8 @@
 # 25: `who` cannot place a sender whose peer record is gone
 
-**Status:** open
+**Claimed by:** Amaia 2026-12-01 22:28
+
+**Status:** in-progress
 
 **Blocked by:** 05
 
