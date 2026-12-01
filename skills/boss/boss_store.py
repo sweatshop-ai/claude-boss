@@ -140,9 +140,9 @@ def bg_workers_path(track, cfg=None):
     return pm_dir(cfg) / (track + ".bg-workers") if valid_track(track) else None
 
 
-# A job id reaches commands as an argument and stands in for a nameless worker in a park:
-# a plain word `boss-park` accepts, never an option. `claude --bg` gives 8 hex characters.
-JOB_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
+# A job id reaches commands as an argument (`claude logs <jobId>`): a plain word, never an
+# option. `claude --bg` gives 8 hex characters. What a park takes as a name is `park.py`'s call.
+JOB_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 
 def _bg_lines(path):
@@ -163,28 +163,30 @@ def _bg_lines(path):
 
 
 def _bg_rows(path):
-    """{sid: (line number, row)} of a ledger, the last line of a sid."""
-    return {row["sid"]: (number, row) for number, row in _bg_lines(path)}
+    """{sid: (the sid's line numbers, its last row)} of a ledger."""
+    found = {}
+    for number, row in _bg_lines(path):
+        found[row["sid"]] = (found.get(row["sid"], ((),))[0] + (number,), row)
+    return found
 
 
 def bg_workers(cfg=None):
     """`(track, row)` for every background worker in every ledger, one row per sid of a ledger,
-    the last one. When that row's job id is not a plain word it is refused: `bg_refused` names it."""
+    the last one.
+
+    A row whose job id is not a plain word keeps its place: the row comes back with `jobId`
+    empty (the id is not to be repeated where it could be copied into a command) and `lines`,
+    the ledger lines of its sid, which the owner has to put right. Every other row has no `lines`."""
     found = []
     for path in sorted(pm_dir(cfg).glob("*.bg-workers")):
         track = path.name[:-len(".bg-workers")]
-        if valid_track(track):
-            found += [(track, row) for _, row in _bg_rows(path).values() if JOB_RE.fullmatch(row["jobId"])]
+        if not valid_track(track):
+            continue
+        for lines, row in _bg_rows(path).values():
+            if not JOB_RE.fullmatch(row["jobId"]):
+                row = dict(row, jobId="", lines=lines)
+            found.append((track, row))
     return found
-
-
-def bg_refused(track, cfg=None):
-    """The line numbers of the track's ledger that `bg_workers` refuses for their job id.
-    Numbers only: the id itself is not to be repeated where it could be copied into a command."""
-    path = bg_workers_path(track, cfg)
-    if path is None:
-        return []
-    return sorted(n for n, row in _bg_rows(path).values() if not JOB_RE.fullmatch(row["jobId"]))
 
 
 def valid_track(track):

@@ -81,7 +81,7 @@ def field(v):
 
 for s in fleet.view(fleet.MemoryTmux([]), registry.live(sys.argv[2]), sys.argv[2]):
     # The id reaches `claude logs` as an argument: a plain word only.
-    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", s.job):
+    if s.job:
         p = s.pane
         print("\t".join(["bg:" + s.job, "-", p.command, field(p.path), field(p.role), p.mirror.replace("\t", " ")]))
 PY

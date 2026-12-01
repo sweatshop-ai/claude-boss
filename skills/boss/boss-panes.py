@@ -28,7 +28,7 @@ names the pane, space-separated, or "-".
 
 Panes with no Claude session are omitted from it. A background worker has no
 pane: it shows as `bg:<jobId>` here and, in `list`, as pane `-` and coordinate
-`bg:<jobId>`.
+`bg:<jobId>`, or `bg:-` and the flag `refused-id` when the ledger's job id is not a plain word.
 
     get <pane> <field>...     the named fields, tab-separated, "-" when empty;
                               an unknown field exits 2 (fields: see FIELDS)
@@ -153,9 +153,9 @@ def cmd_list(boss, mine_only):
             name, state = s.session.get("name") or "-", s.session.get("status") or "-"
             ctx_s, cost_s = "%.0f" % (ctx / 1000), "%.0f" % (cost / 1000)
         else:
-            flags, name, state, ctx_s, cost_s = [], p.mirror or "-", p.command, "-", "-"
+            flags, name, state, ctx_s, cost_s = s.flags(), p.mirror or "-", p.command, "-", "-"
         # A background worker has no pane: never an empty column, bash would shift the rest.
-        print("\t".join([p.id or "-", p.coord or "bg:" + s.job, name, state, ctx_s + "k",
+        print("\t".join([p.id or "-", p.coord or "bg:" + (s.job or "-"), name, state, ctx_s + "k",
                          cost_s + "k" + "".join(" " + f for f in flags), tag,
                          p.path + (" <- you" if tag == "self" else "")]))
         why = s.explain()
@@ -259,7 +259,7 @@ def main():
     except fleet.TmuxUnavailable:
         all_seats = []
     for seat in all_seats:
-        pane_id, rec = seat.pane.id or "bg:" + seat.job, seat.session
+        pane_id, rec = seat.pane.id or "bg:" + (seat.job or "-"), seat.session
         if not rec or (want and pane_id != want):
             continue
         ctx, cost, turns = usage(rec)

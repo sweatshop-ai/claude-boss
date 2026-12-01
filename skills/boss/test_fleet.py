@@ -248,19 +248,43 @@ class BackgroundWorkers(unittest.TestCase):
                     self.row("s-bo", "Bo", job="old"), self.row("s-bo", "Bo", job="new"))
         self.assertEqual([s.job for s in self.view() if s.job], ["new"])
 
-    def test_a_row_whose_job_id_is_not_a_plain_word_is_refused_and_its_line_named(self):
-        bad = ["j7.1", "j:7", "j7; true", "--help", "j" * 41]
-        self.ledger(self.row("s-ok", "Ok", job="a-B_9" + "j" * 35), "{not json\n",
-                    *[self.row("s-%d" % i, "Bo", job=j) for i, j in enumerate(bad)])
-        self.assertEqual([s.pane.mirror for s in self.view() if s.job], ["Ok"])
-        self.assertEqual(boss_store.bg_refused("alpha", cfg=self.cfg), [3, 4, 5, 6, 7])
-        self.assertEqual(boss_store.bg_refused("beta", cfg=self.cfg), [])
+    def bgseats(self, seats):
+        return [s for s in seats if s.job or s.refused]
 
-    def test_only_the_last_row_of_a_sid_is_judged(self):
+    def test_a_row_whose_job_id_is_not_a_plain_word_keeps_its_seat_without_the_id(self):
+        bad = ["j7.1", "j:7", "j7; true", "--help"]
+        self.ledger(self.row("s-ok", "Ok", job="a-B_9"), "{not json\n",
+                    *[self.row("s-%d" % i, "Bo%d" % i, job=j) for i, j in enumerate(bad)])
+        sessions = [bg("s-ok", "Ok")] + [bg("s-%d" % i, "Bo%d" % i) for i in range(len(bad))]
+        seats = self.view(*sessions)
+        mine = self.bgseats(seats)
+        self.assertEqual([s.pane.mirror for s in mine], ["Ok", "Bo0", "Bo1", "Bo2", "Bo3"])
+        self.assertEqual([s.job for s in mine], ["a-B_9", "", "", "", ""])
+        self.assertEqual([s.refused for s in mine], [(), (3,), (4,), (5,), (6,)])
+        for s in mine[1:]:
+            self.assertEqual(s.flags(), ["refused-id"])
+            self.assertIn("ledger line", s.explain())
+            self.assertNotIn("j7", s.explain())
+        # still the boss's: counted in the team, found by its session
+        self.assertEqual(len(fleet.workers(seats, "%1")), 1 + 5)
+        self.assertIsNotNone(fleet.seat_of(seats, sid="s-0"))
+
+    def test_an_id_over_forty_characters_is_a_plain_word_to_a_command(self):
+        self.ledger(self.row("s-bo", "Bo", job="j" * 60))
+        [seat] = self.bgseats(self.view(bg("s-bo", "Bo")))
+        self.assertEqual((seat.job, seat.refused), ("j" * 60, ()))
+
+    def test_a_refused_concierge_is_still_the_concierge(self):
+        self.ledger(self.row("s-od", "Odile", job="j.1", role="concierge"))
+        seats = self.view(bg("s-od", "Odile"))
+        self.assertEqual(fleet.concierge_of(seats, "%1", blocked=True).session["name"], "Odile")
+        self.assertEqual(self.names(fleet.workers(seats, "%1")), ["Wanda"])
+
+    def test_the_lines_to_fix_are_every_line_of_the_sid_as_the_last_row_alone_is_judged(self):
         self.ledger(self.row("s-bo", "Bo", job="old"), self.row("s-bo", "Bo", job="j.1"),
                     self.row("s-cy", "Cy", job="c.1"), self.row("s-cy", "Cy", job="new"))
-        self.assertEqual([s.job for s in self.view() if s.job], ["new"])
-        self.assertEqual(boss_store.bg_refused("alpha", cfg=self.cfg), [2])
+        seats = self.bgseats(self.view(bg("s-bo", "Bo"), bg("s-cy", "Cy")))
+        self.assertEqual([(s.job, s.refused) for s in seats], [("", (1, 2)), ("new", ())])
 
     def test_no_pane_id_finds_no_background_seat(self):
         self.ledger(self.row("s-bo", "Bo"))
