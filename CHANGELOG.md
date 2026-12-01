@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.1
+
+- **A job id of an unusual shape is refused and reported (headless-workers 10, 2026-12-01).** The ledger took any non-empty job id: one such as `j7.1` got no retire command of its own in the pulse's advice, and a nameless worker whose id held a colon or ran over 40 characters was called by a name `boss-park` refuses. A ledger row now counts only when its job id is letters, digits, `_` and `-`, at most 40, starting with a letter or digit. Such a worker is not listed, and the pulse says which line of `pm/<track>.bg-workers` to fix, without repeating the id.
+
 ## 0.34.0
 
 - **The workers watch sees background workers (headless-workers 04, 2026-12-01).** A `claude --bg` worker has no pane, so a hung or erroring one raised nothing. `boss-workers-watch` now lists the workers of every `pm/<track>.bg-workers` ledger and reads each with `claude logs`, with or without a tmux server: `api-error`, `api-retrying`, `permission-prompt` and `frozen` as for panes, and `gone` (ledger line there, session not) in place of `at-shell`. New file `routines/boss-bg-screen.py`: `claude logs` prints the terminal stream, where words are placed by cursor moves, so deleting escape codes would glue them; it draws the stream on a grid. A run that cannot read a worker keeps an alerted condition and starts an unalerted count over.

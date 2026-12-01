@@ -140,30 +140,49 @@ def bg_workers_path(track, cfg=None):
     return pm_dir(cfg) / (track + ".bg-workers") if valid_track(track) else None
 
 
+# A job id reaches commands as an argument and stands in for a nameless worker in a park:
+# a plain word `boss-park` accepts, never an option. `claude --bg` gives 8 hex characters.
+JOB_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
+
+
+def _bg_lines(path):
+    """`(line number, row)` for every line of a ledger that is a JSON object with a sid and a
+    jobId. Any other line is skipped, so a half-written line loses only itself."""
+    try:
+        # Bytes, line by line: a write cut inside a character must lose that line only.
+        lines = path.read_bytes().splitlines()
+    except OSError:
+        return
+    for number, line in enumerate(lines, 1):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in ("sid", "jobId")):
+            yield number, row
+
+
 def bg_workers(cfg=None):
     """`(track, row)` for every background worker in every ledger, one row per sid of a ledger,
-    the last one.
-
-    A line that is no JSON object with a sid and a jobId is skipped, so a half-written line
-    loses only itself."""
+    the last one. A row whose job id is not a plain word is refused: `bg_refused` names it."""
     rows = {}
     for path in sorted(pm_dir(cfg).glob("*.bg-workers")):
         track = path.name[:-len(".bg-workers")]
         if not valid_track(track):
             continue
-        try:
-            # Bytes, line by line: a write cut inside a character must lose that line only.
-            lines = path.read_bytes().splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in ("sid", "jobId")):
+        for _, row in _bg_lines(path):
+            if JOB_RE.fullmatch(row["jobId"]):
                 rows[track, row["sid"]] = (track, row)
     return list(rows.values())
+
+
+def bg_refused(track, cfg=None):
+    """The line numbers of the track's ledger that `bg_workers` refuses for their job id.
+    Numbers only: the id itself is not to be repeated where it could be copied into a command."""
+    path = bg_workers_path(track, cfg)
+    if path is None:
+        return []
+    return [n for n, row in _bg_lines(path) if not JOB_RE.fullmatch(row["jobId"])]
 
 
 def valid_track(track):
