@@ -1,6 +1,8 @@
 # 28: agentview: the roster seq after a clock rollback plus a restart
 
-**Status:** open
+**Claimed by:** Amir 2026-12-02 00:10
+
+**Status:** in-progress
 
 **Blocked by:** 27
 
