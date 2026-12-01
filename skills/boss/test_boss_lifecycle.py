@@ -1512,13 +1512,20 @@ class Background(unittest.TestCase):
         self.assertIn("spawn lock", r.stderr)
         self.assertEqual((self.calls("stop"), len(self.rows())), ([], 1))
 
+    def wait_for_retry(self, proc):
+        "Block until a waiting restart has said it is retrying, i.e. it is inside the wait."
+        for line in proc.stderr:
+            if "retrying every" in line:
+                return
+        self.fail("the restart never entered the idle wait")
+
     def test_a_wait_for_idle_does_not_hold_the_spawn_lock_while_it_waits(self):
         _, row = self.spawn("Wanda")
         self.set_status("busy")
         proc = subprocess.Popen(["bash", str(HERE / "boss-lifecycle.sh"), "restart", "bg:" + row["jobId"],
                                  "--require-idle", "--wait-idle", "20"],
                                 env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        time.sleep(1.5)
+        self.wait_for_retry(proc)
         got = subprocess.run(["flock", "-n", str(self.tmp / "spawn.lock"), "true"])
         self.set_status("idle")
         proc.communicate(timeout=60)
@@ -1551,6 +1558,14 @@ class Background(unittest.TestCase):
             self.assertIn("tab or a newline", r.stderr)
         self.assertEqual((self.calls(), self.rows()), ([], []))
 
+    def test_a_trailing_newline_does_not_name_the_sibling_folder(self):
+        odd = Path(str(self.work) + "\n")
+        odd.mkdir()
+        r = self.run_it("spawn", "--bg", str(odd), "Wanda")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("tab or a newline", r.stderr)
+        self.assertEqual(self.calls(), [])
+
     def test_a_brief_is_read_once_so_it_cannot_grow_during_the_wait(self):
         _, row = self.spawn("Wanda")
         brief = self.tmp / "grow.md"
@@ -1559,7 +1574,7 @@ class Background(unittest.TestCase):
         proc = subprocess.Popen(["bash", str(HERE / "boss-lifecycle.sh"), "restart", "bg:" + row["jobId"],
                                  "--brief", str(brief), "--require-idle", "--wait-idle", "20"],
                                 env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        time.sleep(1.5)
+        self.wait_for_retry(proc)
         brief.write_text("x" * 140000)
         self.set_status("idle")
         out, err = proc.communicate(timeout=60)

@@ -372,6 +372,8 @@ cmd_spawn() {
   local dir=${1:-} hint=${2:-} memlock=
   [[ -n "$dir" ]] || die "usage: spawn <project-dir> [name-hint]"
   [[ -d "$dir" ]] || die "not a directory: $dir"
+  # Before the path is made absolute: $(...) would drop a trailing newline and name a sibling folder.
+  if [[ -n "$BG" ]]; then bg_dir_ok "$dir"; fi
   dir=$(cd "$dir" && pwd)
   if [[ -n "$BG" ]]; then spawn_bg "$dir" "$hint"; return; fi
 
@@ -839,6 +841,9 @@ spawn_bg() {
   [[ $rc == 0 ]] ||
     die "this boss has no track, so a background worker would have no ledger: boss-marker register <track> first"
   take_spawn_lock
+  # A newer boss may have taken the track while this spawn queued for the lock.
+  rc=0; bg_py track "$BOSS_PANE" >/dev/null || rc=$?
+  [[ $rc != 5 ]] || die "a newer boss took this track over while the spawn waited for its lock: nothing was started"
   launch_bg "$dir" "$name" "$track" "${MODEL:-$WORKER_MODEL_DEFAULT}" "$AUTOCOMPACT"
   if [[ -n "$BG_PID" ]]; then
     python3 "$(dirname "${BASH_SOURCE[0]}")/memfloor.py" settle --boss "$BOSS_PANE" \
