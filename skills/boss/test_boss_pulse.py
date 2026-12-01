@@ -664,6 +664,15 @@ class BackgroundWorkers(PulseCase):
         self.assertNotIn("j7.1", out)
         self.assertNotIn("j:8", out)
 
+    def test_with_a_refused_row_a_marked_item_is_not_handed_out_again(self):
+        self.goal(next_="- do a thing (\u2192 Bo)")
+        self.bg("Bo", "busy", "j7.1")
+        self.bg("Ada", "idle", "j1")
+        out = self.stop()
+        self.assertIn("pm/%s.bg-workers`, line 1" % TRACK, out)
+        self.assertNotIn("Dispatch NEXT", out)
+        self.assertNotIn("Spawn", out)
+
     def test_a_busy_background_worker_is_not_nudged(self):
         self.goal(next_="- do a thing (\u2192 Bo)")
         self.bg("Bo", "busy", "j7")

@@ -238,8 +238,8 @@ def _fix_graph(facts, action):
 def _fix_ledger(facts, action):
     return ("Fix the ledger `pm/%s.bg-workers`, line %s: a job id there is not a plain word "
             "(letters, digits, `_` and `-`, at most 40 characters, starting with a letter or "
-            "digit), so that worker is not listed, parked or retired. `claude agents --json` "
-            "shows the live background sessions." % (
+            "digit), so that worker is not listed, parked or retired: it may still be running "
+            "(`claude agents --json`), so see to it by hand, then remove the line." % (
                 facts.track, ", ".join(map(str, facts.refused[:policy.LIST_MAX]))))
 
 
@@ -326,7 +326,8 @@ def _run_rung(facts, action):
     return 'Run the due rung: `boss-alert %d "<one action, where, what it costs>"`.' % action.n
 
 
-SAY = {"ask": _ask, "fix-graph": _fix_graph, "fix-ledger": _fix_ledger, "wake": _wake, "dispatch-ready": _dispatch_ready,
+SAY = {"ask": _ask, "fix-graph": _fix_graph, "fix-ledger": _fix_ledger, "wake": _wake,
+       "dispatch-ready": _dispatch_ready,
        "spawn": _spawn, "retire-parked": _retire_parked, "dispatch-next": _dispatch_next,
        "spawn-next": _spawn_next, "refill-next": _refill_next, "retire": _retire,
        "run-rung": _run_rung}

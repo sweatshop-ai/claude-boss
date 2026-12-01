@@ -256,6 +256,12 @@ class BackgroundWorkers(unittest.TestCase):
         self.assertEqual(boss_store.bg_refused("alpha", cfg=self.cfg), [3, 4, 5, 6, 7])
         self.assertEqual(boss_store.bg_refused("beta", cfg=self.cfg), [])
 
+    def test_only_the_last_row_of_a_sid_is_judged(self):
+        self.ledger(self.row("s-bo", "Bo", job="old"), self.row("s-bo", "Bo", job="j.1"),
+                    self.row("s-cy", "Cy", job="c.1"), self.row("s-cy", "Cy", job="new"))
+        self.assertEqual([s.job for s in self.view() if s.job], ["new"])
+        self.assertEqual(boss_store.bg_refused("alpha", cfg=self.cfg), [2])
+
     def test_no_pane_id_finds_no_background_seat(self):
         self.ledger(self.row("s-bo", "Bo"))
         self.assertIsNone(fleet.seat_of(self.view(bg("s-bo", "Bo")), pane=""))

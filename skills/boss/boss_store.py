@@ -136,7 +136,7 @@ def bg_workers_path(track, cfg=None):
     """`pm/<track>.bg-workers`: the ledger of the track's background workers, or None.
 
     One JSON object per line: sid, jobId, name, cwd, model, role, spawned_at.
-    A retired worker's line is removed: every line left stands for a worker."""
+    A retired worker's line is removed: every line left stands for a worker (`bg_workers` says which it takes)."""
     return pm_dir(cfg) / (track + ".bg-workers") if valid_track(track) else None
 
 
@@ -162,18 +162,20 @@ def _bg_lines(path):
             yield number, row
 
 
+def _bg_rows(path):
+    """{sid: (line number, row)} of a ledger, the last line of a sid."""
+    return {row["sid"]: (number, row) for number, row in _bg_lines(path)}
+
+
 def bg_workers(cfg=None):
     """`(track, row)` for every background worker in every ledger, one row per sid of a ledger,
-    the last one. A row whose job id is not a plain word is refused: `bg_refused` names it."""
-    rows = {}
+    the last one. When that row's job id is not a plain word it is refused: `bg_refused` names it."""
+    found = []
     for path in sorted(pm_dir(cfg).glob("*.bg-workers")):
         track = path.name[:-len(".bg-workers")]
-        if not valid_track(track):
-            continue
-        for _, row in _bg_lines(path):
-            if JOB_RE.fullmatch(row["jobId"]):
-                rows[track, row["sid"]] = (track, row)
-    return list(rows.values())
+        if valid_track(track):
+            found += [(track, row) for _, row in _bg_rows(path).values() if JOB_RE.fullmatch(row["jobId"])]
+    return found
 
 
 def bg_refused(track, cfg=None):
@@ -182,7 +184,7 @@ def bg_refused(track, cfg=None):
     path = bg_workers_path(track, cfg)
     if path is None:
         return []
-    return [n for n, row in _bg_lines(path) if not JOB_RE.fullmatch(row["jobId"])]
+    return sorted(n for n, row in _bg_rows(path).values() if not JOB_RE.fullmatch(row["jobId"]))
 
 
 def valid_track(track):
