@@ -3,7 +3,7 @@
 
 **Claimed by:** Paloma 2026-12-01 22:28
 
-**Status:** in-progress
+**Status:** done (PR 203, merge 5479f31, 0.38.5)
 
 **Blocked by:** PR 200 (ticket 17) merged
 
@@ -22,4 +22,4 @@ From review rounds 1 and 2 of PR 200 (ticket 17). Both are class c.
 
 ## Done when
 
-- [ ] A fixture test for each case above.
+- [x] A fixture test for each case above.
