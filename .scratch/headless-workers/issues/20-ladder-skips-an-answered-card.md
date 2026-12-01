@@ -1,6 +1,8 @@
 # 20: The ladder timer posts no rung for an answered, unread card
 
-**Status:** open
+**Claimed by:** Noor 2026-12-01 22:54
+
+**Status:** in-progress
 
 **Blocked by:** 11
 
