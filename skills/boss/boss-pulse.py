@@ -107,8 +107,12 @@ def team(sid):
     if not me:
         return [], 0, None, ()
     idle, size, names, refused = [], 0, [], set()
+    track = boss_store.track_of(sid)
+    # Every seat of the boss, its concierge too; a pane shared by two bosses holds two ledgers.
+    for seat in fleet.owned(seats, me.pane.id):
+        if seat.track == track:
+            refused.update(seat.refused)
     for seat in fleet.workers(seats, me.pane.id):
-        refused.update(seat.refused)
         if not seat.session:
             continue
         size += 1

@@ -252,7 +252,8 @@ def _fix_ledger(facts, action):
             "word (letters, digits, `_` and `-`, starting with a letter or digit). It stays listed, "
             "counted and reached by its name, but no command or park takes its id. Correct the id "
             "on the last line of each worker; to drop a worker, remove every line named here for "
-            "it, or an older line of the same worker takes its place." % (
+            "it, or an older line of the same worker takes its place. Check `claude agents --json` first: "
+            "a worker whose lines go while it runs is left outside the team and the memory estimate." % (
                 facts.track, "s" if len(facts.refused) > 1 else "", ", ".join(map(str, shown)),
                 " and %d more" % more if more else ""))
 

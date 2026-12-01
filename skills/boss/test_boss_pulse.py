@@ -766,6 +766,13 @@ class BackgroundWorkers(PulseCase):
         self.bg("Bo", "busy", "j7.1")
         self.assertIn("Spawn", self.stop())
 
+    def test_a_refused_concierge_has_its_line_in_the_repair_notice(self):
+        self.goal(next_="- none")
+        self.bg("Odile", "idle", "j.1")
+        rows = [dict(r, role="concierge") for r in self.ledger]
+        (self.tmp / "pm" / (TRACK + ".bg-workers")).write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.assertIn("bg-workers`, line 1", self.stop())
+
     def test_a_refused_worker_counts_against_the_team_cap(self):
         self.goal(next_="- one\n- two")
         path = self.tmp / "pm" / (TRACK + ".goal.md")

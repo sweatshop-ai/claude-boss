@@ -183,6 +183,7 @@ def bg_workers(cfg=None):
         if not valid_track(track):
             continue
         for lines, row in _bg_rows(path).values():
+            row = {k: v for k, v in row.items() if k != "lines"}    # ours to set, never the file's
             if not JOB_RE.fullmatch(row["jobId"]):
                 row = dict(row, jobId="", lines=lines)
             found.append((track, row))

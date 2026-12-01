@@ -269,6 +269,21 @@ class BackgroundWorkers(unittest.TestCase):
         self.assertEqual(len(fleet.workers(seats, "%1")), 1 + 5)
         self.assertIsNotNone(fleet.seat_of(seats, sid="s-0"))
 
+    def test_an_empty_job_id_finds_no_row_not_the_first_refused_one(self):
+        import boss_bg
+        self.ledger(self.row("s-bo", "Bo", job="j.1"))
+        old = os.environ["CLAUDE_CONFIG_DIR"]
+        os.environ["CLAUDE_CONFIG_DIR"] = str(self.cfg)
+        try:
+            self.assertIsNone(boss_bg.row_of(""))
+        finally:
+            os.environ["CLAUDE_CONFIG_DIR"] = old
+
+    def test_a_lines_key_in_the_file_is_not_trusted(self):
+        self.ledger(dict(self.row("s-bo", "Bo", job="j1"), lines=1))
+        [seat] = self.bgseats(self.view(bg("s-bo", "Bo")))
+        self.assertEqual((seat.job, seat.refused, seat.track), ("j1", (), "alpha"))
+
     def test_an_id_over_forty_characters_is_a_plain_word_to_a_command(self):
         self.ledger(self.row("s-bo", "Bo", job="j" * 60))
         [seat] = self.bgseats(self.view(bg("s-bo", "Bo")))

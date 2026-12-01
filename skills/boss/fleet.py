@@ -58,6 +58,7 @@ class Seat:
     others: list = field(default_factory=list)
     job: str = ""
     refused: tuple = ()
+    track: str = ""         # the ledger of a background worker
 
     def flags(self):
         return (["refused-id"] if self.refused else []) + (["shared-pane"] if self.others else [])
@@ -183,7 +184,7 @@ def _background(rows, sessions, by_pane, cfg):
         pane = Pane("", owner=max(boss_panes.get(track, [(0, "")]))[1],
                     command="bg" if rec else "gone", path=str(row.get("cwd") or ""),
                     mirror=name, role=str(row.get("role") or ""))
-        seats.append(Seat(pane, rec, job=row["jobId"], refused=tuple(row.get("lines") or ())))
+        seats.append(Seat(pane, rec, job=row["jobId"], refused=tuple(row.get("lines") or ()), track=track))
     return seats
 
 
