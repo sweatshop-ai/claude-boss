@@ -2,7 +2,7 @@
 
 **Claimed by:** Sahar 2026-12-01 22:54
 
-**Status:** in-progress
+**Status:** done (PR 209, merge 74c7e97)
 
 **Blocked by:** 11
 
@@ -15,6 +15,6 @@ spawn at session start, the guard's `AskUserQuestion` deny and the pulse's wordi
 
 ## Done when
 
-- [ ] SKILL.md asks by card; the startup step spawns no concierge.
-- [ ] The guard and the pulse name `boss-ask`, not the concierge (tests).
-- [ ] The concierge spawn, brief and `concierge_holding` are removed (tests green in CI).
+- [x] SKILL.md asks by card; the startup step spawns no concierge.
+- [x] The guard and the pulse name `boss-ask`, not the concierge (tests).
+- [x] The concierge spawn, brief and `concierge_holding` are removed (tests green in CI).
