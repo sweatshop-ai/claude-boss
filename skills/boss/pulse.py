@@ -39,7 +39,8 @@ import policy
 
 FRONTIER_PY = Path(__file__).resolve().parent.parent / "hand-to-boss" / "frontier.py"
 
-# idle: (name, coordinate) of this boss's idle workers; size: its live workers.
+# idle: (name, coordinate) of this boss's idle workers, the coordinate `bg:<jobId>` for a
+# background worker; size: its live workers.
 # rungs: the Rungs due now; fired: key -> rung already said.
 # source: the ticket graph, "" for none; ready: "NN title"; broken: its error.
 # outcome, unmet, next_items: from the objective, for the text only.
@@ -66,6 +67,9 @@ BLOCK_LIMIT = 3         # blocks in a row for the same idle set, then the pulse 
 Action = namedtuple("Action", "kind n", defaults=(None,))
 
 
+# A background worker's coordinate. A pane of a tmux session named `bg` reads `bg:1.0`, and a
+# jobId goes into a command the boss may run: only a plain word is either.
+BG_RE = re.compile(r"bg:[A-Za-z0-9_-]+\Z")
 MARK_RE = re.compile(r"\((?:→|->)\s*([^)]*?)\s*\)")
 
 
@@ -270,7 +274,8 @@ def _retire_parked(facts, action):
     waited = "%d h %d min" % divmod(w.minutes, 60) if w.minutes >= 60 else "%d min" % w.minutes
     return ("Memory is short for the %d more worker%s your open work asks for (%s). Retire "
             "%s (parked %s on %s), the longest-parked: `boss-lifecycle.sh retire <pane> "
-            "--require-idle --kill`, its pane from `boss-lifecycle.sh list --mine`. Then mark its "
+            "--require-idle --kill`, its pane, or `bg:<jobId>` for a background worker, from "
+            "`boss-lifecycle.sh list --mine`. Then mark its "
             "park `boss-park %s %s --retire` (the event stays recorded, and the pulse tells you "
             "when it has happened) and write on its Tracker line that it was retired for memory "
             "and waits on %s, so its work is picked up then. Retry the spawn once; if it is "
@@ -294,11 +299,15 @@ def _refill_next(facts, action):
 def _retire(facts, action):
     woken = {w.worker for w in facts.parks}
     names = [n for n in _idle_names(facts) if n not in woken]
+    paneless = [(n, c) for n, c in facts.idle
+                if n in names[:policy.LIST_MAX] and BG_RE.match(c)]
     return ("Nothing is left to hand out%s and no park holds %s: retire %s "
-            "(`boss-lifecycle.sh retire <pane> --require-idle --kill`)." % (
+            "(`boss-lifecycle.sh retire <pane> --require-idle --kill`%s)." % (
                 " (after the refill, if it finds nothing)"
                 if not _entries(facts.next_items) else "",
-                ", ".join(names[:policy.LIST_MAX]), "it" if len(names) == 1 else "them"))
+                ", ".join(names[:policy.LIST_MAX]), "it" if len(names) == 1 else "them",
+                "".join("; %s is a background worker with no pane: `boss-lifecycle.sh retire %s "
+                        "--require-idle --kill`" % w for w in paneless)))
 
 
 def _run_rung(facts, action):

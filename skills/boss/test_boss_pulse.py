@@ -18,6 +18,8 @@ import unittest
 from pathlib import Path
 
 PULSE = Path(__file__).resolve().parent / "boss-pulse.py"
+sys.path.insert(0, str(PULSE.parent))
+import registry  # noqa: E402
 TRACK = "demo"
 
 
@@ -600,6 +602,73 @@ class Frontier(PulseCase):
         idle = [("W%d" % i, "w:1.%d" % i) for i in range(12)]
         out = self.pulse_with_team(idle, size=12)
         self.assertIn("W11 (w:1.11)", out)
+
+
+class BackgroundWorkers(PulseCase):
+    """A `claude --bg` worker has no pane: the hook finds it through the track's ledger."""
+
+    def setUp(self):
+        super().setUp()
+        (self.tmp / "bin").mkdir()
+        (self.tmp / "panes").write_text("%901\tb:0.0\t%901\tclaude\t/w\t-\t-\n")
+        stub = self.tmp / "bin/tmux"
+        stub.write_text('#!/bin/sh\n[ "$1" = list-panes ] && cat "%s"\nexit 0\n' % (self.tmp / "panes"))
+        stub.chmod(0o755)
+        self.goal(next_="- do a thing")
+        self.register()
+        self.ledger = []
+
+    def bg(self, name, status, job):
+        """A live background worker: a real process, its peer record and its ledger row."""
+        proc = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (proc.kill(), proc.wait()))
+        sid = "s-" + name
+        rec = {"pid": proc.pid, "procStart": registry._stat(proc.pid, "/proc")[19], "sessionId": sid,
+               "kind": "bg", "jobId": job, "tmux": None, "name": name, "status": status, "startedAt": 1}
+        (self.tmp / "sessions" / (sid + ".json")).write_text(json.dumps(rec))
+        (self.tmp / "pm/.pulse" / (self.sid + ".pulse")).unlink(missing_ok=True)
+        self.ledger.append({"sid": sid, "jobId": job, "name": name, "cwd": str(self.tmp)})
+        (self.tmp / "pm" / (TRACK + ".bg-workers")).write_text(
+            "".join(json.dumps(r) + "\n" for r in self.ledger))
+
+    def register(self, status="busy", waiting_for=None):
+        super().register(status, waiting_for)
+        path = self.tmp / "sessions" / (self.sid + ".json")
+        rec = json.loads(path.read_text())
+        rec["procStart"] = registry._stat(os.getpid(), "/proc")[19]
+        path.write_text(json.dumps(rec))
+
+    def stop(self):
+        path = os.environ["PATH"]
+        os.environ["PATH"] = "%s:%s" % (self.tmp / "bin", path)
+        try:
+            return super().stop()
+        finally:
+            os.environ["PATH"] = path
+
+    def test_an_idle_background_worker_gets_the_idle_nudge(self):
+        self.bg("Bo", "idle", "j7")
+        out = self.stop()
+        self.assertIn("IDLE NOW, yours: Bo (bg:j7)", out)
+
+    def test_a_nameless_background_worker_goes_by_a_name_boss_park_accepts(self):
+        self.bg("", "idle", "j7")
+        self.assertIn("IDLE NOW, yours: j7 (bg:j7)", self.stop())
+
+    def test_a_busy_background_worker_is_not_nudged(self):
+        self.goal(next_="- do a thing (\u2192 Bo)")
+        self.bg("Bo", "busy", "j7")
+        self.assertEqual(self.stop(), "")
+
+    def test_a_park_on_a_busy_background_worker_holds(self):
+        import park
+        self.goal(next_="- do a thing (\u2192 Bo)")
+        self.bg("Ada", "idle", "j1")
+        self.bg("Bo", "busy", "j7")
+        park.set_park(TRACK, "Ada", "worker:Bo", cfg=self.tmp)
+        self.assertEqual(self.stop(), "")
+        self.bg("Bo", "idle", "j8")                     # the control: the park was really read
+        self.assertIn("Ada's wait is over (Bo finished)", self.stop())
 
 
 class Marker(PulseCase):

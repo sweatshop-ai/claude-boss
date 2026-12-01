@@ -3,17 +3,21 @@
 
 Run: python3 skills/boss/test_memfloor.py
 """
+import json
+import os
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import memfloor  # noqa: E402
 import policy  # noqa: E402
+import registry  # noqa: E402
 
 GB = 1024 * 1024  # kB
 
@@ -71,6 +75,31 @@ class Reading(unittest.TestCase):
             r = subprocess.run([sys.executable, str(HERE / "memfloor.py"), "check", "--meminfo", str(f)],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class BackgroundWorkers(unittest.TestCase):
+    def test_the_workers_rss_counts_the_process_of_a_ledger_worker(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d)
+            for sub in ("sessions", "pm/.boss-sessions", "bin"):
+                (cfg / sub).mkdir(parents=True)
+            (cfg / "pm/.boss-sessions/s-boss").write_text("demo\n")
+            (cfg / "bin/tmux").write_text("#!/bin/sh\nprintf '%%901\\tb:0.0\\t%%901\\tclaude\\t/w\\t-\\t-\\n'\n")
+            (cfg / "bin/tmux").chmod(0o755)
+            for sid, pane in (("s-boss", "9:@1.%901"), ("s-bo", None)):
+                proc = subprocess.Popen(["sleep", "60"])
+                self.addCleanup(lambda p=proc: (p.kill(), p.wait()))
+                rec = {"pid": proc.pid, "procStart": registry._stat(proc.pid, "/proc")[19],
+                       "sessionId": sid, "tmux": pane, "kind": "interactive" if pane else "bg",
+                       "jobId": "j7", "name": sid}
+                (cfg / "sessions" / (sid + ".json")).write_text(json.dumps(rec))
+            (cfg / "pm/demo.bg-workers").write_text(
+                json.dumps({"sid": "s-bo", "jobId": "j7", "name": "Bo"}) + "\n")
+            env = {"CLAUDE_CONFIG_DIR": d, "PATH": "%s:%s" % (cfg / "bin", os.environ["PATH"])}
+            # A live process's size moves between two reads: the pid stands in for it.
+            with mock.patch.dict(os.environ, env), mock.patch.object(memfloor, "rss_kb", int):
+                rss = memfloor.boss_worker_rss("%901")
+            self.assertEqual(rss, [proc.pid])
 
 
 class Settling(unittest.TestCase):
