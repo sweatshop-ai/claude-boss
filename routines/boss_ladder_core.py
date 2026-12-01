@@ -31,7 +31,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent          # <plugin>/routines
 sys.path.insert(0, str(HERE.parent / "skills" / "boss"))
+import ask  # noqa: E402
 import boss_store  # noqa: E402
+import park  # noqa: E402
 
 # The defaults come from the track store; the two overrides still win.
 PM_DIR = Path(os.environ.get("BOSS_LADDER_PM") or boss_store.pm_dir())
@@ -164,6 +166,13 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
     changed = False
     lo, hi = blockers_range(lines)
+    # Cards the owner has answered and nobody has read: the blocker is decided, the boss's
+    # `boss-ask --wait` only has not read it yet. boss-pulse posts nothing for these either.
+    def answered_card(line: str) -> bool:
+        # Read fresh at each use, from this timer's own track directory: an answer can land
+        # while an earlier rung is posting, and BOSS_LADDER_PM may point away from the config dir.
+        return any(st == "answered" and park.names_question(line, i)
+                   for i, st in ask.cards(track, pm=PM_DIR).items())
     for n in range(lo, hi):
         line = lines[n]
         try:
@@ -186,6 +195,9 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
         if m["cleared"]:
             counts["cleared"] += 1
             state["markers"].pop(key, None)
+            continue
+        if answered_card(line):
+            print(f"{tag} names an answered, unread card, no rung")
             continue
 
         # Reconcile a crash around a post: the journal knows a rung went out that
@@ -249,6 +261,9 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
         print(f"{tag} DUE rung {due} (elapsed {elapsed}m, last {m['last']})")
         if DRY_RUN:
             print(f"    would post: boss-alert {due} {text!r}")
+            continue
+        if answered_card(line):
+            print(f"{tag} card answered while earlier rungs posted, no rung")
             continue
         # Record the intent before posting. If we die mid-post we do not know
         # whether it landed, and the adopt path above then declines to repeat it.
