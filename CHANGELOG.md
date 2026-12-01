@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.8
+
+- **Eight lifecycle cases of a background worker closed (headless-workers 19, 2026-12-01).** `restart bg:<jobId>` now takes the spawn lock and checks the memory floor before it stops the old worker, as a spawn does, and a refusal leaves the old worker running. `spawn --bg` from a boss whose track a newer boss has taken over is refused, because the fleet would give the worker to the newer boss. A folder name with a tab or a newline is refused at `spawn --bg`, which also closes the case of a refusal naming such a folder. A brief is read once when the arguments are parsed, so a file that grows during `--wait-idle` cannot pass the size check and then outgrow it. A caller with `TMUX` set and no `TMUX_PANE` no longer passes the ownership check of a `bg:` command (`--force` still does). Two cases are closed in the ticket with their reasons: the name hint, assigned after the start because `--bg` ignores `--session-id`, and the brief readable in the process list, because `claude --bg` takes its prompt only as an argument.
+
 ## 0.38.4
 
 - **`boss-alert` no longer reads the gate's stdin (headless-workers 21, 2026-12-01).** `boss_merge` started `boss-alert` with the stdin of the gate itself. A caller whose stdin is an open pipe (a worker session, `pytest -s`) made any alert that reads its input wait for the 20 s timeout, and the failure was said as a timeout instead of the alert's own exit code, which failed `test_an_alert_that_fails_is_said_and_the_exit_code_stands` for two workers. The alert now gets `/dev/null`, in `codex_blocker` and the ladder routine as well: each ran the alert with the caller's stdin.
