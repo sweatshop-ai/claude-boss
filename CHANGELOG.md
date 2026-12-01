@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.4
+
+- **`boss-alert` no longer reads the gate's stdin (headless-workers 21, 2026-12-01).** `boss_merge` started `boss-alert` with the stdin of the gate itself. A caller whose stdin is an open pipe (a worker session, `pytest -s`) made any alert that reads its input wait for the 20 s timeout, and the failure was said as a timeout instead of the alert's own exit code, which failed `test_an_alert_that_fails_is_said_and_the_exit_code_stands` for two workers. The alert now gets `/dev/null`.
+
 ## 0.38.1
 
 - **Two gaps of the merge gate closed (headless-workers 24, 2026-12-01).** A fix pass now picks the round at its `since` head before it holds that round to the record rules, so a latest round that is malformed, or has an unknown status, ends the chain instead of leaving an older NO-GO to answer for it. `--rounds-out` counts the PR's added lines from the compare against the pinned base, not from `gh pr view`, which follows a moving base; a compare that cannot be read refuses as `compare-failed` instead of leaving the limit of the PR's size.
