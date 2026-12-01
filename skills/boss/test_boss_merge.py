@@ -1212,6 +1212,23 @@ class Command(Base):
         self.assertIn("boss-alert 0 failed (1)", self.err)
         self.assertEqual(self.last()["reason"], "merge-not-completed")
 
+    def test_an_alert_does_not_read_the_stdin_of_the_gate(self):
+        # the stub reads its stdin like any tool would; with the caller's stdin an open pipe (pytest -s, a worker
+        # session) it waited for the 20 s timeout and the failure was said as a timeout, not as exit 1
+        r, w = os.pipe()
+        saved = os.dup(0)
+        try:
+            os.dup2(r, 0)
+            self.sb.stub("boss-alert", rc=1, err="no slack")
+            self.gh.configure(merge=[{"patch": {"state": "OPEN"}}], api=[{"raw": deploy_answer(GOOD_DEPLOY)}])
+            self.put(1)
+            self.assertEqual(self.run_gate(), 5)
+        finally:
+            os.dup2(saved, 0)
+            for fd in (r, w, saved):
+                os.close(fd)
+        self.assertIn("boss-alert 0 failed (1)", self.err)
+
     def test_an_alert_that_cannot_be_started_is_said_and_the_exit_code_stands(self):
         with mock.patch.dict(os.environ, {"BOSS_ALERT": str(self.sb.root / "nope")}):
             self.gh.configure(merge=[{"patch": {"state": "OPEN"}}], api=[{"raw": deploy_answer(GOOD_DEPLOY)}])

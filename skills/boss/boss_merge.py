@@ -556,7 +556,7 @@ def _alert(text: str) -> None:
     """`boss-alert 0 text`, as codex_blocker does it: a failure of it is said and changes nothing."""
     try:
         run = subprocess.run([codex_blocker.default_alert(), "0", text], capture_output=True, text=True,
-                             timeout=ALERT_TIMEOUT)
+                             stdin=subprocess.DEVNULL, timeout=ALERT_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as exc:
         _say("boss-alert 0 failed: %s" % exc)
         return

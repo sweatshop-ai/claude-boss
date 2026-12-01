@@ -110,7 +110,7 @@ def open_tracks(pm_dir: Path):
 def post(rung: int, text: str) -> bool:
     try:
         r = subprocess.run([BOSS_ALERT, str(rung), text],
-                           capture_output=True, text=True, timeout=20)
+                           capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"    POST FAILED: {exc}")
         return False

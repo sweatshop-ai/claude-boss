@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.4
+
+- **`boss-alert` no longer reads the gate's stdin (headless-workers 21, 2026-12-01).** `boss_merge` started `boss-alert` with the stdin of the gate itself. A caller whose stdin is an open pipe (a worker session, `pytest -s`) made any alert that reads its input wait for the 20 s timeout, and the failure was said as a timeout instead of the alert's own exit code, which failed `test_an_alert_that_fails_is_said_and_the_exit_code_stands` for two workers. The alert now gets `/dev/null`, in `codex_blocker` and the ladder routine as well: each ran the alert with the caller's stdin.
+
 ## 0.38.3
 
 - **A background worker opens in a window; its messages are placed by socket (headless-workers 05, 2026-12-01).** `boss-lifecycle.sh attach <bg:jobId|name>` opens a tmux window running `claude attach <jobId>` and prints that command, which is what a report to the owner names where a pane worker has a coordinate; it refuses a worker that is not running. `boss-lifecycle.sh who <from>` says which ledger worker a message came from, by its socket (`uds:`), session id or `bg:<jobId>`, never by `from-name`, which Claude Code fills with its own title for a background session. `skills/boss/SKILL.md` has a carrier row, the lifecycle lines and a "Background workers" section; `skills/team/SKILL.md` says to place a sender by `from`.
