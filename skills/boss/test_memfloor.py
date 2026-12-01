@@ -89,7 +89,7 @@ class BackgroundWorkers(unittest.TestCase):
             for sid, pane in (("s-boss", "9:@1.%901"), ("s-bo", None)):
                 proc = subprocess.Popen(["sleep", "60"])
                 self.addCleanup(lambda p=proc: (p.kill(), p.wait()))
-                rec = {"pid": proc.pid, "procStart": registry._stat(proc.pid, "/proc")[19],
+                rec = {"pid": proc.pid, "procStart": registry.process(proc.pid)["start"],
                        "sessionId": sid, "tmux": pane, "kind": "interactive" if pane else "bg",
                        "jobId": "j7", "name": sid}
                 (cfg / "sessions" / (sid + ".json")).write_text(json.dumps(rec))

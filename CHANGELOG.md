@@ -1,8 +1,16 @@
 # Changelog
 
-## 0.39.4
+## 0.39.6
 
 - **The pulse checks a worker's "ticket N done" report against the ticket on origin/main (headless-workers 31, 2026-12-02).** A cross-session message in the boss's transcript that says a ticket is done or closed and names a commit is read at the next Stop: the pulse fetches `origin/main` and looks at the ticket file there. If the Status is not `done`, a box is left unticked, or the commit does not touch that file (or is not on main), the pulse adds one `CLOSE:` line naming the ticket, the worker and the commit, with an action to read the ticket and send the worker back. A report that matches says nothing, and each report is judged once. It needs a folder under `## Tickets` in the goal file; a `gh:` graph is not checked. New: `skills/boss/close_check.py`; test: `test_close_check.py` and `ReportedCloses` in `test_boss_pulse.py`.
+
+## 0.39.5
+
+- **A pane takes a session only when the whole address matches (headless-workers 07, 2026-12-02).** A session record names its pane `session:@window.%N`; the fleet matched on `%N` alone, so a boss on a second tmux server with the same config directory, the same `%N` and the same track could be taken for the owner of this server's ledger rows. `fleet.FORMAT` now asks tmux for `session:window_id.pane_id` (`Pane.key`) and `view` and `track_boss` count a record for a pane only when it names that address (a pane with no key still matches on `%N`). A record also counts for a pane when the session's process runs under the pane's process (`#{pane_pid}`), so a renamed session or a moved window keeps its workers, and a window linked into two sessions accepts both of its addresses. The second limit, a background worker not listed while no tmux server answers, is closed on purpose: a list of background workers alone would read as the whole fleet, and a park on a pane worker's name would count it as ended; the fleet stays "unknown, not empty", now pinned by a test. Tests: `skills/boss/test_fleet.py`.
+
+## 0.39.1
+
+- **Cards count in the efficiency measure; a surviving concierge pane is kept out of the fleet (headless-workers 29, 2026-12-02).** `boss_efficiency_core` counts each `boss-ask <track> <id> ...` that succeeded as one question on its track; `--wait`, `--list`, `--withdraw`, a failed command and text that only names the command count nothing, so a track that asks only by card no longer reports zero questions. A pane that still carries `@worker_role=concierge` after the upgrade is left out of `fleet.workers()` (no ticket, no place against the cap), and `retire`/`restart` refuse it while it holds a question, as before ticket 16 (`--force` overrides); `boss-panes list` tags it `concierge`, so `--mine` leaves it out.
 
 ## 0.39.0
 
