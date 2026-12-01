@@ -214,6 +214,58 @@ class Attribution(unittest.TestCase):
         self.assertEqual(wk["tracks"], {})
 
 
+class BackgroundWorkerPrompt(unittest.TestCase):
+    """A `spawn --bg` worker opens on a plain prompt, not a cross-session message."""
+
+    def plain_worker(self, c, at, text, cost=7000):
+        sid = "bg%d" % c.n
+        c.n += 1
+        recs = [dict(type="user", timestamp=iso(at), message=dict(content=text)),
+                dict(type="assistant", timestamp=iso(at + 1), message=dict(
+                    id="m" + sid, usage=dict(input_tokens=cost, output_tokens=0), content=[]))]
+        with open(c.dir / "projects" / "p" / (sid + ".jsonl"), "w") as f:
+            for r in recs: f.write(json.dumps(r) + "\n")
+
+    def test_a_spawn_prompt_counts_as_the_tracks_first_dispatch(self):
+        c = Cfg()
+        c.goal("alpha-x")
+        self.plain_worker(c, NOW - DAY, "Boss dispatch from Kian, track `alpha-x`. Ticket 25.")
+        c.boss("alpha-x", [], NOW - DAY, cost=1000)
+        _, wk, _ = week(c.dir)
+        self.assertEqual(wk["tracks"]["alpha-x"]["tokens"]["build"], 7000)
+
+    def test_a_plain_prompt_that_is_not_a_dispatch_is_not_counted(self):
+        c = Cfg()
+        c.goal("alpha-x")
+        self.plain_worker(c, NOW - DAY, "Fix the typo in README, track `alpha-x`.")
+        c.boss("alpha-x", [], NOW - DAY, cost=1000)
+        _, wk, _ = week(c.dir)
+        self.assertEqual(wk["tracks"]["alpha-x"]["tokens"]["build"], 0)
+
+    def test_a_boss_that_opens_on_a_dispatch_line_gets_no_wakeup_from_it(self):
+        c = Cfg()
+        c.goal("alpha-x")
+        c.boss("alpha-x", [], NOW - DAY, cost=1000)
+        path = next((c.dir / "projects" / "p").glob("boss*.jsonl"))
+        first = json.dumps(dict(type="user", timestamp=iso(NOW - DAY - 5), message=dict(
+            content="Boss dispatch from Kian, track alpha-x. Be the boss.")))
+        path.write_text(first + "\n" + path.read_text())
+        idx, _, _ = week(c.dir)
+        self.assertEqual(idx.worker_msgs["alpha-x"], [])
+
+    def test_a_dispatch_quoted_later_in_a_session_is_not_a_spawn_prompt(self):
+        c = Cfg()
+        c.goal("alpha-x")
+        self.plain_worker(c, NOW - DAY, "Read the notes.")
+        path = next((c.dir / "projects" / "p").glob("bg*.jsonl"))
+        with open(path, "a") as f:
+            f.write(json.dumps(dict(type="user", timestamp=iso(NOW - DAY + 5), message=dict(
+                content="Boss dispatch from Kian, track `alpha-x`. quoted"))) + "\n")
+        c.boss("alpha-x", [], NOW - DAY, cost=1000)
+        _, wk, _ = week(c.dir)
+        self.assertEqual(wk["tracks"]["alpha-x"]["tokens"]["build"], 0)
+
+
 class AttributionByName(unittest.TestCase):
     def test_a_worker_the_boss_wrote_to_by_name_counts_without_a_dispatch(self):
         c = Cfg()
