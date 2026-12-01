@@ -33,6 +33,7 @@ from owner_command import needs_paste
 
 # q and a number: a blocker line names its card by this word, so it cannot be one of prose
 ID_RE = re.compile(r"q[0-9]{1,6}\Z")
+ANSWER_KEYS = {"choices", "text", "no_answer"}     # an answer says at least one of them
 TEXT_MAX = 4000
 LABEL_MAX = 80
 DESCRIPTION_MAX = 300
@@ -99,9 +100,9 @@ def answer_line(id, answer):
     return "%s %s: %s" % (head, id, ". ".join(s for s in said if s))
 
 
-def read_answer(track, id):
+def read_answer(track, id, cfg=None):
     """The answer, or None while there is none."""
-    path = paths(track, id)[1]
+    path = paths(track, id, cfg)[1]
     try:
         answer = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -109,7 +110,7 @@ def read_answer(track, id):
     except (OSError, ValueError) as e:
         raise Refused("%s cannot be read: %s" % (path, e))
     choices = answer.get("choices", []) if isinstance(answer, dict) else None
-    if not (isinstance(choices, list) and all(isinstance(c, str) for c in choices)
+    if not (isinstance(answer, dict) and ANSWER_KEYS & answer.keys() and isinstance(choices, list) and all(isinstance(c, str) for c in choices)
             and isinstance(answer.get("text", ""), str)):
         raise Refused("%s is not an answer" % path)
     return answer
@@ -219,10 +220,10 @@ def cards(track, cfg=None):
     for id in ids(track, cfg):
         _, answer, read = paths(track, id, cfg)
         if not read.exists():
-            try:                    # one that cannot be read is not an answer: its blocker stays due
-                out[id] = "open" if read_answer(track, id) is None else "answered"
+            try:
+                out[id] = "open" if read_answer(track, id, cfg) is None else "answered"
             except Refused:
-                out[id] = "open"
+                pass                # one that cannot be read is no card: its blocker is pressed again
     return out
 
 
