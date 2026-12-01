@@ -2,7 +2,7 @@
 """The track store: the one module that owns `pm/` and the boss marker.
 
 It names the config and `pm/` directories (an empty CLAUDE_CONFIG_DIR means
-~/.claude), reads the objective and tracker files, updates per-session state
+~/.claude), reads the background-worker ledgers, the objective and tracker files, updates per-session state
 under a lock, lists the files reap may remove and keeps the frontier cache path.
 The marker is the part described below.
 
@@ -135,14 +135,16 @@ def version_gap_cache(cfg=None):
 def bg_workers_path(track, cfg=None):
     """`pm/<track>.bg-workers`: the ledger of the track's background workers, or None.
 
-    One JSON object per line: sid, jobId, name, cwd, model, role, spawned_at."""
+    One JSON object per line: sid, jobId, name, cwd, model, role, spawned_at.
+    A retired worker's line is removed: every line left stands for a worker."""
     return pm_dir(cfg) / (track + ".bg-workers") if valid_track(track) else None
 
 
 def bg_workers(cfg=None):
     """`(track, row)` for every background worker in every ledger, one row per sid, the last one.
 
-    A line that is no JSON object with a sid is skipped, so a half-written line loses only itself."""
+    A line that is no JSON object with a sid and a jobId is skipped, so a half-written line
+    loses only itself."""
     rows = {}
     for path in sorted(pm_dir(cfg).glob("*.bg-workers")):
         track = path.name[:-len(".bg-workers")]
@@ -153,7 +155,7 @@ def bg_workers(cfg=None):
                 row = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(row, dict) and isinstance(row.get("sid"), str) and row["sid"]:
+            if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in ("sid", "jobId")):
                 rows[row["sid"]] = (track, row)
     return list(rows.values())
 

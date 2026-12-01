@@ -1036,6 +1036,17 @@ class ListAndFields(unittest.TestCase):
         row = [line.split("\t") for line in r.stdout.splitlines() if "\tBo\t" in line]
         self.assertEqual(row, [["-", "bg:j7", "Bo", "gone", "-k", "-k", "mine", "/w/bo"]], r.stdout + r.stderr)
 
+    def test_the_default_listing_names_a_background_worker_by_its_job(self):
+        (self.tmp / "pm").mkdir()
+        (self.tmp / "pm" / "alpha.bg-workers").write_text(
+            json.dumps({"sid": "s-bo", "jobId": "j7", "name": "Bo"}) + "\n")
+        self.session("s-bo", "%9", "Bo", 1000)
+        for path in (self.tmp / "sessions").glob("*.json"):
+            path.write_text(json.dumps(dict(json.loads(path.read_text()), kind="bg", tmux=None)))
+        r = self.call(script="boss-panes.py")
+        self.assertEqual([line.split("\t")[:3] for line in r.stdout.splitlines()],
+                         [["bg:j7", "Bo", "s-bo"]], r.stderr)
+
     def test_an_unknown_field_is_an_error_not_a_dash(self):
         r = self.call("get", "%5", "nmae", script="boss-panes.py")
         self.assertEqual(r.returncode, 2)

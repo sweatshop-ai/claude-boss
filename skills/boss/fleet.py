@@ -164,14 +164,14 @@ def _background(rows, sessions, by_pane, cfg):
                 boss_panes.setdefault(track, []).append((r.get("startedAt") or 0, pane))
     seats = []
     for track, row in rows:
-        name, job = str(row.get("name") or ""), str(row.get("jobId") or "")
+        name = str(row.get("name") or "")
         rec = live.get(row["sid"])
         if rec and name and not rec.get("name"):
             rec = dict(rec, name=name)
         pane = Pane("", owner=max(boss_panes.get(track, [(0, "")]))[1],
                     command="bg" if rec else "gone", path=str(row.get("cwd") or ""),
                     mirror=name, role=str(row.get("role") or ""))
-        seats.append(Seat(pane, rec, job=job or row["sid"]))
+        seats.append(Seat(pane, rec, job=row["jobId"]))
     return seats
 
 

@@ -26,7 +26,9 @@ Output is TSV, one line per resolved pane:
 marker, worker otherwise), plus `shared-pane` when more than one live session
 names the pane, space-separated, or "-".
 
-Panes with no Claude session are omitted from it.
+Panes with no Claude session are omitted from it. A background worker has no
+pane: it shows as `bg:<jobId>` here and, in `list`, as pane `-` and coordinate
+`bg:<jobId>`.
 
     get <pane> <field>...     the named fields, tab-separated, "-" when empty;
                               an unknown field exits 2 (fields: see FIELDS)
@@ -120,7 +122,8 @@ def cmd_get(pane, names):
 
 def cmd_list(boss, mine_only):
     """Columns: pane, coord, name, state, ctx, cost/turn + flags, owner tag, path.
-    The coordinate is session-qualified on purpose: pane INDEXES collide across
+    A background worker's row has pane "-" and coordinate "bg:<jobId>".
+    A pane's coordinate is session-qualified on purpose: pane INDEXES collide across
     tmux sessions, so a bare index sends the owner to the wrong terminal."""
     try:
         all_seats = seats()
@@ -262,7 +265,7 @@ def main():
         ctx, cost, turns = usage(rec)
         flags = flags_of(seat, ctx, cost)
         print("\t".join([
-            pane_id,
+            pane_id or "bg:" + seat.job,
             rec.get("name") or "-",
             rec.get("sessionId") or "-",
             rec.get("status") or "-",

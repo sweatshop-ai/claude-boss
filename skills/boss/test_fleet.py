@@ -8,6 +8,7 @@ against a stub `tmux` on PATH. No test reads or changes a real pane.
 """
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -24,6 +25,7 @@ def setUpModule():
     global _OLD_CFG
     _OLD_CFG = os.environ.get("CLAUDE_CONFIG_DIR")
     os.environ["CLAUDE_CONFIG_DIR"] = tempfile.mkdtemp()
+    unittest.addModuleCleanup(shutil.rmtree, os.environ["CLAUDE_CONFIG_DIR"])
 
 
 def tearDownModule():
@@ -143,6 +145,7 @@ class BackgroundWorkers(unittest.TestCase):
 
     def setUp(self):
         self.cfg = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.cfg)
         boss_store.register("s-boss", "alpha", cfg=self.cfg)
 
     def ledger(self, *rows, track="alpha"):
@@ -212,7 +215,7 @@ class BackgroundWorkers(unittest.TestCase):
         self.assertEqual(self.names(fleet.workers(seats, "%1")), ["Wanda"])
 
     def test_a_broken_line_loses_that_line_only_and_the_last_row_of_a_sid_wins(self):
-        self.ledger("{not json\n", "[1]\n", {"name": "no sid"},
+        self.ledger("{not json\n", "[1]\n", {"name": "no sid"}, {"sid": "s-x", "name": "no job"},
                     self.row("s-bo", "Bo", job="old"), self.row("s-bo", "Bo", job="new"))
         self.assertEqual([s.job for s in self.view() if s.job], ["new"])
 
