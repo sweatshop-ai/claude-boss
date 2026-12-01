@@ -1556,6 +1556,17 @@ class Background(unittest.TestCase):
             self.assertTrue(win.endswith("claude attach %s" % row["jobId"]), win)
         self.assertEqual(self.calls("attach"), [])               # the fake claude is never run by the script itself
 
+    def test_attach_takes_the_name_the_roster_shows_even_when_it_is_a_made_up_title(self):
+        _, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                path.write_text(json.dumps(dict(rec, name="Fix the thing", nameSource="auto")))
+        for name in ("Fix the thing", "Wanda"):
+            r = self.run_it("attach", name)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.splitlines()[0], "claude attach %s" % row["jobId"])
+
     def test_the_window_of_a_worker_with_a_made_up_title_carries_the_ledger_name(self):
         _, row = self.spawn("Wanda")
         for path in (self.tmp / "sessions").glob("*.json"):

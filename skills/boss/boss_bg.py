@@ -94,13 +94,13 @@ def main(argv):
         line(next((a.get("pid") for a in json.load(sys.stdin) if a.get("id") == args[0]), None))
     elif cmd == "job":
         want = args[0].casefold()
-        shown = {r.get("sessionId"): r.get("name") for r in sessions()      # one scan for every row
-                 if r.get("kind") == "bg" and r.get("nameSource") not in MACHINE_SOURCES}
-        named = []
-        for _, r in boss_store.bg_workers():
-            # the name the roster shows: the live one when there is one, else the one saved at spawn
-            if str(shown.get(r["sid"]) or r.get("name") or "").casefold() == want:
-                named.append(r["jobId"])
+        # The roster shows the live name, whatever made it, else the one saved at spawn: type what it shows.
+        # The saved name still finds a worker when no roster name matches.
+        shown = {r.get("sessionId"): r.get("name") for r in sessions() if r.get("kind") == "bg"}   # one scan
+        rows = [r for _, r in boss_store.bg_workers()]
+        named = [r["jobId"] for r in rows if str(shown.get(r["sid"]) or r.get("name") or "").casefold() == want]
+        if not named:
+            named = [r["jobId"] for r in rows if str(r.get("name") or "").casefold() == want]
         if not named:
             return 3
         if len(named) > 1:
