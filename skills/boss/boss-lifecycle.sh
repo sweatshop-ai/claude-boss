@@ -852,6 +852,7 @@ cmd_attach() {
   local live_rec live_name
   live_rec=$(bg_py live "$BG_SID") || die "bg:$job has no live session record: it may have ended or may still be starting. Check claude agents before anything else; attach opens a window only on a live one"
   live_name=$(printf '%s' "$live_rec" | cut -f2)
+  [[ "$live_name" != - ]] || live_name=
   # shellcheck disable=SC2086  # BOSS_CLAUDE_CMD may hold arguments
   tmux new-window -a ${BOSS_PANE:+-t "$BOSS_PANE"} -n "${live_name:-${BG_NAME:-$job}}" "$CLAUDE_CMD attach $job" >/dev/null ||
     die "tmux opened no window; the owner can type: claude attach $job"

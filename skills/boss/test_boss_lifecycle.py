@@ -1556,6 +1556,18 @@ class Background(unittest.TestCase):
             self.assertTrue(win.endswith("claude attach %s" % row["jobId"]), win)
         self.assertEqual(self.calls("attach"), [])               # the fake claude is never run by the script itself
 
+    def test_the_window_of_a_worker_with_a_made_up_title_carries_the_ledger_name(self):
+        _, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                path.write_text(json.dumps(dict(rec, name="Fix the thing", nameSource="auto")))
+        (self.tmp / "calls").write_text("")
+        r = self.run_it("attach", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        win, = self.tmux_calls()
+        self.assertIn("-n Wanda", win)
+
     def test_attach_refuses_what_it_cannot_open(self):
         _, row = self.spawn("Wanda")
         r = self.run_it("attach", "bg:feedbeef")
