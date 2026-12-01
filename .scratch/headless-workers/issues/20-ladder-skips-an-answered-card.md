@@ -2,7 +2,7 @@
 
 **Claimed by:** Noor 2026-12-01 22:54
 
-**Status:** in-progress
+**Status:** done (PR 207, merge fef41a3)
 
 **Blocked by:** 11
 
@@ -14,4 +14,4 @@ is the time between the click and the boss's `--wait` reading it, normally secon
 
 ## Done when
 
-- [ ] The ladder skips a line naming an answered, unread card (test).
+- [x] The ladder skips a line naming an answered, unread card (test).
