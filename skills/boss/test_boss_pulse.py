@@ -83,7 +83,8 @@ class StuckBoss(PulseCase):
     def test_an_open_blocker_at_stop_makes_the_boss_ask(self):
         self.tracker(blockers="- waiting on the owner to pick the org")
         out = self.stop()
-        self.assertIn("AskUserQuestion", out)
+        self.assertIn("boss-ask", out)
+        self.assertNotIn("concierge", out.lower())
         self.assertIn("pick the org", out)
 
     def test_no_blocker_no_pulse(self):

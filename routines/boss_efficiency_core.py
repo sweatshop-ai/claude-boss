@@ -28,8 +28,10 @@ Reports and state are written outside the plugin, under the config dir:
 transcripts name clients, and the plugin repo is public. `write_outputs` refuses
 a directory inside the plugin.
 
-The measures are functions of one track and one window, so a later ticket (05,
-the concierge) can call `measure_track` on its own tracks.
+The measures are functions of one track and one window, so a later ticket can call `measure_track` on its own tracks.
+
+"concierge" below means a session that received the old `ASK <id>:` messages; the measure still reads
+those transcripts.
 """
 from __future__ import annotations
 
