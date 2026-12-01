@@ -1,6 +1,8 @@
 # 06: One real track on background workers, measured against a pane track
 
-**Status:** blocked
+**Claimed by:** Bilal 2026-12-01 22:28
+
+**Status:** in-progress
 
 **Blocked by:** 02, 03, 04, 05
 

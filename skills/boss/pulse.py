@@ -54,12 +54,14 @@ FRONTIER_PY = Path(__file__).resolve().parent.parent / "hand-to-boss" / "frontie
 # parked: the idle workers whose park still holds, as Woken with state `waiting`.
 # memshort: why a spawn would be refused now (memfloor.refusal), "" when it would fit.
 # answered: ids of question cards the owner has answered and nobody has read.
-# refused: line numbers of the track's background-worker ledger refused for their job id.
+# refused: for each worker of the track's background-worker ledger refused for its job id, the tuple
+# of its ledger line numbers.
+# nameless: a live worker has no name, so a NEXT mark on an absent name may be its own: kept, not gone.
 Facts = namedtuple(
     "Facts",
     "track idle size rungs fired blockers source ready broken outcome unmet next_items decided"
-    " parks workers cap cap_reason parked memshort answered refused",
-    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", (), ()))
+    " parks workers cap cap_reason parked memshort answered refused nameless",
+    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", (), (), False))
 # An idle worker's park that no longer holds: state `over` (its event happened) or `expired`.
 Woken = namedtuple("Woken", "worker event state minutes")
 # A blocker line whose rung has come due: key into `fired`, the rung, minutes
@@ -84,15 +86,16 @@ def _marked(entry):
     return [n.strip() for m in MARK_RE.findall(entry) for n in m.split(",") if n.strip()]
 
 
-def unassigned(items, workers, idle=()):
+def unassigned(items, workers, idle=(), nameless=False):
     """(the NEXT items no live worker is marked on, the marks naming a worker that is gone).
 
     The boss writes `(→ Name)` on a NEXT item a worker is on. An item without
     a mark, or whose mark names a worker that is not live, is unassigned.
     A mark naming an idle worker makes the item unassigned too, but is not
     called gone: that worker is not on it.
-    `workers` None: the roster could not be read, so no mark is called gone."""
-    live = None if workers is None else {w.casefold() for w in workers}
+    `workers` None: the roster could not be read, so no mark is called gone. `nameless`: the same,
+    for a roster that holds a worker without a name."""
+    live = None if workers is None or nameless else {w.casefold() for w in workers}
     resting = {w.casefold() for w in idle}
     free, gone = [], []
     for entry in _entries(items):
@@ -130,7 +133,7 @@ def open_work(facts):
     worker is on. A broken graph hands out only NEXT."""
     if facts.source and not facts.broken and facts.ready:
         return list(facts.ready)
-    return unassigned(facts.next_items, facts.workers, _idle_names(facts))[0]
+    return unassigned(facts.next_items, facts.workers, _idle_names(facts), facts.nameless)[0]
 
 
 def _spawn_wanted(facts):
@@ -138,7 +141,7 @@ def _spawn_wanted(facts):
     not yet counted."""
     # More ready tickets than idle workers: one new worker for each.
     spawn = _more_workers(len(facts.ready), facts) if not facts.broken else 0
-    free = [] if facts.source else unassigned(facts.next_items, facts.workers, _idle_names(facts))[0]
+    free = [] if facts.source else unassigned(facts.next_items, facts.workers, _idle_names(facts), facts.nameless)[0]
     spawn_next = (_more_workers(len(free), facts)
                   if not facts.source and facts.workers is not None else 0)
     return spawn, spawn_next, free
@@ -246,15 +249,21 @@ def _fix_graph(facts, action):
 
 
 def _fix_ledger(facts, action):
-    shown = facts.refused[:policy.LIST_MAX]
-    more = len(facts.refused) - len(shown)
+    # Whole workers, never half of one: a worker whose lines are only partly named keeps a row.
+    shown = []
+    for lines in facts.refused:
+        if len(shown) >= policy.LIST_MAX:
+            break
+        shown.extend(lines)
+    total = sum(len(lines) for lines in facts.refused)
+    more = total - len(shown)
     return ("Fix the ledger `pm/%s.bg-workers`, line%s %s%s: the job id of a worker there is not a plain "
             "word (letters, digits, `_` and `-`, starting with a letter or digit). It stays listed, "
             "counted and reached by its name, but no command or park takes its id. Correct the id "
             "on the last line of each worker; to drop a worker, remove every line named here for "
             "it, or an older line of the same worker takes its place. Check `claude agents --json` first: "
             "a worker whose lines go while it runs is left outside the team and the memory estimate." % (
-                facts.track, "s" if len(facts.refused) > 1 else "", ", ".join(map(str, shown)),
+                facts.track, "s" if total > 1 else "", ", ".join(map(str, shown)),
                 " and %d more" % more if more else ""))
 
 
@@ -382,7 +391,7 @@ def render(facts, decision):
         lines.append("NEXT, in priority order:")
         lines += ["  " + item[:160] for item in facts.next_items[:6]]
         if not facts.source:
-            free, gone = unassigned(facts.next_items, facts.workers, _idle_names(facts))
+            free, gone = unassigned(facts.next_items, facts.workers, _idle_names(facts), facts.nameless)
             total = len(_entries(facts.next_items))
             tail = "; marks naming a worker that is gone: " + ", ".join(gone) if gone else ""
             if (total and total != len(free)) or gone:

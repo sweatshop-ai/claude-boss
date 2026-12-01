@@ -87,9 +87,10 @@ def called(seat):
 
 def team(sid):
     """This boss's live workers: (the idle ones as (name, coordinate), how many in all,
-    the names of all of them, None when the roster cannot be read, the ledger lines whose job
-    id is refused). A worker whose job id is refused keeps its place: it is counted and goes by
-    its name, and only its id is left out of every command.
+    the names of all of them or None when the roster cannot be read, the ledger lines refused
+    for their job id as one tuple of line numbers per worker, whether a live worker has no name).
+    A worker whose job id is refused keeps its place: it is counted and goes by its name, and
+    only its id is left out of every command.
 
     The concierge is not one: it sits idle by design, and no ticket is for it.
 
@@ -102,27 +103,32 @@ def team(sid):
     try:
         seats = fleet.view(fleet.Tmux(timeout=3), registry.live(boss_store.config_dir()))
     except fleet.TmuxUnavailable:
-        return [], 0, None, ()
+        return [], 0, None, (), False
     me = fleet.seat_of(seats, sid=sid)
     if not me:
-        return [], 0, None, ()
+        return [], 0, None, (), False
     idle, size, names, refused = [], 0, [], set()
+    nameless = False
     track = boss_store.track_of(sid)
     # Every seat of the boss, its concierge too; a pane shared by two bosses holds two ledgers.
     for seat in fleet.owned(seats, me.pane.id):
         if seat.track == track:
-            refused.update(seat.refused)
+            if seat.refused:
+                refused.add(tuple(seat.refused))
     for seat in fleet.workers(seats, me.pane.id):
         if not seat.session:
             continue
         size += 1
         name = called(seat)
         if not name:
+            nameless = True
             continue
         names.append(name)
         if (seat.session.get("status") or "") == "idle":
             idle.append((name, coordinate(seat)))
-    return idle, size, names, tuple(sorted(refused))
+    # `nameless`: a worker without a name may be the one a NEXT mark still names, so no mark is
+    # called gone; the roster itself stays readable, and unmarked items still go out.
+    return idle, size, names, tuple(sorted(refused)), nameless
 
 
 def worker_statuses(sid):
@@ -527,7 +533,7 @@ def main():
     if question_pending(sid):
         return held("open-question")
 
-    idle, size, names, refused = team(sid)
+    idle, size, names, refused, nameless = team(sid)
     fired = dict(st.get("rungs") or {})
     tracker_text = boss_store.read_tracker(track)  # once per Stop, both consumers share it
     cards = ask.cards(track)
@@ -548,7 +554,7 @@ def main():
         next_items=objective.next_items(body), parks=woken, parked=parked,
         answered=answered,
         workers=None if names is None else tuple(names), cap=cap, cap_reason=cap_reason,
-        refused=refused)
+        refused=refused, nameless=nameless)
     if pulse.spawn_wanted(facts) > 0:
         facts = facts._replace(memshort=memory_short(sid))   # one meminfo read, only when a spawn may follow
     decision = pulse.decide(facts)

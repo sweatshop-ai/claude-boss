@@ -1,8 +1,9 @@
 # 26: Refused-id roster: far-fetched findings left by the review of PR 200
 
-**Claimed by:** nobody
 
-**Status:** open
+**Claimed by:** Paloma 2026-12-01 22:28
+
+**Status:** in-progress
 
 **Blocked by:** PR 200 (ticket 17) merged
 
