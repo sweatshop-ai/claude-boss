@@ -756,6 +756,11 @@ launch_bg() {
   done
   [[ -n "$BG_PID" ]] || printf 'WARN: bg:%s has no peer record yet; see claude logs %s\n' "$BG_JOB" "$BG_JOB" >&2
   [[ "$n" != "-" ]] || n=""
+  # claude titles a worker with the first line of its brief when nothing named it: a title, never a name.
+  if [[ -n "$n" && -n "$BRIEF" ]]; then
+    local first; first=$(printf '%s' "$BRIEF_TEXT" | head -n1)
+    [[ "$n" != "$first" && "$first" != "$n"* ]] || n=""
+  fi
   if command -v agent-name >/dev/null; then
     local given; given=$(agent-name get "$sid" 2>/dev/null) || given=""
     n=${given:-$n}
