@@ -94,10 +94,12 @@ def main(argv):
         line(next((a.get("pid") for a in json.load(sys.stdin) if a.get("id") == args[0]), None))
     elif cmd == "job":
         want = args[0].casefold()
+        shown = {r.get("sessionId"): r.get("name") for r in sessions()      # one scan for every row
+                 if r.get("kind") == "bg" and r.get("nameSource") not in MACHINE_SOURCES}
         named = []
         for _, r in boss_store.bg_workers():
-            rec = live(r["sid"])      # a rename or a late naming hook shows in the session, not in the row
-            if want in (str(r.get("name") or "").casefold(), str((rec or {}).get("name") or "").casefold()):
+            # the name the roster shows: the live one when there is one, else the one saved at spawn
+            if str(shown.get(r["sid"]) or r.get("name") or "").casefold() == want:
                 named.append(r["jobId"])
         if not named:
             return 3

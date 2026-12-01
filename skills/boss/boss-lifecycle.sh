@@ -846,10 +846,14 @@ cmd_attach() {
     [[ $rc == 0 && -n "$job" ]] || die "cannot read the ledgers (boss_bg.py job failed)"
   fi
   bg_load "$job"
+  [[ -n "$BOSS_PANE" || -z "$BG_OWNER" || -n "$FORCE" ]] ||
+    die "bg:$job belongs to another boss (pane $BG_OWNER) and this session has no pane of its own to compare: pass --force if the owner has told you to take it over"
   bg_not_foreign "$job"
-  bg_py live "$BG_SID" >/dev/null || die "bg:$job has no live session record: it may have ended or may still be starting. Check claude agents before anything else; attach opens a window only on a live one"
+  local live_rec live_name
+  live_rec=$(bg_py live "$BG_SID") || die "bg:$job has no live session record: it may have ended or may still be starting. Check claude agents before anything else; attach opens a window only on a live one"
+  live_name=$(printf '%s' "$live_rec" | cut -f2)
   # shellcheck disable=SC2086  # BOSS_CLAUDE_CMD may hold arguments
-  tmux new-window -a ${BOSS_PANE:+-t "$BOSS_PANE"} -n "${BG_NAME:-$job}" "$CLAUDE_CMD attach $job" >/dev/null ||
+  tmux new-window -a ${BOSS_PANE:+-t "$BOSS_PANE"} -n "${live_name:-${BG_NAME:-$job}}" "$CLAUDE_CMD attach $job" >/dev/null ||
     die "tmux opened no window; the owner can type: claude attach $job"
   printf 'claude attach %s\n' "$job"
 }
@@ -965,8 +969,9 @@ cmd_list() {
   python3 "$PANES_PY" list --boss "$BOSS_PANE" $mine
 }
 
-# who reads the ledger and the peer records only, so a session outside tmux may ask it.
-if [[ "${1:-}" == who ]]; then shift; cmd_who "$@"; exit 0; fi
+# who reads the ledger and the peer records only, so a session outside tmux may ask it; inside tmux it
+# goes through self_register like every other command.
+if [[ -z "${TMUX:-}" && "${1:-}" == who ]]; then shift; cmd_who "$@"; exit 0; fi
 
 [[ -n "${TMUX:-}" ]] || die "not running inside tmux"
 

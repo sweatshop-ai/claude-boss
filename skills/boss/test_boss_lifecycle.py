@@ -1613,6 +1613,25 @@ class Background(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout, "%s\tWanda\talpha\n" % row["jobId"])
 
+    def test_a_name_taken_after_a_rename_is_not_ambiguous(self):
+        _, first = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg" and rec.get("sessionId") == first["sid"]:
+                path.write_text(json.dumps(dict(rec, name="Mei")))
+        _, second = self.spawn("Wanda")
+        r = self.run_it("attach", "Wanda")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.splitlines()[0], "claude attach %s" % second["jobId"])
+
+    def test_attach_needs_a_pane_to_compare_with_another_boss_s_worker(self):
+        _, row = self.spawn("Wanda")
+        env = {k: v for k, v in self.env.items() if k != "TMUX_PANE"}
+        r = subprocess.run(["bash", str(HERE / "boss-lifecycle.sh"), "attach", "bg:" + row["jobId"]], env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("another boss", r.stderr)
+
     def test_a_message_is_placed_by_its_socket_or_session_not_by_the_name_it_carries(self):
         _, row = self.spawn("Wanda")
         for path in (self.tmp / "sessions").glob("*.json"):
