@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.6
+
+- **`who` places a sender after claude removed the peer record (headless-workers 25, 2026-12-01).** Checked live on claude 2.1.330: `claude stop` deletes `sessions/<pid>.json` at once, so a message sent just before the worker ended could no longer be tied to its ledger row. `boss_bg.py add` now keeps the peer's `messagingSocketPath` as `socket` in the row, and `who uds:<socket>` falls back to it.
+
 ## 0.38.4
 
 - **`boss-alert` no longer reads the gate's stdin (headless-workers 21, 2026-12-01).** `boss_merge` started `boss-alert` with the stdin of the gate itself. A caller whose stdin is an open pipe (a worker session, `pytest -s`) made any alert that reads its input wait for the 20 s timeout, and the failure was said as a timeout instead of the alert's own exit code, which failed `test_an_alert_that_fails_is_said_and_the_exit_code_stands` for two workers. The alert now gets `/dev/null`, in `codex_blocker` and the ladder routine as well: each ran the alert with the caller's stdin.
