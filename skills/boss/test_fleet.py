@@ -6,6 +6,7 @@ Run: python3 skills/boss/test_fleet.py
 The rules are tested through the in-memory adapter; the tmux adapter is tested
 against a stub `tmux` on PATH. No test reads or changes a real pane.
 """
+import json
 import os
 import sys
 import tempfile
@@ -14,7 +15,22 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import boss_store  # noqa: E402
 import fleet  # noqa: E402
+
+
+def setUpModule():
+    # view() reads the ledgers under the config directory: never the real one.
+    global _OLD_CFG
+    _OLD_CFG = os.environ.get("CLAUDE_CONFIG_DIR")
+    os.environ["CLAUDE_CONFIG_DIR"] = tempfile.mkdtemp()
+
+
+def tearDownModule():
+    if _OLD_CFG is None:
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
+    else:
+        os.environ["CLAUDE_CONFIG_DIR"] = _OLD_CFG
 
 
 def rec(sid, pane, name="", started=1000, status="idle"):
@@ -115,6 +131,94 @@ class WhoOwnsAPane(unittest.TestCase):
         tmux = fleet.MemoryTmux([fleet.Pane("%5")])
         seats = fleet.view(tmux, [rec("s-wanda", "%5", "Wanda", 1), rec("s-kid", "%5", "Kid", 2)])
         self.assertEqual(fleet.seat_of(seats, sid="s-kid").pane.id, "%5")
+
+
+def bg(sid, name="", job="j1", started=2000, status="idle"):
+    return {"sessionId": sid, "kind": "bg", "jobId": job, "tmux": None, "name": name,
+            "startedAt": started, "status": status, "pid": 1}
+
+
+class BackgroundWorkers(unittest.TestCase):
+    """A `claude --bg` worker has no pane: the track's ledger says it is the boss's."""
+
+    def setUp(self):
+        self.cfg = Path(tempfile.mkdtemp())
+        boss_store.register("s-boss", "alpha", cfg=self.cfg)
+
+    def ledger(self, *rows, track="alpha"):
+        path = self.cfg / "pm" / (track + ".bg-workers")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(r if isinstance(r, str) else json.dumps(r) + "\n" for r in rows))
+
+    def row(self, sid, name, job="j1", role=""):
+        return {"sid": sid, "jobId": job, "name": name, "cwd": "/w/api", "model": "opus",
+                "role": role, "spawned_at": 1}
+
+    def view(self, *sessions):
+        panes = [fleet.Pane("%1", owner="%1", command="claude"),
+                 fleet.Pane("%5", owner="%1", command="claude")]
+        recs = [rec("s-boss", "%1", "Lucas"), rec("s-wanda", "%5", "Wanda")] + list(sessions)
+        return fleet.view(fleet.MemoryTmux(panes), recs, cfg=self.cfg)
+
+    def names(self, seats):
+        return [s.session and s.session["name"] for s in seats]
+
+    def test_a_pane_worker_and_a_ledger_worker_are_both_the_bosses(self):
+        self.ledger(self.row("s-bo", "Bo", job="j7"))
+        seats = self.view(bg("s-bo", "Bo", job="j7"))
+        self.assertEqual(self.names(fleet.workers(seats, "%1")), ["Wanda", "Bo"])
+        self.assertEqual(self.names(fleet.owned(seats, "%1")), ["Wanda", "Bo"])
+        seat = fleet.seat_of(seats, sid="s-bo")
+        self.assertEqual((seat.pane.id, seat.pane.coord, seat.job), ("", "", "j7"))
+
+    def test_a_bg_session_not_in_the_ledger_is_not_owned(self):
+        self.ledger(self.row("s-bo", "Bo"))
+        seats = self.view(bg("s-bo", "Bo"), bg("s-stray", "Stray", job="j9"))
+        self.assertEqual(self.names(fleet.owned(seats, "%1")), ["Wanda", "Bo"])
+        self.assertIsNone(fleet.seat_of(seats, sid="s-stray"))
+
+    def test_a_ledger_row_whose_record_is_gone_reads_as_gone_not_idle(self):
+        self.ledger(self.row("s-bo", "Bo", job="j7"))
+        gone = [s for s in fleet.workers(self.view(), "%1") if s.job]
+        self.assertEqual([(s.session, s.pane.command, s.pane.mirror, s.job) for s in gone],
+                         [(None, "gone", "Bo", "j7")])
+
+    def test_a_session_that_is_not_bg_does_not_fill_a_ledger_row(self):
+        self.ledger(self.row("s-bo", "Bo"))
+        seats = self.view(dict(bg("s-bo", "Bo"), kind="interactive"))
+        self.assertEqual([s.session for s in seats if s.job], [None])
+
+    def test_a_record_without_a_name_takes_the_ledgers(self):
+        self.ledger(self.row("s-bo", "Bo"))
+        seats = self.view(bg("s-bo", ""))
+        self.assertEqual(fleet.seat_of(seats, sid="s-bo").session["name"], "Bo")
+
+    def test_a_ledger_worker_never_shares_a_pane(self):
+        # A bg session can inherit TMUX_PANE from whatever started its daemon.
+        self.ledger(self.row("s-bo", "Bo"))
+        seats = self.view(dict(bg("s-bo", "Bo", started=1), tmux="boss:@1.%5"))
+        self.assertEqual(self.names(seats), ["Lucas", "Wanda", "Bo"])
+        self.assertEqual([s.flags() for s in seats], [[], [], []])
+
+    def test_a_ledger_belongs_to_the_boss_of_its_track(self):
+        self.ledger(self.row("s-bo", "Bo"), track="beta")
+        seats = self.view(bg("s-bo", "Bo"))
+        self.assertEqual(self.names(fleet.owned(seats, "%1")), ["Wanda"])
+        self.assertEqual(fleet.seat_of(seats, sid="s-bo").pane.owner, "")
+
+    def test_a_ledger_concierge_is_not_a_worker(self):
+        self.ledger(self.row("s-od", "Odile", role="concierge"))
+        seats = self.view(bg("s-od", "Odile"))
+        self.assertEqual(self.names(fleet.workers(seats, "%1")), ["Wanda"])
+
+    def test_a_broken_line_loses_that_line_only_and_the_last_row_of_a_sid_wins(self):
+        self.ledger("{not json\n", "[1]\n", {"name": "no sid"},
+                    self.row("s-bo", "Bo", job="old"), self.row("s-bo", "Bo", job="new"))
+        self.assertEqual([s.job for s in self.view() if s.job], ["new"])
+
+    def test_no_pane_id_finds_no_background_seat(self):
+        self.ledger(self.row("s-bo", "Bo"))
+        self.assertIsNone(fleet.seat_of(self.view(bg("s-bo", "Bo")), pane=""))
 
 
 # Prints what list-panes would for the format it is given: a stub cannot

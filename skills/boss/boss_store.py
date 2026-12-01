@@ -132,6 +132,32 @@ def version_gap_cache(cfg=None):
     return state_dir(cfg) / "version-gap.json"
 
 
+def bg_workers_path(track, cfg=None):
+    """`pm/<track>.bg-workers`: the ledger of the track's background workers, or None.
+
+    One JSON object per line: sid, jobId, name, cwd, model, role, spawned_at."""
+    return pm_dir(cfg) / (track + ".bg-workers") if valid_track(track) else None
+
+
+def bg_workers(cfg=None):
+    """`(track, row)` for every background worker in every ledger, one row per sid, the last one.
+
+    A line that is no JSON object with a sid is skipped, so a half-written line loses only itself."""
+    rows = {}
+    for path in sorted(pm_dir(cfg).glob("*.bg-workers")):
+        track = path.name[:-len(".bg-workers")]
+        if not valid_track(track):
+            continue
+        for line in (_read(path) or "").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and isinstance(row.get("sid"), str) and row["sid"]:
+                rows[row["sid"]] = (track, row)
+    return list(rows.values())
+
+
 def valid_track(track):
     return bool(track) and bool(TRACK_RE.fullmatch(track)) and ".." not in track
 

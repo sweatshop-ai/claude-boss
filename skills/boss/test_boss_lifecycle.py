@@ -1025,6 +1025,17 @@ class ListAndFields(unittest.TestCase):
         r = self.call("concierge", "--boss", "%1", script="boss-panes.py")
         self.assertEqual(r.stdout, "%7\tOdile\n", r.stderr)
 
+    def test_list_shows_a_background_worker_with_no_empty_column(self):
+        # bash reads the rows with IFS=tab, which collapses an empty field.
+        (self.tmp / "pm" / ".boss-sessions").mkdir(parents=True)
+        (self.tmp / "pm" / ".boss-sessions" / "s-boss").write_text("alpha\n")
+        (self.tmp / "pm" / "alpha.bg-workers").write_text(
+            json.dumps({"sid": "s-bo", "jobId": "j7", "name": "Bo", "cwd": "/w/bo"}) + "\n")
+        self.session("s-boss", "%1", "Lucas", 1000)
+        r = self.call("list", "--boss", "%1", "--mine", script="boss-panes.py")
+        row = [line.split("\t") for line in r.stdout.splitlines() if "\tBo\t" in line]
+        self.assertEqual(row, [["-", "bg:j7", "Bo", "gone", "-k", "-k", "mine", "/w/bo"]], r.stdout + r.stderr)
+
     def test_an_unknown_field_is_an_error_not_a_dash(self):
         r = self.call("get", "%5", "nmae", script="boss-panes.py")
         self.assertEqual(r.returncode, 2)

@@ -76,7 +76,7 @@ def seats():
 def resolve():
     """(pane_id, session) for every pane a live session runs in; none without tmux."""
     try:
-        return [(s.pane.id, s.session) for s in seats() if s.session]
+        return [(s.pane.id, s.session) for s in seats() if s.session and s.pane.id]
     except fleet.TmuxUnavailable:
         return []
 
@@ -151,7 +151,8 @@ def cmd_list(boss, mine_only):
             ctx_s, cost_s = "%.0f" % (ctx / 1000), "%.0f" % (cost / 1000)
         else:
             flags, name, state, ctx_s, cost_s = [], p.mirror or "-", p.command, "-", "-"
-        print("\t".join([p.id, p.coord, name, state, ctx_s + "k",
+        # A background worker has no pane: never an empty column, bash would shift the rest.
+        print("\t".join([p.id or "-", p.coord or "bg:" + s.job, name, state, ctx_s + "k",
                          cost_s + "k" + "".join(" " + f for f in flags), tag,
                          p.path + (" <- you" if tag == "self" else "")]))
         why = s.explain()
