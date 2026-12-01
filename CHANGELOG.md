@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.5
+
+- **A pane takes a session only when the whole address matches (headless-workers 07, 2026-12-02).** A session record names its pane `session:@window.%N`; the fleet matched on `%N` alone, so a boss on a second tmux server with the same config directory, the same `%N` and the same track could be taken for the owner of this server's ledger rows. `fleet.FORMAT` now asks tmux for `session:window_id.pane_id` (`Pane.key`) and `view` and `track_boss` count a record for a pane only when it names that address (a pane with no key still matches on `%N`). The second limit, a background worker not listed while no tmux server answers, is closed on purpose: a list of background workers alone would read as the whole fleet, and a park on a pane worker's name would count it as ended; the fleet stays "unknown, not empty", now pinned by a test. Tests: `skills/boss/test_fleet.py`.
+
 ## 0.39.0
 
 - **The concierge is retired; a question to the owner is a card (headless-workers 16, 2026-12-01).** The boss no longer starts a concierge session: `boss-lifecycle.sh spawn|claim --concierge` is refused and points at `boss-ask`; the concierge brief and `references/concierge.md` are gone, and their rules (whose question it is, one question per card, the `Codex down` answer, a merge goes to the desk) now sit in SKILL.md under P12. The `AskUserQuestion` guard denies every question but a `CONSENT:` one and names `boss-ask`; the pulse's ask wording names it too; `concierge_holding`, `fleet.concierge_of`, `boss-panes.py concierge` and the watchdog's concierge exemptions are removed. The efficiency measure still reads both refusal wordings, so older transcripts count as before.
