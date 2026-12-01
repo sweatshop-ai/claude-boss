@@ -717,6 +717,24 @@ class BackgroundWorkers(PulseCase):
         self.bg("", "idle", "j7")
         self.assertIn("IDLE NOW, yours: j7 (bg:j7)", self.stop())
 
+    def test_a_job_id_of_an_unusual_shape_is_reported_and_reaches_no_command_or_name(self):
+        self.goal(next_="- none")
+        self.bg("Bo", "idle", "j7.1")
+        self.bg("", "idle", "j:8")
+        out = self.stop()
+        self.assertIn("pm/%s.bg-workers`, line 1, 2" % TRACK, out)
+        self.assertNotIn("j7.1", out)
+        self.assertNotIn("j:8", out)
+
+    def test_with_a_refused_row_a_marked_item_is_not_handed_out_again(self):
+        self.goal(next_="- do a thing (\u2192 Bo)")
+        self.bg("Bo", "busy", "j7.1")
+        self.bg("Ada", "idle", "j1")
+        out = self.stop()
+        self.assertIn("pm/%s.bg-workers`, line 1" % TRACK, out)
+        self.assertNotIn("Dispatch NEXT", out)
+        self.assertNotIn("Spawn", out)
+
     def test_a_busy_background_worker_is_not_nudged(self):
         self.goal(next_="- do a thing (\u2192 Bo)")
         self.bg("Bo", "busy", "j7")
