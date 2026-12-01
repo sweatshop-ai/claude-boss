@@ -1,6 +1,8 @@
 # 17: A worker with a refused job id drops off the roster
 
-**Status:** open
+**Claimed by:** Bilal 2026-12-01 20:52
+
+**Status:** in-progress
 
 **Blocked by:** nothing
 
