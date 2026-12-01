@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.5
+
+- **A pane takes a session only when the whole address matches (headless-workers 07, 2026-12-02).** A session record names its pane `session:@window.%N`; the fleet matched on `%N` alone, so a boss on a second tmux server with the same config directory, the same `%N` and the same track could be taken for the owner of this server's ledger rows. `fleet.FORMAT` now asks tmux for `session:window_id.pane_id` (`Pane.key`) and `view` and `track_boss` count a record for a pane only when it names that address (a pane with no key still matches on `%N`). A record also counts for a pane when the session's process runs under the pane's process (`#{pane_pid}`), so a renamed session or a moved window keeps its workers, and a window linked into two sessions accepts both of its addresses. The second limit, a background worker not listed while no tmux server answers, is closed on purpose: a list of background workers alone would read as the whole fleet, and a park on a pane worker's name would count it as ended; the fleet stays "unknown, not empty", now pinned by a test. Tests: `skills/boss/test_fleet.py`.
+
 ## 0.39.1
 
 - **Cards count in the efficiency measure; a surviving concierge pane is kept out of the fleet (headless-workers 29, 2026-12-02).** `boss_efficiency_core` counts each `boss-ask <track> <id> ...` that succeeded as one question on its track; `--wait`, `--list`, `--withdraw`, a failed command and text that only names the command count nothing, so a track that asks only by card no longer reports zero questions. A pane that still carries `@worker_role=concierge` after the upgrade is left out of `fleet.workers()` (no ticket, no place against the cap), and `retire`/`restart` refuse it while it holds a question, as before ticket 16 (`--force` overrides); `boss-panes list` tags it `concierge`, so `--mine` leaves it out.

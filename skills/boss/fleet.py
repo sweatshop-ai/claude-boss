@@ -10,9 +10,12 @@ cannot disagree. Two rules live here and nowhere else:
                   (`tmux: "<session>:@<window>.%<pane>"`, written by Claude Code)
   who owns it     the pane's `@boss_pane` stamp, set by the boss that claimed it
 
-Both assume one tmux server for each config directory: a record names its pane by
-`%N` alone. A server that does not answer is an unknown fleet, background workers
-included.
+A record names its pane `session:@window.%N`; a pane takes a record only when the whole
+address matches, so a second tmux server on the same config directory is told apart
+unless it repeats the session name, window id and pane id alike. A server that does
+not answer is an unknown fleet, background workers included, on purpose: a list of
+them alone would read as the whole fleet, and a park on a pane worker's name would
+count that worker as ended.
 
 For a background worker, the ledger `pm/<track>.bg-workers` replaces both: its
 session is the live `kind: "bg"` record with the row's sid, and its owner is the
@@ -37,6 +40,8 @@ class Pane:
     path: str = ""
     mirror: str = ""
     role: str = ""
+    key: str = ""       # "<session>:@<window>.%<pane>", the address a session record holds
+    pid: int = 0        # the pane's own process; a session of the pane runs under it
 
 
 @dataclass
@@ -91,7 +96,8 @@ def _opt(name):
 # The one tmux format. Field order matches Pane.
 FORMAT = "\t".join(["#{pane_id}", "#{session_name}:#{window_index}.#{pane_index}",
                      _opt("@boss_pane"), "#{pane_current_command}", "#{pane_current_path}",
-                     _opt("@worker_name"), _opt("@worker_role")])
+                     _opt("@worker_name"), _opt("@worker_role"),
+                     "#{session_name}:#{window_id}.#{pane_id}", "#{pane_pid}"])
 
 STAMP = "@boss_pane"
 CONCIERGE = "concierge"      # a role tmux kept across the upgrade that retired it: no new pane gets it
@@ -121,9 +127,10 @@ class Tmux:
         out = []
         for line in raw.splitlines():
             f = line.split("\t")
-            if len(f) != 7 or not f[0].startswith("%"):
+            if len(f) not in (7, 8, 9) or not f[0].startswith("%"):
                 continue
-            out.append(Pane(*["" if v == "-" else v for v in f]))
+            out.append(Pane(*["" if v == "-" else v for v in f[:8]],
+                            pid=int(f[8]) if len(f) == 9 and f[8].isdigit() else 0))
         return out
 
     def stamp(self, pane, boss):
@@ -193,13 +200,37 @@ def _background(rows, sessions, by_pane, cfg):
     return seats
 
 
-def _by_pane(sessions):
+def _under(pid, root):
+    """True when process `pid` is `root` or runs below it."""
+    for _ in range(64):
+        if pid == root:
+            return True
+        if pid <= 1:
+            return False
+        try:
+            with open("/proc/%d/stat" % pid) as fh:
+                pid = int(fh.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return False
+    return False
+
+
+def _by_pane(sessions, panes=()):
+    """{pane id: records}, a record counting for a pane when it names one of the pane's
+    addresses (a window linked into two sessions lists one pane twice) or runs below the pane's
+    process (a renamed session or a moved window changes the address, not the process)."""
+    keys, pids = {}, {}
+    for p in panes:
+        if p.key:
+            keys.setdefault(p.id, set()).add(p.key)
+            pids.setdefault(p.id, set()).add(p.pid)
     by_pane = {}
     for r in sessions:
         # A background session has no pane, but can inherit TMUX_PANE from whatever
         # started its daemon.
         p = "" if r.get("kind") == "bg" else pane_of(r)
-        if p:
+        if p and (p not in keys or r.get("tmux") in keys[p]
+                  or any(q and _under(r.get("pid") or 0, q) for q in pids[p])):
             by_pane.setdefault(p, []).append(r)
     return by_pane
 
@@ -207,17 +238,18 @@ def _by_pane(sessions):
 def track_boss(tmux, sessions, track, cfg=None):
     """The pane of the youngest boss on a track, "" when none runs: the one the fleet gives its workers to."""
     sessions = list(sessions)
-    by_pane = _by_pane(sessions)
-    there = {p.id: by_pane[p.id] for p in tmux.panes() if p.id in by_pane}
+    panes = tmux.panes()
+    by_pane = _by_pane(sessions, panes)
+    there = {p.id: by_pane[p.id] for p in panes if p.id in by_pane}
     return max(_boss_panes(there, cfg).get(track, [(0, "")]))[1]
 
 
 def view(tmux, sessions, cfg=None):
     """Every pane with the session running in it, then every background worker."""
     sessions = list(sessions)
-    by_pane = _by_pane(sessions)
-    seats = []
     panes = tmux.panes()
+    by_pane = _by_pane(sessions, panes)
+    seats = []
     for p in panes:
         here = sorted(by_pane.get(p.id, []), key=lambda r: r.get("startedAt") or 0)
         seats.append(Seat(p, here[0] if here else None, here[1:]))

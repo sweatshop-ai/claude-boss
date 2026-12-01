@@ -322,5 +322,55 @@ class TheTmuxAdapter(unittest.TestCase):
         self.assertEqual(self.calls(), ["set-option -p -t %5 @boss_pane %1"])
 
 
+class TwoServersOneConfigDirectory(unittest.TestCase):
+    """Ticket 07: a record names its pane `session:@window.%pane`; `%N` alone repeats across servers."""
+
+    def test_a_record_of_another_server_with_the_same_pane_id_is_not_this_servers_session(self):
+        mine = fleet.Pane("%5", key="boss-a:@1.%5")
+        other = rec("s-other", "%5", "Other")          # "boss:@1.%5": another server's session
+        [seat] = fleet.view(fleet.MemoryTmux([mine]), [other])
+        self.assertIsNone(seat.session)
+
+    def test_the_record_whose_full_address_matches_is_the_session(self):
+        mine = fleet.Pane("%5", key="boss:@1.%5")
+        [seat] = fleet.view(fleet.MemoryTmux([mine]), [rec("s-wanda", "%5", "Wanda")])
+        self.assertEqual(seat.session["name"], "Wanda")
+
+    def test_a_boss_of_the_other_server_does_not_own_the_ledger_rows(self):
+        orig = boss_store.track_of
+        boss_store.track_of = lambda sid, cfg=None: "t" if sid == "s-other" else ""
+        try:
+            mine = fleet.Pane("%5", key="boss-a:@1.%5")
+            self.assertEqual(fleet.track_boss(fleet.MemoryTmux([mine]), [rec("s-other", "%5")], "t"), "")
+        finally:
+            boss_store.track_of = orig
+
+    def test_a_renamed_session_keeps_its_workers_when_the_process_sits_under_the_pane(self):
+        mine = fleet.Pane("%5", key="renamed:@1.%5", pid=os.getppid())
+        r = dict(rec("s-wanda", "%5", "Wanda"), pid=os.getpid())
+        [seat] = fleet.view(fleet.MemoryTmux([mine]), [r])
+        self.assertEqual(seat.session["name"], "Wanda")
+
+    def test_a_window_linked_into_two_sessions_accepts_both_addresses(self):
+        a = fleet.Pane("%5", key="boss:@1.%5")
+        b = fleet.Pane("%5", key="other:@1.%5")
+        seats = fleet.view(fleet.MemoryTmux([a, b]), [rec("s-wanda", "%5", "Wanda")])
+        self.assertEqual([s.session and s.session["name"] for s in seats], ["Wanda", "Wanda"])
+
+    def test_the_listing_asks_tmux_for_the_full_address(self):
+        self.assertIn("#{session_name}:#{window_id}.#{pane_id}", fleet.FORMAT)
+
+
+class NoTmuxServer(unittest.TestCase):
+    def test_the_fleet_is_unknown_even_with_a_background_worker_on_the_ledger(self):
+        # Closed, not fixed: listing the background workers alone would read as the whole fleet,
+        # and a park on a pane worker's name would then count it as ended.
+        class Down:
+            def panes(self):
+                raise fleet.TmuxUnavailable("down")
+        with self.assertRaises(fleet.TmuxUnavailable):
+            fleet.view(Down(), [{"sessionId": "b1", "kind": "bg"}])
+
+
 if __name__ == "__main__":
     unittest.main()
