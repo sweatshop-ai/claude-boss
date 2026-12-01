@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.38.8
+## 0.38.9
 
 - **The vendored session registry reads macOS (quality-pass 24, 2026-12-01).** `skills/boss/registry.py` was a copy from before cc-agent-names 0.11.0, which reads `/proc` only, so on macOS the boss saw every session as not live. It is vendored again from cc-agent-names 0.11.1 (`scripts/vendor-registry`), which asks `ps` where there is no `/proc`. The private `_stat` helper is gone from it: three tests that read a process start time now use `registry.process(pid)["start"]`.
+
+## 0.38.8
+
+- **Eight lifecycle cases of a background worker closed (headless-workers 19, 2026-12-01).** `restart bg:<jobId>` now takes the spawn lock and checks the memory floor before it stops the old worker, as a spawn does (under `--wait-idle` the lock is taken once the old worker is gone, so the wait does not hold it), and a refusal leaves the old worker running. `spawn --bg` from a boss whose track a newer boss has taken over is refused, because the fleet would give the worker to the newer boss. A folder name with a tab or a newline is refused at `spawn --bg`, and a restart of an older row holding one refuses with the worker kept; this also closes the case of a refusal naming such a folder. A brief is read once when the arguments are parsed, so a file that grows during `--wait-idle` cannot pass the size check and then outgrow it. A caller with no pane (`TMUX_PANE` unset, whether or not `TMUX` is) no longer passes the ownership check of a `bg:` command (`--force` still does). Two cases are closed in the ticket with their reasons: the name hint, assigned after the start because `--bg` ignores `--session-id`, and the brief readable in the process list, because `claude --bg` takes its prompt only as an argument.
 
 ## 0.38.7
 
