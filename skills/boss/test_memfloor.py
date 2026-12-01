@@ -96,9 +96,10 @@ class BackgroundWorkers(unittest.TestCase):
             (cfg / "pm/demo.bg-workers").write_text(
                 json.dumps({"sid": "s-bo", "jobId": "j7", "name": "Bo"}) + "\n")
             env = {"CLAUDE_CONFIG_DIR": d, "PATH": "%s:%s" % (cfg / "bin", os.environ["PATH"])}
-            with mock.patch.dict(os.environ, env):
+            # A live process's size moves between two reads: the pid stands in for it.
+            with mock.patch.dict(os.environ, env), mock.patch.object(memfloor, "rss_kb", int):
                 rss = memfloor.boss_worker_rss("%901")
-            self.assertEqual(rss, [memfloor.rss_kb(proc.pid)])
+            self.assertEqual(rss, [proc.pid])
 
 
 class Settling(unittest.TestCase):
