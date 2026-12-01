@@ -213,6 +213,21 @@ class Races(AskCase):
         self.assertEqual(self.run_ask("maple", "q1", "--wait").returncode, 2)
 
 
+class Garbled(AskCase):
+    def test_empty_values_of_the_wrong_type_are_no_answer_to_act_on(self):
+        self.ask("q1")
+        (self.dir / "q1.answer.json").write_text('{"choices": false, "text": 0}')
+        done = self.run_ask("maple", "q1", "--wait")
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertFalse((self.dir / "q1.read").exists())
+
+    def test_an_unreadable_answer_keeps_the_question_open_for_the_pulse(self):
+        self.ask("q1")
+        self.answer("q1", choices=[None])
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(ask.cards("maple"), {"q1": "open"})
+
+
 class WithdrawAndList(AskCase):
     def test_withdraw_takes_the_card_down(self):
         self.ask()

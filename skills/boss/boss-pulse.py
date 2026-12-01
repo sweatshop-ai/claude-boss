@@ -362,7 +362,9 @@ def card_wait(command):
     """Is this background command `boss-ask <track> <id> --wait` and nothing else?"""
     command = re.sub(r"(?<![^ \t])#[^\n]*\Z", "", command.strip())    # a trailing comment only
     try:
-        words = shlex.split(command)                    # a newline's next command stays a word
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)    # `q7;make` is three words
+        lex.whitespace_split, lex.commenters = True, ""
+        words = list(lex)                               # a newline's next command stays a word
     except ValueError:
         return False
     return len(words) == 4 and os.path.basename(words[0]) == "boss-ask" and "--wait" in words[1:]

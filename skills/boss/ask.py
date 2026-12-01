@@ -108,9 +108,9 @@ def read_answer(track, id):
         return None
     except (OSError, ValueError) as e:
         raise Refused("%s cannot be read: %s" % (path, e))
-    choices = answer.get("choices") or [] if isinstance(answer, dict) else None
+    choices = answer.get("choices", []) if isinstance(answer, dict) else None
     if not (isinstance(choices, list) and all(isinstance(c, str) for c in choices)
-            and isinstance(answer.get("text") or "", str)):
+            and isinstance(answer.get("text", ""), str)):
         raise Refused("%s is not an answer" % path)
     return answer
 
@@ -219,7 +219,10 @@ def cards(track, cfg=None):
     for id in ids(track, cfg):
         _, answer, read = paths(track, id, cfg)
         if not read.exists():
-            out[id] = "answered" if answer.exists() else "open"
+            try:                    # one that cannot be read is not an answer: its blocker stays due
+                out[id] = "open" if read_answer(track, id) is None else "answered"
+            except Refused:
+                out[id] = "open"
     return out
 
 

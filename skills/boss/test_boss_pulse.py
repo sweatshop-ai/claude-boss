@@ -142,7 +142,9 @@ class StuckBoss(PulseCase):
         for tasks, speaks in (([wait], True), ([quoted], True), ([wait, {"status": "running"}], False),
                               ([dict(wait, command=wait["command"] + "\nmake test")], False),
                               ([dict(wait, command=wait["command"] + "# x;make test")], False),
-                              ([dict(wait, command=wait["command"] + "; make test")], False)):
+                              ([dict(wait, command=wait["command"] + "; make test")], False),
+                              ([dict(wait, command="boss-ask --wait demo q7;make")], False),
+                              ([dict(wait, command="boss-ask --wait demo q7&&make")], False)):
             with self.subTest(tasks=tasks):
                 (self.tmp / "pm/.pulse" / (self.sid + ".json")).unlink(missing_ok=True)
                 payload = {"session_id": self.sid, "hook_event_name": "Stop",

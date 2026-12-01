@@ -171,7 +171,9 @@ shows it as a card and writes the answer beside it. The files are in
 | `<id>.read` | `boss-ask --wait` | empty: the answer has been read |
 | `<id>.withdrawn` | `boss-ask --withdraw` | the question file, renamed: the card goes, the id stays taken |
 
-A question is open while it has no answer file. Every file is put in place whole (written beside,
+A question is open while it has no answer file. The page writes an answer while it holds an
+exclusive `flock` on `<track>/.lock`, as `boss-ask` does for a withdrawal, so a question is never
+both. Every file is put in place whole (written beside,
 then linked or renamed), so a reader never sees half of one. `sid` is the asking session, whose row
 rings; `--wait` rewrites it when another session, a restarted boss, takes the wait over.
 `recommended` is there only when the asker passed `--recommend`. `<id>` is `q` and a number (`q7`),
