@@ -290,6 +290,23 @@ class ReapCandidates(unittest.TestCase):
         self.assertEqual(list(boss_store.reap_candidates(self.cfg / "nowhere")), [])
 
 
+class BackgroundLedger(unittest.TestCase):
+    """The ledger's writes live beside its reader."""
+
+    def setUp(self):
+        self.cfg = Path(tempfile.mkdtemp())
+
+    def test_rows_are_added_and_removed_by_sid(self):
+        boss_store.bg_add("demo", {"sid": "s1", "jobId": "j1"}, self.cfg)
+        boss_store.bg_add("demo", {"sid": "s2", "jobId": "j2"}, self.cfg)
+        boss_store.bg_remove("demo", "s1", self.cfg)
+        self.assertEqual(boss_store.bg_workers(self.cfg), [("demo", {"sid": "s2", "jobId": "j2"})])
+
+    def test_a_bad_track_writes_nothing(self):
+        with self.assertRaises(ValueError):
+            boss_store.bg_add("../evil", {"sid": "s1", "jobId": "j1"}, self.cfg)
+
+
 class TrackFiles(unittest.TestCase):
     """The two files of a track: named and read by the store, never interpreted."""
 

@@ -8,11 +8,18 @@
 #
 # Usage:
 #   boss-lifecycle.sh spawn <project-dir> [name-hint] [--model <name>] [--autocompact <size>] [--concierge]
+#   boss-lifecycle.sh spawn --bg <project-dir> [name-hint] [--brief <file>] [--model <name>] [--autocompact <size>]
+#   boss-lifecycle.sh retire|restart bg:<jobId> [...]   (restart takes --brief <file>)
 #   boss-lifecycle.sh claim <pane-id> [name] [--concierge]
 #   boss-lifecycle.sh retire <pane-id> [--kill] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS [--stop-shells]]
 #   boss-lifecycle.sh restart <pane-id> [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]
 #   boss-lifecycle.sh move <pane-id> <new-project-dir>
 #   boss-lifecycle.sh list [--mine]
+#
+# BACKGROUND WORKERS (`spawn --bg`) are `claude --bg` sessions: no pane, no tmux
+# stamp. Each is a line of the boss's track ledger pm/<track>.bg-workers, which
+# also says who owns it, and is addressed as bg:<jobId>. claude stop and claude rm
+# end it; `claude attach <jobId>` opens it.
 #
 # OWNERSHIP — several bosses run in parallel on this machine.
 # tmux is global: `list-panes -a` sees every pane in every session, and a %N
@@ -56,6 +63,8 @@ STOP_SHELLS=""
 EXPECT_SESSION=""
 EXPECT_LAST=""
 WAIT_IDLE=""
+BG=""
+BRIEF=""
 _args=()
 _want=""
 for _a in "$@"; do
@@ -64,6 +73,8 @@ for _a in "$@"; do
   elif [[ "$_a" == "--require-idle" ]]; then REQUIRE_IDLE=1
   elif [[ "$_a" == "--stop-shells" ]]; then STOP_SHELLS=1
   elif [[ "$_a" == "--concierge" ]]; then ROLE=concierge
+  elif [[ "$_a" == "--bg" ]]; then BG=1
+  elif [[ "$_a" == "--brief" ]]; then _want=BRIEF
   elif [[ "$_a" == "--model" ]]; then _want=MODEL
   elif [[ "$_a" == --model=* ]]; then MODEL="${_a#--model=}"
   elif [[ "$_a" == "--autocompact" ]]; then _want=AUTOCOMPACT
@@ -120,12 +131,23 @@ fi
 if [[ -n "$ROLE" && "${1:-}" != spawn && "${1:-}" != claim ]]; then
   printf '%s\n' "--concierge only applies to spawn and claim: a worker must not get AskUserQuestion" >&2; exit 1
 fi
+if [[ -n "$BG" && ( "${1:-}" != spawn || -n "$ROLE" ) ]]; then
+  printf '%s\n' "--bg only applies to spawning a worker: the concierge keeps a pane, and a background worker is addressed as bg:<jobId>" >&2; exit 1
+fi
+if [[ -n "$BRIEF" ]]; then
+  if [[ ! ( -n "$BG" || ( "${1:-}" == restart && "${2:-}" == bg:* ) ) ]]; then
+    printf '%s\n' "--brief only applies to spawn --bg and restart bg:<jobId>" >&2; exit 1
+  fi
+  if [[ ! -f "$BRIEF" || ! -r "$BRIEF" ]]; then printf 'cannot read the brief %s\n' "$BRIEF" >&2; exit 1; fi
+  BRIEF=$(cd "$(dirname "$BRIEF")" && pwd)/$(basename "$BRIEF")
+fi
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 pane_prop() { tmux display-message -p -t "$1" "$2"; }
 
 PANES_PY="$(dirname "${BASH_SOURCE[0]}")/boss-panes.py"
+BG_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/boss_bg.py"
 
 # Which session runs in a pane and which boss owns it are fleet.py's rules;
 # boss-panes.py is its command line. Fields are asked for by name, "-" if empty.
@@ -238,6 +260,7 @@ claim_pane() {
 # silently fall through to the current pane — so require a real %<digits> back.
 resolve_pane() {
   local target=$1 id owner
+  [[ "$target" != bg:* ]] || die "$target is a background worker: it has no pane to claim or move"
   id=$(pane_prop "$target" '#{pane_id}' 2>/dev/null) || true
   [[ "$id" =~ ^%[0-9]+$ ]] || die "no such pane: $target"
   [[ -n "$BOSS_PANE" && "$id" == "$BOSS_PANE" ]] && die "refusing to operate on the boss's own pane ($id)"
@@ -311,39 +334,43 @@ launch_claude() {
     die "claude did not start in $pane (current: $(pane_prop "$pane" '#{pane_current_command}'))"
 }
 
+# The memory floor: no worker limit, but never below policy.MEMORY_FLOOR_GB free. A
+# concierge is exempt: it holds the owner's questions and is the cheapest session there is.
+# The check and the launch are one step across every boss on the machine: two bosses
+# reading the same MemAvailable would both pass. The lock is held until the new worker has
+# grown to the size check estimated for it (memfloor.py settle, at most 30 s), since a starting claude has
+# taken little of it yet. One lock per user, whatever CLAUDE_CONFIG_DIR a boss runs under;
+# a spawn queued behind another boss gives up after BOSS_SPAWN_LOCK_WAIT seconds (60), inside a tool timeout.
+# Takes the lock into `memlock`, which the caller declares, and checks the floor under it.
+take_spawn_lock() {
+  local lockfile=${BOSS_SPAWN_LOCK:-} wait=${BOSS_SPAWN_LOCK_WAIT:-60}
+  if [[ -z "$lockfile" ]]; then
+    # No runtime dir: a private per-user directory, never a predictable name in a shared /tmp.
+    local lockdir=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-boss-$(id -u)}
+    mkdir -p -m 0700 "$lockdir" 2>/dev/null || true
+    [[ -d "$lockdir" && ! -L "$lockdir" && -O "$lockdir" && "$(stat -c %a "$lockdir")" == 700 ]] \
+      || die "spawn refused (lock directory $lockdir is not private to this user)"
+    lockfile=$lockdir/claude-boss-spawn-$(id -u).lock
+  fi
+  exec {memlock}>>"$lockfile" || die "spawn refused (cannot open the spawn lock $lockfile)"
+  flock -w "$wait" "$memlock" \
+    || die "spawn refused (another boss is spawning: waited $wait s for the spawn lock; try again shortly)"
+  python3 "$(dirname "${BASH_SOURCE[0]}")/memfloor.py" check --boss "$BOSS_PANE" || die "spawn refused (memory floor)"
+}
+
 cmd_spawn() {
   local dir=${1:-} hint=${2:-} memlock=
   [[ -n "$dir" ]] || die "usage: spawn <project-dir> [name-hint]"
   [[ -d "$dir" ]] || die "not a directory: $dir"
   dir=$(cd "$dir" && pwd)
+  if [[ -n "$BG" ]]; then spawn_bg "$dir" "$hint"; return; fi
 
   if [[ -n "$ROLE" ]]; then
     local live; live=$(python3 "$PANES_PY" concierge --boss "$BOSS_PANE" 2>/dev/null || true)
     if [[ -n "$live" ]]; then printf '%s\n' "$live"; return 0; fi
   fi
 
-  # The memory floor: no worker limit, but never below policy.MEMORY_FLOOR_GB free. A
-  # concierge is exempt: it holds the owner's questions and is the cheapest session there is.
-  # The check and the launch are one step across every boss on the machine: two bosses
-  # reading the same MemAvailable would both pass. The lock is held until the new worker has
-  # grown to the size check estimated for it (memfloor.py settle, at most 30 s), since a starting claude has
-  # taken little of it yet. One lock per user, whatever CLAUDE_CONFIG_DIR a boss runs under;
-  # a spawn queued behind another boss gives up after BOSS_SPAWN_LOCK_WAIT seconds (60), inside a tool timeout.
-  if [[ -z "$ROLE" ]]; then
-    local lockfile=${BOSS_SPAWN_LOCK:-} wait=${BOSS_SPAWN_LOCK_WAIT:-60}
-    if [[ -z "$lockfile" ]]; then
-      # No runtime dir: a private per-user directory, never a predictable name in a shared /tmp.
-      local lockdir=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-boss-$(id -u)}
-      mkdir -p -m 0700 "$lockdir" 2>/dev/null || true
-      [[ -d "$lockdir" && ! -L "$lockdir" && -O "$lockdir" && "$(stat -c %a "$lockdir")" == 700 ]] \
-        || die "spawn refused (lock directory $lockdir is not private to this user)"
-      lockfile=$lockdir/claude-boss-spawn-$(id -u).lock
-    fi
-    exec {memlock}>>"$lockfile" || die "spawn refused (cannot open the spawn lock $lockfile)"
-    flock -w "$wait" "$memlock" \
-      || die "spawn refused (another boss is spawning: waited $wait s for the spawn lock; try again shortly)"
-    python3 "$(dirname "${BASH_SOURCE[0]}")/memfloor.py" check --boss "$BOSS_PANE" || die "spawn refused (memory floor)"
-  fi
+  if [[ -z "$ROLE" ]]; then take_spawn_lock; fi
 
   local pane
   pane=$(tmux split-window -d -c "$dir" -P -F '#{pane_id}')
@@ -580,9 +607,227 @@ retire_default() {
   done
 }
 
+# ------------------------------------------------------------ background workers
+
+bg_py() { python3 "$BG_PY" "$@"; }
+
+# The ledger row of bg:<jobId> into BG_SID BG_TRACK BG_OWNER BG_NAME BG_DIR
+# BG_MODEL BG_AC. Fails closed, like pane_owner: tmux or the ledger unread is no
+# answer, never "unowned".
+bg_load() {
+  local job=$1 row rc=0
+  row=$(bg_py get "$job") || rc=$?
+  [[ $rc != 3 ]] || die "no background worker bg:$job in any ledger"
+  [[ $rc == 0 && -n "$row" ]] || die "cannot read bg:$job (boss_bg.py get failed); not touching it"
+  IFS=$'\t' read -r BG_SID BG_TRACK BG_OWNER BG_NAME BG_DIR BG_MODEL BG_AC <<<"$row"
+  [[ "$BG_OWNER" != "-" ]] || BG_OWNER=""
+  [[ "$BG_NAME" != "-" ]] || BG_NAME=""
+  [[ "$BG_MODEL" != "-" ]] || BG_MODEL=""
+  [[ "$BG_AC" != "-" ]] || BG_AC=""
+}
+
+bg_not_foreign() {
+  local job=$1
+  [[ -n "$BG_OWNER" && -n "$BOSS_PANE" && "$BG_OWNER" != "$BOSS_PANE" ]] || return 0
+  [[ -n "$FORCE" ]] || die "bg:$job belongs to another boss (pane $BG_OWNER, track $BG_TRACK), not you ($BOSS_PANE).
+  Ask the owner, or pass --force if they have told you to take it over."
+  printf 'WARN: --force: operating on bg:%s, owned by another boss (pane %s)\n' "$job" "$BG_OWNER" >&2
+}
+
+# One claude command, its stderr with its stdout, for the caller to show if it refuses.
+bg_claude() {
+  # shellcheck disable=SC2086  # BOSS_CLAUDE_CMD may hold arguments
+  timeout "${BOSS_BG_TIMEOUT:-90}" $CLAUDE_CMD "$@" </dev/null 2>&1
+}
+
+bg_wait_gone() {
+  local sid=$1 i
+  for ((i = 0; i <= ${BOSS_EXIT_WAIT:-30}; i++)); do
+    bg_py live "$sid" >/dev/null || return 0
+    sleep 1
+  done
+  return 1
+}
+
+# The same promises as the pane retire: never stop a turn in flight without
+# --force, and with --require-idle only a session read idle just before the stop.
+# The peer record's status stands for what the pane would show.
+bg_assert_stoppable() {
+  local job=$1 row sid st pin past over t0 first_pin
+  row=$(bg_py state "$job") || die "cannot read the state of bg:$job; not retiring"
+  IFS=$'\t' read -r sid st pin past over <<<"$row"
+  [[ -z "$EXPECT_SESSION" || "$sid" == "$EXPECT_SESSION" ]] ||
+    die "bg:$job runs session $sid, not $EXPECT_SESSION: not retiring"
+  [[ "$st" != gone ]] || return 0
+  if [[ -z "$REQUIRE_IDLE" ]]; then
+    [[ "$st" == busy ]] || return 0
+    [[ -n "$FORCE" ]] && { printf 'WARN: --force: stopping bg:%s while it is BUSY; its in-flight turn is lost\n' "$job" >&2; return 0; }
+    die "bg:$job is BUSY — a turn is in flight and stopping it now aborts that work.
+  Wait for it to go idle, or ask it to reach a stopping point first.
+  Pass --force only if the owner has said to interrupt it."
+  fi
+  if [[ -n "$WAIT_IDLE" ]] && still_busy "$st" "$over"; then
+    t0=$SECONDS first_pin=$pin
+    printf 'bg:%s is %s: retrying every %s s for up to %s s\n' "$job" "$st" "$RETRY_EVERY" "$WAIT_IDLE" >&2
+    while still_busy "$st" "$over" && (( SECONDS - t0 < WAIT_IDLE )); do
+      sleep "$(awk -v e="$RETRY_EVERY" -v l=$((WAIT_IDLE - (SECONDS - t0))) 'BEGIN { print (l < 0) ? 0 : (l < e) ? l : e }')"
+      row=$(bg_py state "$job") || die "cannot read the state of bg:$job; not retiring"
+      IFS=$'\t' read -r sid st pin past over <<<"$row"
+    done
+    # Another boss may have taken the track during the wait. Owner first, then the
+    # status again: nothing may widen the gap between that read and the stop.
+    bg_load "$job"
+    bg_not_foreign "$job"
+    row=$(bg_py state "$job") || die "cannot read the state of bg:$job; not retiring"
+    IFS=$'\t' read -r sid st pin past over <<<"$row"
+    [[ "$st" != gone ]] || return 0
+    still_busy "$st" "$over" && refuse_bg "$job" "$st" "$over" " after $WAIT_IDLE s"
+    [[ -z "$EXPECT_LAST" || "$pin" == "$EXPECT_LAST" || "$pin" == "$first_pin" ]] ||
+      die "bg:$job ran a turn during the wait (last record $pin, expected $EXPECT_LAST): --expect-last cannot hold across --wait-idle; not retiring"
+  fi
+  [[ "$EXPECT_LAST" != "-" && "$pin" != "-" || -z "$EXPECT_LAST" ]] ||
+    die "bg:$job: no pin to compare (expected $EXPECT_LAST, found $pin): not retiring"
+  [[ -z "$EXPECT_LAST" || "$pin" == "$EXPECT_LAST" ]] ||
+    die "bg:$job has new input since the check (last record $pin, expected $EXPECT_LAST): not retiring"
+  if [[ "$st" == shell ]]; then
+    still_busy "$st" "$over" && refuse_bg "$job" "$st" "$over"
+    printf 'bg:%s: its turn is over and background work is still running; --stop-shells: stopping it ends that work\n' "$job" >&2
+  elif [[ "$st" != idle ]]; then
+    die "bg:$job status is '$st', not idle: not retiring (--require-idle)"
+  fi
+}
+
+refuse_bg() {
+  local job=$1 st=$2 over=$3 after=${4:-}
+  if [[ "$st" == shell && "$over" == 1 ]]; then
+    die "bg:$job: turn over, background work still running$after: not retiring (--require-idle); a Monitor waiting on CI looks exactly like this. See claude logs $job or ask the worker; --stop-shells stops it"
+  fi
+  die "bg:$job is still $st$after: not retiring (--require-idle)"
+}
+
+cmd_bg_retire() {
+  local job=$1 out
+  bg_load "$job"
+  bg_not_foreign "$job"
+  bg_assert_stoppable "$job"
+  if ! out=$(bg_claude stop "$job"); then
+    bg_py live "$BG_SID" >/dev/null && die "claude stop $job failed, the worker is left running: $out"
+  fi
+  bg_wait_gone "$BG_SID" || die "bg:$job is still running ${BOSS_EXIT_WAIT:-30} s after claude stop; its ledger line is kept"
+  if ! out=$(bg_claude rm "$job"); then
+    [[ -n "$FORCE" ]] || die "bg:$job is stopped but claude rm refused, so its ledger line is kept: $out
+  Settle what it names and retire again; --force drops the line anyway."
+    printf 'WARN: --force: dropping the line of bg:%s although claude rm failed: %s\n' "$job" "$out" >&2
+  fi
+  bg_py remove "$BG_TRACK" "$BG_SID" || die "bg:$job is gone but its ledger line could not be removed (track $BG_TRACK)"
+}
+
+# A job this run started and cannot keep.
+bg_discard() {
+  bg_claude stop "$1" >/dev/null || true
+  bg_claude rm "$1" >/dev/null || true
+}
+
+# Start one background worker and write its line. Leaves BG_JOB and BG_STARTED
+# (its name), and BG_PID when its record showed up. No session stays
+# behind when it fails.
+launch_bg() {
+  local dir=$1 name=$2 track=$3 model=$4 ac=$5
+  local sid="" out rc=0 row n="" args i tries=${BOSS_BG_TRIES:-10}
+  # No --session-id: claude ignores it with --bg (2.1.330) and picks its own.
+  args=(--bg --model "$model" --effort "$WORKER_EFFORT_DEFAULT")
+  # One word: --disallowedTools takes several values and would swallow the prompt.
+  args+=(--disallowedTools=AskUserQuestion)
+  if [[ -n "$ac" ]]; then args+=(--autocompact "$ac"); fi
+  # claude's own job title, which its messages carry; the session name is agent-name's.
+  if [[ -n "$name" ]]; then args+=(--name "$name"); fi
+  if [[ -n "$BRIEF" ]]; then args+=(-- "$(cat "$BRIEF")"); fi
+  out=$(mktemp) || die "cannot make a temporary file"
+  # A file, not $(...): a daemon this starts would hold the pipe open. It must not
+  # hold the spawn lock either, nor pass for a session in the boss's pane.
+  (
+    if [[ -n "${memlock:-}" ]]; then exec {memlock}>&-; fi
+    cd "$dir" && exec env -u TMUX -u TMUX_PANE -u CLAUDE_CODE_SESSION_ID \
+      timeout "${BOSS_BG_TIMEOUT:-90}" $CLAUDE_CMD "${args[@]}"
+  ) </dev/null >"$out" 2>&1 || rc=$?
+  BG_JOB=$(sed 's/\x1b\[[0-9;]*m//g' "$out" | sed -nE 's/.*backgrounded[^0-9a-f]+([0-9a-f]{8}).*/\1/p' | head -n1)
+  if [[ $rc != 0 || -z "$BG_JOB" ]]; then
+    local said; said=$(head -c 600 "$out"); rm -f "$out"
+    if [[ -n "$BG_JOB" ]]; then bg_discard "$BG_JOB"; fi
+    die "claude started no background worker in $dir (exit $rc): ${said:-no output}"
+  fi
+  rm -f "$out"
+  for ((i = 1; i <= tries; i++)); do
+    # shellcheck disable=SC2086
+    sid=$(timeout "${BOSS_BG_TIMEOUT:-90}" $CLAUDE_CMD agents --json --all </dev/null 2>/dev/null | bg_py sid "$BG_JOB") && break
+    sid=""
+    (( i == tries )) || sleep 1
+  done
+  if [[ -z "$sid" ]]; then
+    bg_discard "$BG_JOB"
+    die "claude agents does not say which session job $BG_JOB is, so it could not be recorded: it was stopped again"
+  fi
+  # At once, so the naming hook finds the assignment and tells the worker that name.
+  if [[ -n "$name" ]] && command -v agent-name >/dev/null; then agent-name set "$sid" "$name" >/dev/null 2>&1 || true; fi
+  BG_PID=""
+  for ((i = 1; i <= tries; i++)); do
+    if row=$(bg_py live "$sid"); then
+      IFS=$'\t' read -r BG_PID n <<<"$row"
+      [[ "$n" == "-" ]] || break          # "-": still claude's own label
+    fi
+    (( i == tries )) || sleep 1
+  done
+  [[ -n "$BG_PID" ]] || printf 'WARN: bg:%s has no peer record yet; see claude logs %s\n' "$BG_JOB" "$BG_JOB" >&2
+  [[ "$n" != "-" ]] || n=""
+  if command -v agent-name >/dev/null; then
+    local given; given=$(agent-name get "$sid" 2>/dev/null) || given=""
+    n=${given:-$n}
+  fi
+  BG_STARTED=${n:-$name}       # empty when nothing named it; never a made-up name
+  if ! bg_py add "$track" "$sid" "$BG_JOB" "$BG_STARTED" "$dir" "$model" "$ac"; then
+    bg_discard "$BG_JOB"
+    die "cannot write the ledger of track $track: the worker just started was stopped again"
+  fi
+  if [[ -n "$name" && "$BG_STARTED" != "$name" ]]; then
+    printf 'WARN: bg:%s is %s, not the %s asked for\n' "$BG_JOB" "$BG_STARTED" "$name" >&2
+  fi
+}
+
+spawn_bg() {
+  local dir=$1 name=$2 track memlock=
+  [[ -n "$BOSS_PANE" ]] || die "spawn --bg needs a boss pane (TMUX_PANE is unset)"
+  track=$(bg_py track "$BOSS_PANE") ||
+    die "this boss has no track, so a background worker would have no ledger: boss-marker register <track> first"
+  take_spawn_lock
+  launch_bg "$dir" "$name" "$track" "${MODEL:-$WORKER_MODEL_DEFAULT}" "$AUTOCOMPACT"
+  if [[ -n "$BG_PID" ]]; then
+    python3 "$(dirname "${BASH_SOURCE[0]}")/memfloor.py" settle --boss "$BOSS_PANE" \
+      --pid "$BG_PID" --timeout "${BOSS_SPAWN_SETTLE:-30}" || true
+  fi
+  exec {memlock}>&-
+  printf 'bg:%s\t%s\n' "$BG_JOB" "${BG_STARTED:-unnamed}"
+}
+
+cmd_bg_restart() {
+  local job=$1 dir name track model ac
+  bg_load "$job"
+  bg_not_foreign "$job"
+  dir=$BG_DIR name=$BG_NAME track=$BG_TRACK model=${MODEL:-${BG_MODEL:-$WORKER_MODEL_DEFAULT}} ac=$BG_AC
+  [[ -d "$dir" ]] || die "bg:$job: its folder $dir is gone, so it could not be started again; not retiring"
+  cmd_bg_retire "$job"
+  printf 'retired bg:%s; starting %s again in %s\n' "$job" "${name:-the worker}" "$dir" >&2
+  launch_bg "$dir" "$name" "$track" "$model" "$ac"
+  printf 'restarted bg:%s as bg:%s in %s as %s\n' "$job" "$BG_JOB" "$dir" "${BG_STARTED:-an unnamed session}"
+}
+
 cmd_retire() {
   local target=${1:-} kill_flag=${2:-}
   [[ -n "$target" ]] || die "usage: retire <pane-id> [--kill]"
+  if [[ "$target" == bg:* ]]; then          # --kill has no pane to kill
+    cmd_bg_retire "${target#bg:}"
+    printf 'retired %s\n' "$target"
+    return
+  fi
   local pane; pane=$(resolve_pane "$target")
 
   if [[ $(pane_prop "$pane" '#{pane_current_command}') =~ ^(claude|node)$ ]]; then
@@ -610,6 +855,7 @@ cmd_retire() {
 cmd_restart() {
   local target=${1:-}
   [[ -n "$target" ]] || die "usage: restart <pane-id>"
+  if [[ "$target" == bg:* ]]; then cmd_bg_restart "${target#bg:}"; return; fi
   local pane dir
   pane=$(resolve_pane "$target")
   dir=$(pane_prop "$pane" '#{pane_current_path}')
@@ -677,5 +923,5 @@ case "${1:-}" in
   move)    shift; cmd_move "$@" ;;
   list)    shift; cmd_list "$@" ;;
   ctx)     shift; python3 "$PANES_PY" "$@" ;;
-  *) die "usage: $(basename "$0") {spawn <dir> [name] [--model M] [--autocompact S] [--concierge] | claim <pane> [name] [--concierge] | retire <pane> [--kill] | restart <pane> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
+  *) die "usage: $(basename "$0") {spawn <dir> [name] [--bg [--brief F]] [--model M] [--autocompact S] [--concierge] | claim <pane> [name] [--concierge] | retire <pane|bg:job> [--kill] | restart <pane|bg:job> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
 esac

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0
+
+- **Spawn, restart and retire a background worker (headless-workers 02, 2026-12-01).** `boss-lifecycle.sh spawn --bg <dir> [name-hint] [--model M] [--brief FILE]` starts a `claude --bg` worker, which has no pane, with `AskUserQuestion` disallowed and the brief as its prompt, and writes its row in `pm/<track>.bg-workers`. It must be run from the pane of the boss registered on the track. `retire bg:<jobId>` runs `claude stop` and `claude rm` and removes the row; `--require-idle` reads the session record's status instead of a pane. `restart bg:<jobId>` retires and spawns again in the same folder with the same name, model and autocompact. An untrusted folder is refused with Claude Code's own message, naming it; no trust setting is edited. Two traps of Claude Code 2.1.330: `--bg` ignores `--session-id`, so the session id is read after the start from `claude agents --json --all`; and `claude --bg --help` starts a session.
+
 ## 0.34.0
 
 - **The workers watch sees background workers (headless-workers 04, 2026-12-01).** A `claude --bg` worker has no pane, so a hung or erroring one raised nothing. `boss-workers-watch` now lists the workers of every `pm/<track>.bg-workers` ledger and reads each with `claude logs`, with or without a tmux server: `api-error`, `api-retrying`, `permission-prompt` and `frozen` as for panes, and `gone` (ledger line there, session not) in place of `at-shell`. New file `routines/boss-bg-screen.py`: `claude logs` prints the terminal stream, where words are placed by cursor moves, so deleting escape codes would glue them; it draws the stream on a grid. A run that cannot read a worker keeps an alerted condition and starts an unalerted count over.

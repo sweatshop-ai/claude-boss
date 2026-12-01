@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import boss_store  # noqa: E402
+import registry  # noqa: E402
 
 
 class PanesState(unittest.TestCase):
@@ -1134,6 +1135,356 @@ class ListAndFields(unittest.TestCase):
         self.session("s-x", "%6", "Xavi", 1000)
         self.call("claim", "%6")
         self.assertIn("set-option -p -t %6 @boss_pane %1", (self.tmp / "calls").read_text())
+
+
+# ------------------------------------------------------ background workers
+
+# `claude --bg`, `stop` and `rm` as far as the lifecycle needs them: a session is a
+# `sleep` process with a peer record of kind "bg". Every call is logged with the
+# folder it ran in and the tmux variables it saw.
+FAKE_CLAUDE = r'''#!/usr/bin/env python3
+import json, os, signal, subprocess, sys, uuid
+from pathlib import Path
+d = Path(os.environ["STUB_DIR"])
+args = sys.argv[1:]
+with open(d / "claude-calls", "a") as fh:
+    fh.write(json.dumps({"argv": args, "cwd": os.getcwd(),
+                         "tmux": [os.environ.get("TMUX"), os.environ.get("TMUX_PANE")],
+                         "sid_env": os.environ.get("CLAUDE_CODE_SESSION_ID")}) + "\n")
+recs = {p: json.loads(p.read_text()) for p in (d / "sessions").glob("*.json")}
+def of(job):
+    return [(p, r) for p, r in recs.items() if r.get("jobId") == job]
+if "--bg" in args:
+    if (d / "untrusted").exists():
+        sys.exit("Workspace not trusted. Run `claude` in %s once and accept the trust prompt, then retry." % os.getcwd())
+    sid = str(uuid.uuid4())              # as 2.1.330: --session-id is ignored with --bg
+    kid = subprocess.Popen(["sleep", "60"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, start_new_session=True)
+    stat = Path("/proc/%d/stat" % kid.pid).read_text()
+    record = d / "sessions" / ("%d.json" % kid.pid)
+    record.write_text(json.dumps(
+        {"pid": kid.pid, "sessionId": sid, "jobId": sid[:8], "kind": "bg", "status": "idle", "tmux": None,
+         "name": "Hooked", "cwd": os.getcwd(),
+         "entrypoint": "sdk-cli", "procStart": stat[stat.rindex(")") + 2:].split()[19]}))
+    if (d / "no-name").exists():         # nothing ever names it: claude's own label stays
+        record.write_text(json.dumps(dict(json.loads(record.read_text()), name="work-label", nameSource="auto")))
+    if (d / "slow-hook").exists():       # the naming hook runs after the record appears
+        record.write_text(json.dumps(dict(json.loads(record.read_text()), name="work-label", nameSource="auto")))
+        subprocess.Popen([sys.executable, "-c", """if 1:
+            import json, sys, time
+            from pathlib import Path
+            time.sleep(1.5)
+            d, record = Path(sys.argv[1]), Path(sys.argv[2])
+            rec = json.loads(record.read_text())
+            rec.pop("nameSource", None)
+            assigned = d / ("name-" + rec["sessionId"])   # an assigned name wins, as in the real hook
+            if not assigned.exists():
+                assigned.write_text("Hooked")
+            record.write_text(json.dumps(dict(rec, name=assigned.read_text())))
+        """, str(d), str(record)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, start_new_session=True)
+    print("Starting background service…\n\x1b[2mbackgrounded · %s\x1b[0m\n  claude attach %s    open in this terminal"
+          % (sid[:8], sid[:8]))
+elif args[:1] == ["agents"]:
+    print(json.dumps([] if (d / "agents-empty").exists() else
+                     [{"id": r["jobId"], "sessionId": r["sessionId"], "kind": "background"}
+                      for r in recs.values() if r.get("jobId")]))
+elif args[:1] == ["stop"]:
+    if (d / "stop-fails").exists():
+        sys.exit("could not stop")
+    for p, r in of(args[1]):
+        os.kill(r["pid"], signal.SIGKILL)
+        p.unlink()
+    print("stopped " + args[1])
+elif args[:1] == ["rm"]:
+    if (d / "rm-fails").exists():
+        sys.exit("not removing: the worktree has unpushed commits")
+    print("removed " + args[1])
+'''
+
+FAKE_AGENT_NAME = r'''#!/usr/bin/env bash
+case "$1" in
+  set) printf '%s' "$3" > "$STUB_DIR/name-$2"
+       for f in "$STUB_DIR"/sessions/*.json; do
+         grep -q "\"sessionId\": \"$2\"" "$f" && sed -i "s/\"name\": \"[^\"]*\"/\"name\": \"$3\"/" "$f"
+       done
+       echo "$3" ;;
+  get) cat "$STUB_DIR/name-$2" 2>/dev/null ;;
+  forget) rm -f "$STUB_DIR/name-$2" ;;
+esac
+'''
+
+
+class Background(unittest.TestCase):
+    "boss-lifecycle.sh with real boss-panes and fleet, a stub tmux and a fake claude on PATH."
+
+    session = ListAndFields.session
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.kids = []
+        (self.tmp / "sessions").mkdir()
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        bindir = self.tmp / "bin"
+        bindir.mkdir()
+        for name, body in (("tmux", STUB_TMUX_FLEET), ("claude", FAKE_CLAUDE), ("agent-name", FAKE_AGENT_NAME)):
+            (bindir / name).write_text(body)
+            os.chmod(bindir / name, 0o755)
+        (self.tmp / "panes").write_text("%1\tboss:0.0\t%1\tclaude\t/w/boss\t-\t-\n"
+                                        "%2\tboss:0.1\t%2\tclaude\t/w/other\t-\t-\n")
+        (self.tmp / "meminfo").write_text("MemAvailable:   %d kB\n" % (64 * 1024 * 1024))
+        self.env = dict(os.environ, PATH="%s:%s" % (bindir, os.environ["PATH"]), TMUX="stub", TMUX_PANE="%1",
+                        STUB_DIR=str(self.tmp), CLAUDE_CONFIG_DIR=str(self.tmp), CLAUDE_CODE_SESSION_ID="s-boss",
+                        BOSS_MEMINFO=str(self.tmp / "meminfo"), BOSS_SPAWN_LOCK=str(self.tmp / "spawn.lock"),
+                        BOSS_SPAWN_SETTLE="0", BOSS_EXIT_WAIT="3", BOSS_RETRY_EVERY="1")
+        self.env.pop("BOSS_CLAUDE_CMD", None)
+        self.env.pop("BOSS_WORKER_MODEL", None)
+        self.env.pop("BOSS_WORKER_EFFORT", None)
+        boss_store.register("s-boss", "alpha", cfg=self.tmp)
+        self.session("s-boss", "%1", "Lucas", 1000)
+        self.ledger = self.tmp / "pm" / "alpha.bg-workers"
+
+    def tearDown(self):
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                try:
+                    os.kill(rec["pid"], 9)
+                except ProcessLookupError:
+                    pass
+        for k in self.kids:
+            k.kill()
+            k.wait()
+        shutil.rmtree(self.tmp)
+
+    def run_it(self, *args, **env):
+        return subprocess.run(["bash", str(HERE / "boss-lifecycle.sh")] + list(args),
+                              env=dict(self.env, **env), capture_output=True, text=True, timeout=60)
+
+    def calls(self, verb=None):
+        f = self.tmp / "claude-calls"
+        out = [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+        return [c for c in out if verb is None or (verb in c["argv"] if verb == "--bg" else c["argv"][:1] == [verb])]
+
+    def rows(self):
+        return [json.loads(l) for l in self.ledger.read_text().splitlines()] if self.ledger.exists() else []
+
+    def live(self):
+        return [r for r in registry.live(self.tmp) if r.get("kind") == "bg"]
+
+    def spawn(self, *args):
+        r = self.run_it("spawn", "--bg", str(self.work), *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r, self.rows()[-1]
+
+    def set_status(self, status):
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                path.write_text(json.dumps(dict(rec, status=status)))
+
+    def test_spawn_starts_a_named_worker_with_no_pane_and_writes_its_row(self):
+        brief = self.tmp / "brief.md"
+        brief.write_text("-- take ticket 7\nand report\n")
+        r, row = self.spawn("Wanda", "--brief", str(brief))
+        call, = self.calls("--bg")
+        argv = call["argv"]
+        self.assertEqual(call["cwd"], str(self.work))
+        self.assertEqual(call["tmux"], [None, None])
+        self.assertIsNone(call["sid_env"])                       # the boss's own id is not handed down
+        self.assertEqual(argv[argv.index("--model") + 1], "opus")
+        self.assertEqual(argv[argv.index("--effort") + 1], "medium")
+        self.assertIn("--disallowedTools=AskUserQuestion", argv)  # one word: the flag would eat the prompt
+        self.assertEqual(argv[-2:], ["--", "-- take ticket 7\nand report"])
+        self.assertNotIn("--session-id", argv)
+        self.assertEqual(argv[argv.index("--name") + 1], "Wanda")
+        sid = self.live()[0]["sessionId"]                        # the id claude chose
+        self.assertEqual(self.live()[0]["name"], "Wanda")
+        self.assertEqual((row["sid"], row["jobId"], row["name"], row["cwd"], row["model"], row["role"]),
+                         (sid, sid[:8], "Wanda", str(self.work), "opus", "worker"))
+        self.assertTrue(row["spawned_at"])
+        self.assertEqual(r.stdout.strip(), "bg:%s\tWanda" % sid[:8])
+        self.assertNotIn("split-window", (self.tmp / "calls").read_text())
+
+    def test_spawn_takes_a_model_and_without_a_hint_the_hook_names_the_worker(self):
+        r, row = self.spawn("--model", "haiku")
+        argv = self.calls("--bg")[0]["argv"]
+        self.assertEqual(argv[argv.index("--model") + 1], "haiku")
+        self.assertNotIn("--", argv)                             # no brief, no prompt
+        self.assertEqual((row["model"], row["name"]), ("haiku", "Hooked"))
+
+    def test_a_hint_outlasts_a_naming_hook_that_runs_late(self):
+        (self.tmp / "slow-hook").touch()
+        r, row = self.spawn("Wanda")
+        self.assertEqual((row["name"], self.live()[0]["name"]), ("Wanda", "Wanda"))
+        self.assertNotIn("WARN", r.stderr)
+
+    def test_without_a_hint_the_late_hooks_name_is_the_one_recorded(self):
+        (self.tmp / "slow-hook").touch()
+        _, row = self.spawn()
+        self.assertEqual(row["name"], "Hooked")
+
+    def test_a_worker_nothing_named_is_restarted_without_a_made_up_name(self):
+        (self.tmp / "no-name").write_text("")
+        r = self.run_it("spawn", "--bg", str(self.work), BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        row = self.rows()[-1]
+        self.assertEqual(row["name"], "")
+        again = self.run_it("restart", "bg:" + row["jobId"], BOSS_BG_TRIES="1")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn("--name", self.calls("--bg")[-1]["argv"])
+        self.assertEqual(self.rows()[-1]["name"], "")
+
+    def test_an_untrusted_dir_is_refused_naming_it_and_nothing_is_left(self):
+        (self.tmp / "untrusted").touch()
+        r = self.run_it("spawn", "--bg", str(self.work), "Wanda")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(str(self.work), r.stderr)
+        self.assertIn("Workspace not trusted", r.stderr)
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(list(self.tmp.glob("name-*")), [])
+
+    def test_a_job_whose_session_cannot_be_read_is_stopped_again(self):
+        (self.tmp / "agents-empty").touch()
+        r = self.run_it("spawn", "--bg", str(self.work), "Wanda", BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual([c["argv"][0] for c in self.calls()][-2:], ["stop", "rm"])
+        self.assertEqual((self.rows(), self.live()), ([], []))
+
+    def test_a_boss_with_no_track_starts_nothing(self):
+        boss_store.register("s-boss", cfg=self.tmp)
+        (self.tmp / "pm" / ".boss-sessions" / "s-boss").write_text("")
+        r = self.run_it("spawn", "--bg", str(self.work))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("track", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_the_memory_floor_holds_for_a_background_worker(self):
+        (self.tmp / "meminfo").write_text("MemAvailable:   %d kB\n" % (8 * 1024 * 1024))
+        r = self.run_it("spawn", "--bg", str(self.work))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("memory floor", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_bg_is_for_spawn_and_never_for_a_concierge(self):
+        for args in (("spawn", "--bg", str(self.work), "--concierge"), ("list", "--bg")):
+            r = self.run_it(*args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn("--bg", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_ledger_that_cannot_be_written_leaves_no_session_behind(self):
+        self.ledger.mkdir()
+        r = self.run_it("spawn", "--bg", str(self.work), "Wanda")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual([c["argv"][0] for c in self.calls()][-2:], ["stop", "rm"])
+        self.assertEqual(self.live(), [])
+
+    def test_retire_stops_removes_and_drops_only_its_own_row(self):
+        _, a = self.spawn("Wanda")
+        _, b = self.spawn("Casimir")
+        r = self.run_it("retire", "bg:" + a["jobId"], "--require-idle", "--kill")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([c["argv"] for c in self.calls()][-2:], [["stop", a["jobId"]], ["rm", a["jobId"]]])
+        self.assertEqual([x["sid"] for x in self.rows()], [b["sid"]])
+        self.assertEqual([x["sessionId"] for x in self.live()], [b["sid"]])
+
+    def test_a_busy_worker_is_not_retired_without_force(self):
+        _, row = self.spawn("Wanda")
+        for status, flags in (("busy", []), ("busy", ["--require-idle"]), ("waiting", ["--require-idle"]),
+                              ("shell", ["--require-idle"])):
+            self.set_status(status)
+            r = self.run_it("retire", "bg:" + row["jobId"], *flags)
+            self.assertEqual(r.returncode, 1, (status, flags, r.stdout))
+        self.assertEqual(self.calls("stop"), [])
+        self.assertEqual(len(self.rows()), 1)
+        self.set_status("busy")
+        r = self.run_it("retire", "bg:" + row["jobId"], "--force")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows(), [])
+
+    def test_a_pin_or_session_that_does_not_match_refuses(self):
+        _, row = self.spawn("Wanda")
+        for flags in (["--expect-session", "another"], ["--expect-last", "u9"]):
+            r = self.run_it("retire", "bg:" + row["jobId"], "--require-idle", *flags)
+            self.assertEqual(r.returncode, 1, flags)
+        self.assertEqual(self.calls("stop"), [])
+        r = self.run_it("retire", "bg:" + row["jobId"], "--require-idle", "--expect-session", row["sid"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_wait_for_idle_ends_in_a_refusal_while_the_worker_stays_busy(self):
+        _, row = self.spawn("Wanda")
+        self.set_status("busy")
+        r = self.run_it("retire", "bg:" + row["jobId"], "--require-idle", "--wait-idle", "1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("after 1 s", r.stderr)
+        self.assertEqual(self.calls("stop"), [])
+
+    def test_another_bosses_worker_is_left_alone(self):
+        _, row = self.spawn("Wanda")
+        r = self.run_it("retire", "bg:" + row["jobId"], TMUX_PANE="%2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("another boss", r.stderr)
+        self.assertEqual(self.calls("stop"), [])
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_a_gone_worker_is_cleared(self):
+        _, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                os.kill(rec["pid"], 9)
+                path.unlink()
+        r = self.run_it("retire", "bg:" + row["jobId"], "--require-idle")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows(), [])
+
+    def test_a_failed_stop_or_rm_keeps_the_row(self):
+        _, row = self.spawn("Wanda")
+        (self.tmp / "stop-fails").touch()
+        r = self.run_it("retire", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual((len(self.rows()), self.calls("rm")), (1, []))
+        (self.tmp / "stop-fails").unlink()
+        (self.tmp / "rm-fails").touch()
+        r = self.run_it("retire", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("unpushed commits", r.stderr)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_an_unknown_job_is_an_error_and_claim_and_move_refuse_one(self):
+        for args in (("retire", "bg:nope"), ("restart", "bg:nope"), ("claim", "bg:nope"),
+                     ("move", "bg:nope", str(self.work))):
+            r = self.run_it(*args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn("bg:nope", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_restart_gives_a_fresh_session_the_same_name_folder_and_model(self):
+        _, old = self.spawn("Wanda", "--model", "haiku", "--autocompact", "200k")
+        r = self.run_it("restart", "bg:" + old["jobId"], "--require-idle")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        new, = self.rows()
+        self.assertNotEqual(new["sid"], old["sid"])
+        self.assertEqual((new["name"], new["cwd"], new["model"]), ("Wanda", str(self.work), "haiku"))
+        argv = self.calls("--bg")[-1]["argv"]
+        self.assertEqual(argv[argv.index("--autocompact") + 1], "200k")
+        self.assertEqual([x["sessionId"] for x in self.live()], [new["sid"]])
+        self.assertIn("bg:" + new["jobId"], r.stdout)
+        self.assertIn("Wanda", r.stdout)
+
+    def test_a_busy_worker_is_not_restarted_and_nor_is_one_whose_folder_is_gone(self):
+        _, row = self.spawn("Wanda")
+        self.set_status("busy")
+        r = self.run_it("restart", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 1)
+        self.set_status("idle")
+        shutil.rmtree(self.work)
+        r = self.run_it("restart", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.calls("stop"), [])
+        self.assertEqual(len(self.rows()), 1)
+
 
 
 class ConciergeTexts(unittest.TestCase):
