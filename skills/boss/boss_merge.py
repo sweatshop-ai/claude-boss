@@ -74,8 +74,9 @@ one of them, by its number in the order the review posted them, is given once as
 SKILL.md; `a` or `b` is a serious defect and refuses) with a ticket that is an existing `.md` file; and the PR's rounds
 that gave a verdict on this base have reached the limit of its size (1 under 100 added lines and `--sensitive no`,
 else 3; and 1 whatever the size when every file the PR changes against the pinned base is docs or a test by rule 2's
-`files_problem`, a compare that cannot be read leaving the limit of its size). The base's tip is read again after the
-PR's size, and a base that moved refuses as `base-moved`. The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
+`files_problem`). The PR's size is the added lines of the compare against the pinned base, never `gh pr view`'s, which follows
+a moving base; a compare that cannot be read refuses as `compare-failed`, and the base's tip is read again after the PR's
+head and base are checked, a base that moved refusing as `base-moved`. The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
 `rounds_out` of its `merges.jsonl` lines and in a PR comment posted before the merge (no comment, no merge). No GO
 round is written, so a later run without the flag still refuses. CI, the merge queue, the base's tip and the head pin
 are the gate's, as on every path. A waived round is not a review and is not counted. The comment is posted before
@@ -217,8 +218,8 @@ def _fix_diff_counts(rec: dict, rounds: list[Round], owner: tuple[str, int]) -> 
         # latest round at `since` ends the chain instead of leaving an older round to answer for it (ticket 24)
         at = [r for r in rounds if r.number is not None and r.number < rec["round"] and isinstance(r.record, dict)
               and r.record.get("head_sha") == rec["since"] and r.record.get("base") == rec["base"]
-              and (r.record.get("status") == "posted"
-                   or (r.record.get("status") == "post-failed" and r.record.get("verdict") == "NO-GO"))]
+              and not ((x := _valid(r, owner)) is not None
+                       and not (x["status"] == "posted" or (x["status"] == "post-failed" and x["verdict"] == "NO-GO")))]
         if not at:
             return False
         prior = _valid(max(at, key=lambda r: r.number), owner)
@@ -788,7 +789,7 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
             return refuse("serious-finding", "finding %d is class %s: it goes back to the worker" % (m.n, m.cls))
         if not (m.ticket.endswith(".md") and os.path.isfile(m.ticket)):
             return refuse("no-ticket-file", "finding %d: %s is not a .md file on disk" % (m.n, m.ticket))
-    shown = read_additions(repo, seen.number, seen.head, seen.base, io_timeout)
+    read_additions(repo, seen.number, seen.head, seen.base, io_timeout)      # the head and base it names are checked
     # `gh pr view` counts against the base as it is now, not as pinned: a base that took in part of the PR since shrinks
     # the count. Refused here, before any comment, and under --dry-run too (ticket headless-workers 14)
     tip = read_base_sha(repo, seen.base, io_timeout)
@@ -796,13 +797,13 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
         return refuse("base-moved", "%s was %s when read, %s after the PR's size; run again" % (
             seen.base, seen.base_sha[:12], tip[:12]))
     # a base moved and put back between those two reads would pass the check above with the smaller count, so the
-    # count that decides is the pinned compare's, whose answer names the commit it was counted against (ticket 24)
+    # count that decides is the pinned compare's alone, whose answer names the commit it was counted against (ticket 24)
     own = read_compare(repo, seen.base_sha, seen.head, io_timeout, OWN_STATUSES)
     if own.problem:
         return refuse(own.problem, own.note)
     if own.added is None:
         return refuse("compare-failed", "the compare against the pinned base gives no number of added lines")
-    added = max(shown, own.added)
+    added = own.added
     if added > SPLIT_PR:
         return refuse("too-large", "%d added lines: over %d is split, not merged this way" % (added, SPLIT_PR))
     limit = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS

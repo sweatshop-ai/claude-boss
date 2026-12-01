@@ -802,6 +802,21 @@ class RoundsOut(Base):
         self.no_go(3, since=OTHER, files=["a.py"])
         self.assertRefused(self.run_out(), 3, "fix-diff-needs-full-round")
 
+    def test_a_round_at_the_head_read_with_an_unknown_status_does_not_hand_the_pass_to_an_older_one(self):
+        self.gh.set_pr(additions=200)
+        self.no_go(1, head_sha=OTHER, files=["a.py"])
+        self.put(2, head_sha=OTHER, files=["a.py"], status="mystery")
+        self.no_go(3, since=OTHER, files=["a.py"])
+        self.assertRefused(self.run_out(), 3, "fix-diff-needs-full-round")
+
+    def test_a_round_that_decided_nothing_at_the_head_read_is_passed_over(self):
+        self.gh.set_pr(additions=200)
+        self.no_go(1, head_sha=OTHER, files=["a.py"])
+        self.put(2, head_sha=OTHER, files=["a.py"], status="no-verdict", verdict=None)
+        self.no_go(3, head_sha="9" * 40, files=["a.py"])        # a third review, of another head
+        self.no_go(4, since=OTHER, files=["a.py"])
+        self.assertEqual(self.run_out(dry_run=True), 0, self.err)
+
     def test_a_redacted_ticket_name_keeps_the_number_and_class(self):
         self.no_go(findings=1)
         with mock.patch.object(bm.boss_review, "redact", return_value="[redacted]"):
@@ -906,7 +921,7 @@ class RoundsOut(Base):
     def one_round_of(self, *files, additions=200, deploy=GOOD_DEPLOY, listed=None):
         """One NO-GO on a PR of `additions` lines that owns `files`."""
         self.gh.set_pr(additions=additions)
-        self.gh.configure(api=[{"raw": deploy_answer(deploy)}, listed or {"raw": compare_answer(*files)}])
+        self.gh.configure(api=[{"raw": deploy_answer(deploy)}, listed or {"raw": compare_answer(*files, additions=additions)}])
         self.no_go(1)
 
     def test_a_docs_or_tests_only_pr_has_a_limit_of_one_round(self):
@@ -943,6 +958,14 @@ class RoundsOut(Base):
         for n in (1, 2, 3):
             self.no_go(n)
         self.assertRefused(self.run_out(), 3, "too-large", "600")
+
+    def test_a_larger_count_from_pr_view_than_the_pinned_compare_does_not_refuse(self):
+        self.gh.set_pr(additions=600)       # a base rewound for the read of `gh pr view`
+        self.gh.configure(api=[{"raw": deploy_answer(GOOD_DEPLOY)},
+                               {"raw": compare_answer("src/a.py", additions=200)}])
+        for n in (1, 2, 3):
+            self.no_go(n)
+        self.assertEqual(self.run_out(dry_run=True), 0, self.err)
 
     # ------------------------------------------------- the size and the base's commit (ticket 14) ----
     def test_a_base_that_moved_while_the_size_was_read_refuses_before_anything_is_posted(self):

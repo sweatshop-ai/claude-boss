@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.1
+
+- **Two gaps of the merge gate closed (headless-workers 24, 2026-12-01).** A fix pass now picks the round at its `since` head before it holds that round to the record rules, so a latest round that is malformed, or has an unknown status, ends the chain instead of leaving an older NO-GO to answer for it. `--rounds-out` counts the PR's added lines from the compare against the pinned base, not from `gh pr view`, which follows a moving base; a compare that cannot be read refuses as `compare-failed` instead of leaving the limit of the PR's size.
+
 ## 0.37.1
 
 - **Three follow-ups of the merge gate (headless-workers 12, 13, 14, 2026-12-01).** `--rounds-out` asked three rounds of a docs- or tests-only PR of 100 lines or more (or one called sensitive), which review-by-risk gives one pass: its limit is now 1, by the gate's own classification against the pinned base; a compare that cannot be read leaves the limit of its size. A chain of fix passes was checked one round back, so a file no full round had read could count two passes later: each pass is now checked down to a full round, for a GO and for `--rounds-out`. The PR's size is read from `gh pr view`, which follows a moving base: the base's tip is read again after it, and a moved base refuses (`base-moved`) before any comment, under `--dry-run` too.
