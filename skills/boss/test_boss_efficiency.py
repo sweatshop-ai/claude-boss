@@ -242,6 +242,17 @@ class BackgroundWorkerPrompt(unittest.TestCase):
         _, wk, _ = week(c.dir)
         self.assertEqual(wk["tracks"]["alpha-x"]["tokens"]["build"], 0)
 
+    def test_a_boss_that_opens_on_a_dispatch_line_gets_no_wakeup_from_it(self):
+        c = Cfg()
+        c.goal("alpha-x")
+        c.boss("alpha-x", [], NOW - DAY, cost=1000)
+        path = next((c.dir / "projects" / "p").glob("boss*.jsonl"))
+        first = json.dumps(dict(type="user", timestamp=iso(NOW - DAY - 5), message=dict(
+            content="Boss dispatch from Kian, track alpha-x. Be the boss.")))
+        path.write_text(first + "\n" + path.read_text())
+        idx, _, _ = week(c.dir)
+        self.assertEqual(idx.worker_msgs["alpha-x"], [])
+
     def test_a_dispatch_quoted_later_in_a_session_is_not_a_spawn_prompt(self):
         c = Cfg()
         c.goal("alpha-x")
