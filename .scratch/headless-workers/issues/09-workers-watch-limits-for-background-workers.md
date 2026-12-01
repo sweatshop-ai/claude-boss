@@ -16,6 +16,13 @@ Review findings of ticket 04, left until background workers are measured (06):
 - The renderer ignores insert, delete and scroll-region sequences and gives a wide character one cell.
 - The unit's description and timeout comment, and the `fleet.py` text on `MemoryTmux`, still
   speak of tmux only.
+- A tmux pane running a program named `worker-bg` or `worker-gone` collides with the labels the
+  script gives ledger rows (PR 191 review round 2).
+- With 11 or more reads hanging at once, the shuffle can skip a worker often enough that
+  `api-retrying`, five samples in a row, is reported very late (same round). Reading workers with
+  a count not yet alerted first would settle it.
+- The test of a pane running `bg` checks the alerts only, not that `claude` was never called
+  (same round).
 
 ## Done when
 
