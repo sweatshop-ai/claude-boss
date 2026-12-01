@@ -761,6 +761,11 @@ class BackgroundWorkers(PulseCase):
         self.assertIn("Dispatch NEXT", out)
         self.assertIn("Ada", out)
 
+    def test_with_a_refused_row_an_unmarked_item_still_gets_a_spawn(self):
+        self.goal(next_="- one\n- two")
+        self.bg("Bo", "busy", "j7.1")
+        self.assertIn("Spawn", self.stop())
+
     def test_a_refused_worker_counts_against_the_team_cap(self):
         self.goal(next_="- one\n- two")
         path = self.tmp / "pm" / (TRACK + ".goal.md")
@@ -791,6 +796,7 @@ class BackgroundWorkers(PulseCase):
             "".join(json.dumps(r) + "\n" for r in self.ledger))
         out = self.stop()
         self.assertIn("lines 1, 2", out)
+        self.assertIn("remove every line named here", out)
 
     def test_a_busy_background_worker_is_not_nudged(self):
         self.goal(next_="- do a thing (\u2192 Bo)")
