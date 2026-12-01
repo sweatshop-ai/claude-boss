@@ -26,7 +26,9 @@ Output is TSV, one line per resolved pane:
 marker, worker otherwise), plus `shared-pane` when more than one live session
 names the pane, space-separated, or "-".
 
-Panes with no Claude session are omitted from it.
+Panes with no Claude session are omitted from it. A background worker has no
+pane: it shows as `bg:<jobId>` here and, in `list`, as pane `-` and coordinate
+`bg:<jobId>`.
 
     get <pane> <field>...     the named fields, tab-separated, "-" when empty;
                               an unknown field exits 2 (fields: see FIELDS)
@@ -76,7 +78,7 @@ def seats():
 def resolve():
     """(pane_id, session) for every pane a live session runs in; none without tmux."""
     try:
-        return [(s.pane.id, s.session) for s in seats() if s.session]
+        return [(s.pane.id, s.session) for s in seats() if s.session and s.pane.id]
     except fleet.TmuxUnavailable:
         return []
 
@@ -120,7 +122,8 @@ def cmd_get(pane, names):
 
 def cmd_list(boss, mine_only):
     """Columns: pane, coord, name, state, ctx, cost/turn + flags, owner tag, path.
-    The coordinate is session-qualified on purpose: pane INDEXES collide across
+    A background worker's row has pane "-" and coordinate "bg:<jobId>".
+    A pane's coordinate is session-qualified on purpose: pane INDEXES collide across
     tmux sessions, so a bare index sends the owner to the wrong terminal."""
     try:
         all_seats = seats()
@@ -151,7 +154,8 @@ def cmd_list(boss, mine_only):
             ctx_s, cost_s = "%.0f" % (ctx / 1000), "%.0f" % (cost / 1000)
         else:
             flags, name, state, ctx_s, cost_s = [], p.mirror or "-", p.command, "-", "-"
-        print("\t".join([p.id, p.coord, name, state, ctx_s + "k",
+        # A background worker has no pane: never an empty column, bash would shift the rest.
+        print("\t".join([p.id or "-", p.coord or "bg:" + s.job, name, state, ctx_s + "k",
                          cost_s + "k" + "".join(" " + f for f in flags), tag,
                          p.path + (" <- you" if tag == "self" else "")]))
         why = s.explain()
@@ -255,7 +259,7 @@ def main():
     except fleet.TmuxUnavailable:
         all_seats = []
     for seat in all_seats:
-        pane_id, rec = seat.pane.id, seat.session
+        pane_id, rec = seat.pane.id or "bg:" + seat.job, seat.session
         if not rec or (want and pane_id != want):
             continue
         ctx, cost, turns = usage(rec)

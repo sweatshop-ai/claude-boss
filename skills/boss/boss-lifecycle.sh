@@ -657,7 +657,7 @@ cmd_move() {
   printf 'moved %s to %s as %s\n' "$pane" "$dir" "$SETTLED_NAME"
 }
 
-# The roster: boss-panes.py list prints it, one row per pane, and under a pane
+# The roster: boss-panes.py list prints it, one row per pane and per background worker, and under a pane
 # that more than one live session names, a line saying who else is there.
 cmd_list() {
   local mine=""
