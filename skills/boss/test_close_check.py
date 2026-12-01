@@ -113,6 +113,18 @@ class AgainstMain(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertIn("deadbeef1", out[0])
 
+    def test_main_that_cannot_be_read_judges_nothing(self):
+        reps = close_check.reports([msg("Ticket 27 done, pushed abc1234")])
+        self.assertIsNone(close_check.check(self.work, DIR, reps))      # no origin/main yet
+
+    def test_a_status_in_backticks_is_done(self):
+        self.ticket(27, "`done`")
+        sha = self.push()
+        self.assertEqual(self.check("Ticket 27 done, pushed %s" % sha), [])
+
+    def test_not_done_is_not_a_close(self):
+        self.assertEqual(close_check.reports([msg("Ticket 27 not done yet, last commit abc1234")]), [])
+
     def test_a_ticket_with_no_file_is_said(self):
         self.ticket(27, "done")
         sha = self.push()

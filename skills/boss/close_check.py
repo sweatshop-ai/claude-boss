@@ -19,7 +19,7 @@ Report = namedtuple("Report", "key worker ticket sha")
 MESSAGE = re.compile(r"<cross-session-message\b([^>]*)>(.*?)</cross-session-message>", re.S)
 FROM_NAME = re.compile(r'\bfrom-name="([^"]*)"')
 TICKET = re.compile(r"\bticket\s*#?(\d+)\b", re.I)
-DONE = re.compile(r"\b(?:done|closed|closes)\b", re.I)
+DONE = re.compile(r"(?<!not )(?<!un)\b(?:done|closed|closes)\b", re.I)
 SHA = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
 SHA_DIGITS = re.compile(r"\b(?:commit|pushed|push|sha)\s+`?([0-9]{7,40})\b", re.I)   # an all-digit sha, only after a word that says it is one
 GIT_TIMEOUT = 3
@@ -55,7 +55,9 @@ def _git(repo, *args):
 
 def _ticket_path(repo, source, num):
     names = _git(repo, "ls-tree", "--name-only", "origin/main", source.rstrip("/") + "/")
-    for line in (names or "").splitlines():
+    if names is None:
+        raise OSError("origin/main cannot be listed")
+    for line in names.splitlines():
         stem = Path(line).name.split("-", 1)[0]
         if stem.isdigit() and int(stem) == num and line.endswith(".md"):
             return line
@@ -68,14 +70,15 @@ def _line(r, why):
 
 
 def check(repo, source, found, fetch=False):
-    """One line per report that origin/main does not bear out. `source` is the ticket folder relative to `repo`."""
+    """One line per report that origin/main does not bear out; `source` is the ticket folder relative to `repo`.
+    None when main could not be read (no origin/main, a failed git call): nothing was judged, so ask again later."""
     if not found:
         return []
     try:
         if fetch:
             _git(repo, "fetch", "-q", "origin", "main")
         if _git(repo, "rev-parse", "--verify", "-q", "origin/main") is None:
-            return []                      # nothing to compare with: say nothing rather than guess
+            return None
         lines = []
         for r in found:
             path = _ticket_path(repo, source, r.ticket)
@@ -83,9 +86,11 @@ def check(repo, source, found, fetch=False):
                 lines.append(_line(r, ["no ticket file %02d-*.md under %s" % (r.ticket, source)]))
                 continue
             why = []
-            body = _git(repo, "show", "origin/main:" + path) or ""
+            body = _git(repo, "show", "origin/main:" + path)
+            if body is None:
+                return None
             m = re.search(r"^\*\*Status:\*\*[ \t]*(\S*)", body, re.M)
-            status = m.group(1) if m else ""
+            status = m.group(1).strip("`.,;*_") if m else ""
             if status != "done":
                 why.append("Status is `%s`" % status)
             open_boxes = len(re.findall(r"^\s*[-*] \[ \]", body, re.M))
@@ -100,4 +105,4 @@ def check(repo, source, found, fetch=False):
                 lines.append(_line(r, why))
         return lines
     except (subprocess.SubprocessError, OSError):
-        return []
+        return None

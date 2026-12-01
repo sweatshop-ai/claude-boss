@@ -414,7 +414,7 @@ def render(facts, decision):
         lines.append("IDLE NOW, yours: "
                      + ", ".join("%s (%s)" % (n, c) for n, c in facts.idle[:policy.LIST_MAX]))
     lines += [_woken_line(w, facts.track) for w in facts.parks[:policy.LIST_MAX]]
-    lines += ["CLOSE: " + c for c in facts.closes[:policy.LIST_MAX]]
+    lines += ["CLOSE: " + c for c in facts.closes]
     for r in decision.overdue:
         lines.append("OVERDUE: blocker open %d min, rung %d due - %s" % (r.minutes, r.rung, r.line))
     lines += ["ANSWERED %s: `boss-ask %s %s --wait`" % (i, facts.track, i) for i in facts.answered[:3]]

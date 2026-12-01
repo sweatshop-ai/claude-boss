@@ -443,7 +443,10 @@ def reported_closes(payload, source, st):
     if not top:
         return (), ()
     rel = os.path.relpath(folder.resolve(), Path(top).resolve())
-    return tuple(close_check.check(top, rel, fresh, fetch=True)), tuple(r.key for r in fresh)
+    lines = close_check.check(top, rel, fresh, fetch=True)
+    if lines is None:
+        return (), ()                      # main could not be read: judge these again at the next Stop
+    return tuple(lines), tuple(r.key for r in fresh)
 
 
 def gate(sid):
@@ -477,6 +480,11 @@ def reset_blocks(sid):
         boss_store.update_state(sid, "pulse", lambda st: st.pop("blocks", None))
 
 
+def remember_closes(st, keys):
+    """Add the keys of the reports judged to the state, the newest 200 kept."""
+    st["closes_seen"] = (list(st.get("closes_seen") or []) + list(keys))[-200:]
+
+
 def commit(sid, now, fired, blocks=None, read=()):
     """Record that the pulse spoke. Under the store's lock, so the hour's count
     is the sum of every Stop hook that spoke, not the last writer's."""
@@ -490,7 +498,7 @@ def commit(sid, now, fired, blocks=None, read=()):
         if blocks is not None:
             st["blocks"] = blocks
         if read:
-            st["closes_seen"] = (list(st.get("closes_seen") or []) + list(read))[-200:]
+            remember_closes(st, read)
     boss_store.update_state(sid, "pulse", spoke)
 
 
@@ -579,8 +587,7 @@ def main():
         # team busy, nothing overdue
         reset_blocks(sid)
         if closes_read:                           # every report read matched: judged, never again
-            boss_store.update_state(sid, "pulse", lambda st: st.__setitem__(
-                "closes_seen", (list(st.get("closes_seen") or []) + list(closes_read))[-200:]))
+            boss_store.update_state(sid, "pulse", lambda st: remember_closes(st, closes_read))
         if short:
             return held("memory-short", idle=len(idle), unassigned=unassigned, refusal=short)
         return held("nothing-to-say", idle=len(idle), unassigned=unassigned)
