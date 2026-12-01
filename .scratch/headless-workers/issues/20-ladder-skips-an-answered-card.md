@@ -1,4 +1,4 @@
-# 17: The ladder timer posts no rung for an answered, unread card
+# 20: The ladder timer posts no rung for an answered, unread card
 
 **Status:** open
 
