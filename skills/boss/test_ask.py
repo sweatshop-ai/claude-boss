@@ -221,11 +221,27 @@ class Garbled(AskCase):
         self.assertEqual((done.returncode, done.stdout), (2, ""))
         self.assertFalse((self.dir / "q1.read").exists())
 
-    def test_an_unreadable_answer_keeps_the_question_open_for_the_pulse(self):
+    def test_an_answer_with_nothing_in_it_is_refused(self):
+        self.ask("q1")
+        (self.dir / "q1.answer.json").write_text("{}")
+        done = self.run_ask("maple", "q1", "--wait")
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertFalse((self.dir / "q1.read").exists())
+
+    def test_an_unreadable_answer_is_not_a_card(self):
         self.ask("q1")
         self.answer("q1", choices=[None])
         with mock.patch.dict(os.environ, self.env):
-            self.assertEqual(ask.cards("maple"), {"q1": "open"})
+            self.assertEqual(ask.cards("maple"), {})
+
+    def test_cards_reads_the_answer_under_the_config_it_is_given(self):
+        self.ask("q1")
+        self.answer("q1", choices=["Yes"])
+        other = Path(tempfile.mkdtemp(prefix="boss-ask-other-"))
+        self.addCleanup(shutil.rmtree, other, True)
+        env = dict(self.env, CLAUDE_CONFIG_DIR=str(other))
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(ask.cards("maple", self.cfg), {"q1": "answered"})
 
 
 class WithdrawAndList(AskCase):

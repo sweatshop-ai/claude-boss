@@ -1368,6 +1368,102 @@ class Background(unittest.TestCase):
         self.assertEqual(self.calls("stop"), [])
         self.assertEqual(len(self.rows()), 1)
 
+    def test_restart_holds_the_memory_floor_and_keeps_the_old_worker_when_it_refuses(self):
+        _, row = self.spawn("Wanda")
+        (self.tmp / "meminfo").write_text("MemAvailable:   %d kB\n" % (8 * 1024 * 1024))
+        r = self.run_it("restart", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("memory floor", r.stderr)
+        self.assertEqual((self.calls("stop"), len(self.rows())), ([], 1))
+
+    def test_restart_waits_for_the_spawn_lock_like_a_spawn(self):
+        _, row = self.spawn("Wanda")
+        lock = subprocess.Popen(["flock", str(self.tmp / "spawn.lock"), "sleep", "30"])
+        self.kids.append(lock)
+        time.sleep(0.5)
+        r = self.run_it("restart", "bg:" + row["jobId"], BOSS_SPAWN_LOCK_WAIT="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("spawn lock", r.stderr)
+        self.assertEqual((self.calls("stop"), len(self.rows())), ([], 1))
+
+    def wait_for_retry(self, proc):
+        "Block until a waiting restart has said it is retrying, i.e. it is inside the wait."
+        for line in proc.stderr:
+            if "retrying every" in line:
+                return
+        self.fail("the restart never entered the idle wait")
+
+    def test_a_wait_for_idle_does_not_hold_the_spawn_lock_while_it_waits(self):
+        _, row = self.spawn("Wanda")
+        self.set_status("busy")
+        proc = subprocess.Popen(["bash", str(HERE / "boss-lifecycle.sh"), "restart", "bg:" + row["jobId"],
+                                 "--require-idle", "--wait-idle", "20"],
+                                env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.wait_for_retry(proc)
+        got = subprocess.run(["flock", "-n", str(self.tmp / "spawn.lock"), "true"])
+        self.set_status("idle")
+        proc.communicate(timeout=60)
+        self.assertEqual((got.returncode, proc.returncode), (0, 0))
+
+    def test_a_restart_of_a_row_whose_folder_holds_a_tab_is_refused_with_the_worker_kept(self):
+        _, row = self.spawn("Wanda")
+        self.ledger.write_text(json.dumps(dict(row, cwd=str(self.work) + "\tx")) + "\n")
+        r = self.run_it("restart", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("holds a tab or a newline", r.stderr)
+        self.assertEqual(self.calls("stop"), [])
+
+    def test_a_boss_whose_track_a_newer_boss_took_over_starts_nothing(self):
+        boss_store.register("s-new", "alpha", cfg=self.tmp)
+        self.session("s-new", "%2", "Newer", 2000)
+        r = self.run_it("spawn", "--bg", str(self.work), "Wanda")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("newer boss", r.stderr)
+        self.assertEqual(self.calls(), [])
+        newer = self.run_it("spawn", "--bg", str(self.work), "Wanda", TMUX_PANE="%2")
+        self.assertEqual(newer.returncode, 0, newer.stderr)
+
+    def test_a_folder_with_a_tab_or_newline_in_its_name_is_refused_before_claude_runs(self):
+        for bad in ("tab\there", "line\nbreak"):
+            odd = self.tmp / bad
+            odd.mkdir()
+            r = self.run_it("spawn", "--bg", str(odd), "Wanda")
+            self.assertEqual(r.returncode, 1, bad)
+            self.assertIn("tab or a newline", r.stderr)
+        self.assertEqual((self.calls(), self.rows()), ([], []))
+
+    def test_a_trailing_newline_does_not_name_the_sibling_folder(self):
+        odd = Path(str(self.work) + "\n")
+        odd.mkdir()
+        r = self.run_it("spawn", "--bg", str(odd), "Wanda")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("tab or a newline", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_brief_is_read_once_so_it_cannot_grow_during_the_wait(self):
+        _, row = self.spawn("Wanda")
+        brief = self.tmp / "grow.md"
+        brief.write_text("short")
+        self.set_status("busy")
+        proc = subprocess.Popen(["bash", str(HERE / "boss-lifecycle.sh"), "restart", "bg:" + row["jobId"],
+                                 "--brief", str(brief), "--require-idle", "--wait-idle", "20"],
+                                env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.wait_for_retry(proc)
+        brief.write_text("x" * 140000)
+        self.set_status("idle")
+        out, err = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertEqual(self.calls("--bg")[-1]["argv"][-1], "short")
+
+    def test_a_session_with_tmux_set_and_no_pane_does_not_pass_for_the_owner(self):
+        _, row = self.spawn("Wanda")
+        r = self.run_it("retire", "bg:" + row["jobId"], TMUX_PANE="")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("another boss", r.stderr)
+        self.assertEqual((self.calls("stop"), len(self.rows())), ([], 1))
+        forced = self.run_it("retire", "bg:" + row["jobId"], "--force", TMUX_PANE="")
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+
     def test_a_gone_worker_is_cleared(self):
         _, row = self.spawn("Wanda")
         for path in (self.tmp / "sessions").glob("*.json"):

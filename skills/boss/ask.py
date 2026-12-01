@@ -27,12 +27,14 @@ import re
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 import boss_store
 from owner_command import needs_paste
 
 # q and a number: a blocker line names its card by this word, so it cannot be one of prose
 ID_RE = re.compile(r"q[0-9]{1,6}\Z")
+ANSWER_KEYS = {"choices", "text", "no_answer"}     # an answer says at least one of them
 TEXT_MAX = 4000
 LABEL_MAX = 80
 DESCRIPTION_MAX = 300
@@ -44,13 +46,14 @@ class Refused(Exception):
     pass
 
 
-def questions_dir(track, cfg=None):
-    return boss_store.pm_dir(cfg) / "questions" / track
+def questions_dir(track, cfg=None, pm=None):
+    """`pm`: the track directory itself, when a caller (the ladder timer) is pointed away from the default."""
+    return (Path(pm) if pm else boss_store.pm_dir(cfg)) / "questions" / track
 
 
-def paths(track, id, cfg=None):
+def paths(track, id, cfg=None, pm=None):
     """The question, answer and read-mark files of one question."""
-    d = questions_dir(track, cfg)
+    d = questions_dir(track, cfg, pm)
     return d / (id + ".json"), d / (id + ".answer.json"), d / (id + ".read")
 
 
@@ -58,8 +61,8 @@ def withdrawn_path(question):
     return question.with_suffix(".withdrawn")
 
 
-def ids(track, cfg=None):
-    return sorted(p.stem for p in questions_dir(track, cfg).glob("*.json") if ID_RE.match(p.stem))
+def ids(track, cfg=None, pm=None):
+    return sorted(p.stem for p in questions_dir(track, cfg, pm).glob("*.json") if ID_RE.match(p.stem))
 
 
 def write_whole(path, body, new=False):
@@ -99,9 +102,9 @@ def answer_line(id, answer):
     return "%s %s: %s" % (head, id, ". ".join(s for s in said if s))
 
 
-def read_answer(track, id):
+def read_answer(track, id, cfg=None, pm=None):
     """The answer, or None while there is none."""
-    path = paths(track, id)[1]
+    path = paths(track, id, cfg, pm)[1]
     try:
         answer = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -109,7 +112,7 @@ def read_answer(track, id):
     except (OSError, ValueError) as e:
         raise Refused("%s cannot be read: %s" % (path, e))
     choices = answer.get("choices", []) if isinstance(answer, dict) else None
-    if not (isinstance(choices, list) and all(isinstance(c, str) for c in choices)
+    if not (isinstance(answer, dict) and ANSWER_KEYS & answer.keys() and isinstance(choices, list) and all(isinstance(c, str) for c in choices)
             and isinstance(answer.get("text", ""), str)):
         raise Refused("%s is not an answer" % path)
     return answer
@@ -213,16 +216,16 @@ def withdraw(track, id):
             raise Refused(answered)
 
 
-def cards(track, cfg=None):
+def cards(track, cfg=None, pm=None):
     """{id: "open" | "answered"} for the questions whose answer nobody has read yet."""
     out = {}
-    for id in ids(track, cfg):
-        _, answer, read = paths(track, id, cfg)
+    for id in ids(track, cfg, pm):
+        _, answer, read = paths(track, id, cfg, pm)
         if not read.exists():
-            try:                    # one that cannot be read is not an answer: its blocker stays due
-                out[id] = "open" if read_answer(track, id) is None else "answered"
+            try:
+                out[id] = "open" if read_answer(track, id, cfg, pm) is None else "answered"
             except Refused:
-                out[id] = "open"
+                pass                # one that cannot be read is no card: its blocker is pressed again
     return out
 
 

@@ -161,18 +161,24 @@ def _who(r):
     return "%s (%s, started %s)" % (_name(r), r.get("sessionId") or "-", when)
 
 
-def _background(rows, sessions, by_pane, cfg):
-    """One seat for each ledger row `(track, row)`."""
-    if not rows:
-        return []
-    live = {r.get("sessionId"): r for r in sessions if r.get("kind") == "bg"}
+def _boss_panes(by_pane, cfg):
+    """{track: [(startedAt, pane)]} for every pane that runs a boss."""
     boss_panes = {}
-    # Youngest last, so it wins: a boss that took a track over from one still running.
     for pane, here in by_pane.items():
         for r in here:
             track = boss_store.track_of(r.get("sessionId") or "", cfg)
             if track:
                 boss_panes.setdefault(track, []).append((r.get("startedAt") or 0, pane))
+    return boss_panes
+
+
+def _background(rows, sessions, by_pane, cfg):
+    """One seat for each ledger row `(track, row)`."""
+    if not rows:
+        return []
+    live = {r.get("sessionId"): r for r in sessions if r.get("kind") == "bg"}
+    # Youngest last, so it wins: a boss that took a track over from one still running.
+    boss_panes = _boss_panes(by_pane, cfg)
     seats = []
     for track, row in rows:
         name = str(row.get("name") or "")
@@ -186,9 +192,7 @@ def _background(rows, sessions, by_pane, cfg):
     return seats
 
 
-def view(tmux, sessions, cfg=None):
-    """Every pane with the session running in it, then every background worker."""
-    sessions = list(sessions)
+def _by_pane(sessions):
     by_pane = {}
     for r in sessions:
         # A background session has no pane, but can inherit TMUX_PANE from whatever
@@ -196,6 +200,21 @@ def view(tmux, sessions, cfg=None):
         p = "" if r.get("kind") == "bg" else pane_of(r)
         if p:
             by_pane.setdefault(p, []).append(r)
+    return by_pane
+
+
+def track_boss(tmux, sessions, track, cfg=None):
+    """The pane of the youngest boss on a track, "" when none runs: the one the fleet gives its workers to."""
+    sessions = list(sessions)
+    by_pane = _by_pane(sessions)
+    there = {p.id: by_pane[p.id] for p in tmux.panes() if p.id in by_pane}
+    return max(_boss_panes(there, cfg).get(track, [(0, "")]))[1]
+
+
+def view(tmux, sessions, cfg=None):
+    """Every pane with the session running in it, then every background worker."""
+    sessions = list(sessions)
+    by_pane = _by_pane(sessions)
     seats = []
     panes = tmux.panes()
     for p in panes:
