@@ -79,13 +79,17 @@ def coordinate(seat):
 
 def called(seat):
     """What the boss calls this worker, and what `boss-park` takes: its name; without one,
-    a background worker's jobId (`bg:<jobId>` has a colon, which a park refuses)."""
-    return seat.session.get("name") or seat.job or seat.pane.coord
+    a background worker's jobId (`bg:<jobId>` has a colon, which a park refuses), when that is
+    a name a park takes. A worker with neither has no name: "" (it is counted, not named)."""
+    job = seat.job if park.TARGET_RE.match(seat.job) else ""
+    return seat.session.get("name") or job or seat.pane.coord
 
 
 def team(sid):
     """This boss's live workers: (the idle ones as (name, coordinate), how many in all,
-    the names of all of them, None when the roster cannot be read).
+    the names of all of them, None when the roster cannot be read, the ledger lines whose job
+    id is refused). A worker whose job id is refused keeps its place: it is counted and goes by
+    its name, and only its id is left out of every command.
 
     The concierge is not one: it sits idle by design, and no ticket is for it.
 
@@ -98,20 +102,27 @@ def team(sid):
     try:
         seats = fleet.view(fleet.Tmux(timeout=3), registry.live(boss_store.config_dir()))
     except fleet.TmuxUnavailable:
-        return [], 0, None
+        return [], 0, None, ()
     me = fleet.seat_of(seats, sid=sid)
     if not me:
-        return [], 0, None
-    idle, size, names = [], 0, []
+        return [], 0, None, ()
+    idle, size, names, refused = [], 0, [], set()
+    track = boss_store.track_of(sid)
+    # Every seat of the boss, its concierge too; a pane shared by two bosses holds two ledgers.
+    for seat in fleet.owned(seats, me.pane.id):
+        if seat.track == track:
+            refused.update(seat.refused)
     for seat in fleet.workers(seats, me.pane.id):
         if not seat.session:
             continue
         size += 1
         name = called(seat)
+        if not name:
+            continue
         names.append(name)
         if (seat.session.get("status") or "") == "idle":
             idle.append((name, coordinate(seat)))
-    return idle, size, names
+    return idle, size, names, tuple(sorted(refused))
 
 
 def worker_statuses(sid):
@@ -516,7 +527,7 @@ def main():
     if question_pending(sid):
         return held("open-question")
 
-    idle, size, names = team(sid)
+    idle, size, names, refused = team(sid)
     fired = dict(st.get("rungs") or {})
     tracker_text = boss_store.read_tracker(track)  # once per Stop, both consumers share it
     cards = ask.cards(track)
@@ -530,14 +541,13 @@ def main():
         draw_graph(track)
     idle, woken, parked = woken_parks(sid, track, idle, done, tracker_text)
     cap, cap_reason = objective.workers_cap(body) or (None, "")
-    refused = tuple(boss_store.bg_refused(track))
     facts = pulse.Facts(
         track=track, idle=idle, size=size, rungs=rungs, fired=fired,
         blockers=blockers, decided=decided, source=source, ready=ready, broken=broken,
         outcome=objective.section(body, "Outcome"), unmet=objective.unmet(body),
         next_items=objective.next_items(body), parks=woken, parked=parked,
         answered=answered,
-        workers=None if names is None or refused else tuple(names), cap=cap, cap_reason=cap_reason,
+        workers=None if names is None else tuple(names), cap=cap, cap_reason=cap_reason,
         refused=refused)
     if pulse.spawn_wanted(facts) > 0:
         facts = facts._replace(memshort=memory_short(sid))   # one meminfo read, only when a spawn may follow
