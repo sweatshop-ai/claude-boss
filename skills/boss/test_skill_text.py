@@ -65,7 +65,8 @@ class MergeRule(unittest.TestCase):
 
     RULE = ("The merge rule: a Codex GO on the head that merges may merge; a GO that is not Codex's (a "
             "provisional fallback review, or the owner's merge on tests alone) may merge only on a branch "
-            "the repo marks non-deploying, which `boss_merge.py` decides; anything else does not merge.")
+            "the repo marks non-deploying, which `boss_merge.py` decides; anything else does not merge, except a NO-GO "
+            "through the gate's `--rounds-out`.")
 
     def test_the_old_absolute_sentences_are_gone(self):
         text = flat()
@@ -127,6 +128,19 @@ class MergeGate(unittest.TestCase):
 
     def test_the_hard_rule_is_named(self):
         self.assertEqual(self.section().count("`PR merge outside boss_merge`"), 1)
+
+
+class RoundsOut(unittest.TestCase):
+    """headless-workers 08: the boss merges a run-out PR through the gate, never by hand."""
+
+    def test_the_boss_and_the_dispatch_name_the_flag_and_forbid_the_hand_merge(self):
+        text = flat()
+        self.assertIn("the boss merges through the gate, never with `gh pr merge`", text)
+        self.assertIn("--rounds-out --sensitive yes|no --minor 1:c=TICKET.md", text)
+        self.assertIn("> with your class (a to d): I merge through the gate with `--rounds-out`, or send it back. "
+                      "> Neither of us runs `gh pr merge`.", text)
+        self.assertIn("I merge it with the gate's `--rounds-out`, never `gh pr merge`", text)
+        self.assertNotIn("unless an open finding is of class a. ", text)
 
 
 class CodexDownChoice(unittest.TestCase):

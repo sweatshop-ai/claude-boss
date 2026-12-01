@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The merge gate (ticket 04): check the review record of one PR and merge it only if the record allows it.
 
-    boss_merge.py --repo OWNER/REPO --pr N [--dry-run] [--test-only-since SHA | --merged-base-since SHA]   the command
-    merge(repo, pr, dry_run=False, since=None, merged_since=None) -> int      the same, returning the exit code
+    boss_merge.py --repo OWNER/REPO --pr N [--dry-run] [--test-only-since SHA | --merged-base-since SHA
+                  | --rounds-out --sensitive yes|no --minor N:c|d=TICKET.md ...]                          the command
+    merge(repo, pr, dry_run=False, since=None, merged_since=None, rounds_out=False, minor=None, sensitive=None)
     decide(rounds, head, base, non_deploying, owner) -> Decision      the rule, pure
     read_rounds(pr_dir) -> list[Round]            the PR's round<NN>.json files, as 02 wrote them
     read_deploy(repo, base) -> Deploy             the repo's own list of branches that do not deploy
@@ -12,11 +13,11 @@ Exit codes:
     0 merged (under --dry-run: would be allowed)
     2 usage, the PR is not the one asked for, or it is not open
     3 refused: no usable GO on the live head (none, a NO-GO, a record that cannot be read, or a provisional
-      or waived GO that a later round supersedes), or `ci-not-green`: the head's check runs are not all completed
+      or waived GO that a later round supersedes), a condition of `--rounds-out` that does not hold, or `ci-not-green`: the head's check runs are not all completed
       and green (none, one queued, running or red, more than listed, a `required_checks` name missing, or no read)
-    4 refused: a provisional or waived GO on a branch not listed as non-deploying
+    4 refused: a provisional or waived GO, or `--rounds-out`, on a branch not listed as non-deploying
     5 `gh pr merge` failed, or the check after it did (not merged, base changed, unverified), or the line that
-      announces the merge could not be written (nothing merged then)
+      announces the merge, or the `--rounds-out` comment, could not be written (nothing merged then)
     7 a `gh` read failed, or the PR's lock could not be taken
 
 The CI condition holds on every path, whatever the round (ticket merge-flow 03): once the record allows the merge,
@@ -62,6 +63,18 @@ complete and green. The GO is still required: no round on file is no merge. Docs
 `CHANGELOG.md` and `docs/*.md`, never a file an agent acts on (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, or anything under
 a `skills`, `commands`, `agents`, `hooks`, `.claude` or `.github` directory). A waived GO does not qualify. The reason
 of a merge is `provisional-go-docs-tests-only`.
+
+`--rounds-out` (headless-workers 08) is the owner's rule that on a base that deploys nothing a PR whose review rounds
+have run out merges with its open findings filed as tickets. It is looked at only when the live head's deciding round
+is a posted NO-GO (any other answer for the head stands; a GO merges as it always did), and it holds only if: the base
+is listed in `non_deploying`; no NO-GO stands above that round; the record counts the round's `FINDING:` lines; every
+one of them, by its number in the order the review posted them, is given once as `--minor N:c|d=TICKET.md` (classes of
+SKILL.md; `a` or `b` is a serious defect and refuses) with a ticket that is an existing `.md` file; and the PR's rounds
+that gave a verdict on this base have reached the limit of its size (1 under 100 added lines and `--sensitive no`,
+else 3). The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
+`rounds_out` of its `merges.jsonl` lines and in a PR comment posted before the merge (no comment, no merge). No GO
+round is written, so a later run without the flag still refuses. CI, the merge queue, the base's tip and the head pin
+are the gate's, as on every path. The reason of a merge is `rounds-out-minor`.
 """
 from __future__ import annotations
 
@@ -101,6 +114,10 @@ VERDICTS = ("GO", "NO-GO", None)
 STATUSES = ("posted", "head-moved", "no-verdict", "post-failed", "list-failed")
 NOT_A_REVIEW = ("head-moved", "no-verdict", "list-failed")      # rounds that decide nothing
 
+ROUNDS_OUT_REASON = "rounds-out-minor"
+SMALL_PR, SMALL_ROUNDS, ROUNDS = 100, 1, 3      # SKILL.md "How many rounds": added lines, and the rounds allowed
+
+_MINOR = re.compile(r"([0-9]{1,4}):([a-d])=(.+)")     # --minor: the finding's number, its class, its ticket
 _ROUND_FILE = re.compile(r"round([0-9]+)\.json")
 _SINCE = re.compile(r"[0-9a-f]{40}")        # goes into an endpoint: nothing but a full lowercase SHA-1
 
@@ -687,11 +704,101 @@ def merged_base(rounds: list[Round], since: str, seen: Pr, deploy: Deploy, owner
     return Decision(EXIT_MERGED, got.reason + "-merged-base", got.round, got.kind), ""
 
 
+# ------------------------------------------------------------- the rounds run out ----
+class Minor(NamedTuple):
+    n: int          # the finding's number in the round, from 1
+    cls: str        # the boss's class for it
+    ticket: str     # the file the finding is filed in
+
+
+def parse_minor(items: list[str]) -> list[Minor]:
+    found = []
+    for item in items:
+        m = _MINOR.fullmatch(item) if isinstance(item, str) else None
+        if m is None:
+            raise ValueError("--minor must be N:CLASS=TICKET.md with a class of a to d: %r" % (item,))
+        found.append(Minor(int(m.group(1)), m.group(2), os.path.abspath(m.group(3))))
+    return found
+
+
+def read_additions(repo: str, pr: int, io_timeout: float) -> int:
+    data = _gh_json(["pr", "view", str(pr), "--repo", repo, "--json", "additions"], io_timeout)
+    added = data.get("additions")
+    if type(added) is not int or added < 0:
+        raise GhRead("gh pr view gave no number of added lines")
+    return added
+
+
+def rounds_out_rule(rounds: list[Round], got: Decision, seen: Pr, deploy: Deploy, owner: tuple[str, int],
+                    minor: list[Minor], sensitive: bool, repo: str,
+                    io_timeout: float) -> tuple[Decision, str, dict | None]:
+    """`--rounds-out` for a live head whose deciding round `got` is a posted NO-GO: the decision, a note for the
+    refusal line, and on a yes what to record. Raises GhRead when the PR's size cannot be read."""
+    def refuse(reason: str, note: str, code: int = EXIT_REFUSED) -> tuple[Decision, str, None]:
+        return Decision(code, reason, got.round, got.kind), note, None
+
+    if seen.base not in deploy.non_deploying:
+        return refuse("deploying-base", "deploy list %s; a NO-GO merges only where nothing deploys" % deploy.state,
+                      EXIT_DEPLOYING)
+    no = no_go_above(rounds, got.round, owner)
+    if no is not None:
+        return refuse("no-go-above", "round %d says NO-GO too" % no)
+    findings = next(r.record for r in rounds if r.number == got.round).get("findings")
+    if not findings:
+        return refuse("findings-unknown", "round %d counts no FINDING line, so nothing can be called minor" % got.round)
+    numbers = [m.n for m in minor]
+    if len(set(numbers)) != len(numbers) or not all(1 <= n <= findings for n in numbers):
+        return refuse("wrong-findings", "round %d has findings 1 to %d, each given once" % (got.round, findings))
+    missing = findings - len(numbers)
+    if missing:
+        first = next(n for n in range(1, findings + 1) if n not in numbers)
+        return refuse("finding-without-ticket", "round %d: %d without a --minor, the first is finding %d" % (
+            got.round, missing, first))
+    for m in sorted(minor):
+        if m.cls in ("a", "b"):
+            return refuse("serious-finding", "finding %d is class %s: it goes back to the worker" % (m.n, m.cls))
+        if not (m.ticket.endswith(".md") and os.path.isfile(m.ticket)):
+            return refuse("no-ticket-file", "finding %d: %s is not a .md file on disk" % (m.n, m.ticket))
+    added = read_additions(repo, seen.number, io_timeout)
+    limit = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS
+    done = sum(1 for r in rounds if (rec := _valid(r, owner)) is not None and rec["base"] == seen.base
+               and rec["verdict"] is not None and rec["status"] not in NOT_A_REVIEW)
+    if done < limit:
+        return refuse("rounds-left", "%d of %d rounds used (%d added lines, sensitive %s)" % (
+            done, limit, added, "yes" if sensitive else "no"))
+    call = {"findings": [{"n": m.n, "class": m.cls, "ticket": m.ticket} for m in sorted(minor)],
+            "sensitive": sensitive, "added": added, "rounds": done, "limit": limit}
+    return Decision(EXIT_MERGED, ROUNDS_OUT_REASON, got.round, got.kind), "", call
+
+
+def post_rounds_out(repo: str, pr: int, head: str, number: int, call: dict, io_timeout: float) -> bool:
+    """The PR comment that records the class call, before the merge: ticket file names only, redacted."""
+    lines = "\n".join("finding %d: class %s, ticket %s" % (f["n"], f["class"], os.path.basename(f["ticket"]))
+                      for f in call["findings"])
+    try:
+        listed = boss_review.redact(lines)
+    except OSError as exc:
+        _say("the comment cannot be made safe to publish: %s" % exc)
+        return False
+    body = ("Merge with the review rounds run out: round %d is a NO-GO on %s (%d of %d rounds, %d added lines, "
+            "sensitive %s). The boss calls every open finding minor:\n\n%s" % (
+                number, head, call["rounds"], call["limit"], call["added"], "yes" if call["sensitive"] else "no",
+                "\n".join("    " + boss_review._written_out(line) for line in listed.split("\n"))))
+    run = boss_review._spawn(["gh", "pr", "comment", str(pr), "--repo", repo, "--body", body], io_timeout)
+    if run.timed_out or run.code != 0:
+        _say("the comment was not posted: %s" % ("ran past %ss" % io_timeout if run.timed_out
+                                                 else run.err.strip()[-300:]))
+        return False
+    return True
+
+
 def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None, merged_since: str | None = None,
+          rounds_out: bool = False, minor: list[str] | None = None, sensitive: bool | None = None,
           io_timeout: float = policy.REVIEW_IO_TIMEOUT) -> int:
-    """Check, then merge. Raises ValueError for a `repo`, `pr` or `since` that is not a plain one (the command says
+    """Check, then merge. Raises ValueError for a `repo`, `pr`, `since` or `--rounds-out` flag that is not a plain one (the command says
     exit 2). `since` is the head of the last GO, for the test-only exception; `merged_since` is the same for the merge-of-base one,
-    and the two are not given together."""
+    and the two are not given together.
+    `rounds_out` takes `minor` (the `--minor` items) and `sensitive`, and neither of those two."""
     key = boss_review.repo_key(repo)
     if type(pr) is not int or pr < 1:
         raise ValueError("pr must be a positive integer: %r" % (pr,))
@@ -706,6 +813,15 @@ def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None
         raise ValueError("--test-only-since and --merged-base-since are not given together")
     if since is not None or merged_since is not None:
         line["since"] = since or merged_since
+    if rounds_out:
+        if not minor or type(sensitive) is not bool:
+            raise ValueError("--rounds-out needs --sensitive yes|no and one --minor per open finding")
+        if since is not None or merged_since is not None:
+            raise ValueError("--rounds-out is not given with --test-only-since or --merged-base-since")
+    elif minor or sensitive is not None:
+        raise ValueError("--minor and --sensitive go with --rounds-out")
+    calls = parse_minor(minor or [])
+    call = None         # the class call of a --rounds-out that holds
 
     def finish(code: int, reason: str, decision: str, note: str = "") -> int:
         line.update(decision=decision, exit=code, reason=reason)
@@ -752,6 +868,16 @@ def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None
             got, note = test_only(everything, since, seen, deploy, (key, pr), repo, io_timeout)
         if merged_since is not None and got.reason == "no-round":
             got, note = merged_base(everything, merged_since, seen, deploy, (key, pr), repo, io_timeout)
+        if rounds_out and got.reason == "no-go":
+            try:
+                got, note, call = rounds_out_rule(everything, got, seen, deploy, (key, pr), calls, sensitive, repo,
+                                                  io_timeout)
+            except GhRead as exc:
+                return finish(EXIT_GH_READ, "gh-read-failed", "refused", str(exc))
+            if call:
+                line["rounds_out"] = call
+        elif rounds_out and got.exit != EXIT_MERGED:
+            note = "; ".join(filter(None, (note, "--rounds-out needs a posted NO-GO on the live head")))
         line.update(round=got.round, kind=got.kind)
         if got.exit == EXIT_DEPLOYING and deploy.state == "missing":
             note += "; " + MISSING_DEPLOY_HINT % (seen.base, json.dumps({"version": 1, "non_deploying": [seen.base]}))
@@ -781,6 +907,8 @@ def merge(repo: str, pr: int, *, dry_run: bool = False, since: str | None = None
         # the intent first: a merge that GitHub accepted and a crash then hid would leave no line at all; no line, no merge
         if not _log(dict(line, decision="merging", reason=got.reason)):
             return finish(EXIT_MERGE_FAILED, "log-failed", "refused", "nothing merged")
+        if call and not post_rounds_out(repo, pr, seen.head, got.round, call, io_timeout):
+            return finish(EXIT_MERGE_FAILED, "comment-failed", "refused", "nothing merged")
         run = boss_review._spawn(["gh", "pr", "merge", str(pr), "--repo", repo, "--merge",
                                   "--match-head-commit", seen.head], io_timeout)
     finally:
@@ -824,7 +952,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="boss_merge.py",
         description="Merge one PR if its review record allows it. Exit 0: merged (or allowed, with --dry-run). "
                     "2: usage, wrong PR, or the PR is not open. 3: no usable GO on the live head. 4: a provisional "
-                    "or waived GO on a branch not listed as non-deploying. 5: the merge or the check after it "
+                    "or waived GO, or --rounds-out, on a branch not listed as non-deploying. 5: the merge or the check after it "
                     "failed. 7: a gh read failed.")
     ap.add_argument("--repo", metavar="OWNER/REPO", required=True, help="never inferred from the directory")
     ap.add_argument("--pr", type=boss_review._pr_number, metavar="N", required=True)
@@ -835,9 +963,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--merged-base-since", metavar="SHA", dest="merged_since",
                     help="the head of the last GO: allow the merge if the live head is that head plus a merge of the "
                          "base branch that changes none of the PR's own files (40 lowercase hex digits)")
+    ap.add_argument("--rounds-out", action="store_true",
+                    help="the review rounds have run out: allow a NO-GO on the live head, on a non-deploying base, "
+                         "when every finding is given as --minor and the PR's size limit of rounds is reached")
+    ap.add_argument("--minor", action="append", metavar="N:CLASS=TICKET.md",
+                    help="with --rounds-out, once per finding: its number, your class (c or d), its ticket file")
+    ap.add_argument("--sensitive", choices=("yes", "no"),
+                    help="with --rounds-out: whether the PR is sensitive (SKILL.md), which sets the limit")
     args = ap.parse_args(argv)
     try:
-        return merge(args.repo, args.pr, dry_run=args.dry_run, since=args.since, merged_since=args.merged_since)
+        return merge(args.repo, args.pr, dry_run=args.dry_run, since=args.since, merged_since=args.merged_since,
+                     rounds_out=args.rounds_out, minor=args.minor,
+                     sensitive=None if args.sensitive is None else args.sensitive == "yes")
     except ValueError as exc:
         _say(str(exc))
         return EXIT_USAGE
