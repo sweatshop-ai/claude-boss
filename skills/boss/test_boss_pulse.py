@@ -220,7 +220,7 @@ class Frontier(PulseCase):
             spec = importlib.util.spec_from_file_location("pulse_%d" % time.monotonic_ns(), str(PULSE))
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            mod.team = lambda sid: (idle, size, [n for n, _ in idle] if names is None else names, ())
+            mod.team = lambda sid: (idle, size, [n for n, _ in idle] if names is None else names, (), False)
             mod.concierge_holding = lambda sid: holding
             mod.worker_statuses = lambda sid: dict(statuses or {})
             mod.memory_short = lambda sid: memshort
@@ -633,7 +633,7 @@ class Frontier(PulseCase):
         from unittest import mock
         with mock.patch.object(mod.fleet, "Tmux", lambda timeout=3: tmux), \
                 mock.patch.object(mod.registry, "live", lambda cfg=None: rows):
-            self.assertEqual(mod.team("boss"), ([("Wanda", "b:0.1")], 1, ["Wanda"], ()))
+            self.assertEqual(mod.team("boss"), ([("Wanda", "b:0.1")], 1, ["Wanda"], (), False))
 
     def test_more_idle_workers_than_tickets_stops_at_the_frontier(self):
         (self.issues / "01-x.md").write_text(ticket("01", "API"))
@@ -814,7 +814,12 @@ class BackgroundWorkers(PulseCase):
         self.assertNotIn("Dispatch NEXT", out)
         self.assertNotIn("Spawn", out)
 
-    def test_a_sid_with_more_lines_than_the_list_holds_is_named_whole(self):
+    def test_with_a_nameless_refused_worker_an_unmarked_item_still_gets_a_spawn(self):
+        self.goal(next_="- one\n- two")
+        self.bg("", "busy", "j7.1")
+        self.assertIn("Spawn", self.stop())
+
+    def test_a_worker_with_more_lines_than_the_list_holds_is_named_whole(self):
         self.goal(next_="- none")
         self.bg("Bo", "busy", "old")
         for i in range(14):
