@@ -2,7 +2,7 @@
 
 **Claimed by:** Bodhi 2026-12-01 22:28
 
-**Status:** in-progress
+**Status:** done (PR 205, merge 9235d3c, 0.38.8)
 
 **Blocked by:** 02
 
