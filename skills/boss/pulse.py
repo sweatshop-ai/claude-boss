@@ -13,6 +13,7 @@ actions, in the order the boss is told to take them:
 
     ask             put the open blocker to the owner
     fix-graph       the ticket graph is broken; nothing is dispatched from it
+    fix-ledger      a ledger row of a background worker is refused for its job id
     wake            an idle worker's park is over or expired: dispatch, re-park or retire it
     dispatch-ready  one READY ticket per idle worker
     spawn n         n more workers for the READY tickets left over
@@ -53,11 +54,12 @@ FRONTIER_PY = Path(__file__).resolve().parent.parent / "hand-to-boss" / "frontie
 # parked: the idle workers whose park still holds, as Woken with state `waiting`.
 # memshort: why a spawn would be refused now (memfloor.refusal), "" when it would fit.
 # answered: ids of question cards the owner has answered and nobody has read.
+# refused: line numbers of the track's background-worker ledger refused for their job id.
 Facts = namedtuple(
     "Facts",
     "track idle size rungs fired blockers source ready broken outcome unmet next_items decided"
-    " parks workers cap cap_reason parked memshort answered",
-    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", ()))
+    " parks workers cap cap_reason parked memshort answered refused",
+    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", (), ()))
 # An idle worker's park that no longer holds: state `over` (its event happened) or `expired`.
 Woken = namedtuple("Woken", "worker event state minutes")
 # A blocker line whose rung has come due: key into `fired`, the rung, minutes
@@ -169,7 +171,8 @@ def decide(facts):
         retire = spawn_wanted(facts) if longest_parked(facts) else 0
         spawn = spawn_next = 0
     if (not facts.idle and not facts.rungs and not facts.blockers and not facts.broken
-            and not facts.parks and not facts.answered and spawn <= 0 and spawn_next <= 0 and not retire):
+            and not facts.parks and not facts.answered and not facts.refused
+            and spawn <= 0 and spawn_next <= 0 and not retire):
         return None                               # team busy, nothing overdue
     overdue = list(facts.rungs[:3])
     fired = dict(facts.fired)
@@ -180,6 +183,8 @@ def decide(facts):
         actions.append(Action("read-answer"))
     if facts.blockers:
         actions.append(Action("ask"))
+    if facts.refused:
+        actions.append(Action("fix-ledger"))
     if facts.broken:
         actions.append(Action("fix-graph"))
     else:
@@ -238,6 +243,14 @@ def _read_answer(facts, action):
 def _fix_graph(facts, action):
     return ("Fix the ticket graph before dispatching from it: "
             "`python3 %s %s` names what is wrong." % (FRONTIER_PY, facts.source))
+
+
+def _fix_ledger(facts, action):
+    return ("Fix the ledger `pm/%s.bg-workers`, line %s: a job id there is not a plain word "
+            "(letters, digits, `_` and `-`, at most 40 characters, starting with a letter or "
+            "digit), so that worker is not listed, parked or retired: it may still be running "
+            "(`claude agents --json`), so see to it by hand, then remove the line." % (
+                facts.track, ", ".join(map(str, facts.refused[:policy.LIST_MAX]))))
 
 
 def _woken_line(w, track):
@@ -323,7 +336,8 @@ def _run_rung(facts, action):
     return 'Run the due rung: `boss-alert %d "<one action, where, what it costs>"`.' % action.n
 
 
-SAY = {"read-answer": _read_answer, "ask": _ask, "fix-graph": _fix_graph, "wake": _wake, "dispatch-ready": _dispatch_ready,
+SAY = {"read-answer": _read_answer, "ask": _ask, "fix-graph": _fix_graph, "fix-ledger": _fix_ledger,
+       "wake": _wake, "dispatch-ready": _dispatch_ready,
        "spawn": _spawn, "retire-parked": _retire_parked, "dispatch-next": _dispatch_next,
        "spawn-next": _spawn_next, "refill-next": _refill_next, "retire": _retire,
        "run-rung": _run_rung}

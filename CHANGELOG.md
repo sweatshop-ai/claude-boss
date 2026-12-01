@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.2
+
+- **A job id of an unusual shape is refused and reported (headless-workers 10, 2026-12-01).** The ledger took any non-empty job id: one such as `j7.1` got no retire command of its own in the pulse's advice, and a nameless worker whose id held a colon or ran over 40 characters was called by a name `boss-park` refuses. A ledger row now counts only when its job id is letters, digits, `_` and `-`, at most 40, starting with a letter or digit. Such a worker is not listed, and the pulse says which line of `pm/<track>.bg-workers` to fix, without repeating the id.
+
 ## 0.37.1
 
 - **Three follow-ups of the merge gate (headless-workers 12, 13, 14, 2026-12-01).** `--rounds-out` asked three rounds of a docs- or tests-only PR of 100 lines or more (or one called sensitive), which review-by-risk gives one pass: its limit is now 1, by the gate's own classification against the pinned base; a compare that cannot be read leaves the limit of its size. A chain of fix passes was checked one round back, so a file no full round had read could count two passes later: each pass is now checked down to a full round, for a GO and for `--rounds-out`. The PR's size is read from `gh pr view`, which follows a moving base: the base's tip is read again after it, and a moved base refuses (`base-moved`) before any comment, under `--dry-run` too.

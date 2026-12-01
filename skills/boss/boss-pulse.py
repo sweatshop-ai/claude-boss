@@ -530,13 +530,15 @@ def main():
         draw_graph(track)
     idle, woken, parked = woken_parks(sid, track, idle, done, tracker_text)
     cap, cap_reason = objective.workers_cap(body) or (None, "")
+    refused = tuple(boss_store.bg_refused(track))
     facts = pulse.Facts(
         track=track, idle=idle, size=size, rungs=rungs, fired=fired,
         blockers=blockers, decided=decided, source=source, ready=ready, broken=broken,
         outcome=objective.section(body, "Outcome"), unmet=objective.unmet(body),
         next_items=objective.next_items(body), parks=woken, parked=parked,
         answered=answered,
-        workers=None if names is None else tuple(names), cap=cap, cap_reason=cap_reason)
+        workers=None if names is None or refused else tuple(names), cap=cap, cap_reason=cap_reason,
+        refused=refused)
     if pulse.spawn_wanted(facts) > 0:
         facts = facts._replace(memshort=memory_short(sid))   # one meminfo read, only when a spawn may follow
     decision = pulse.decide(facts)
