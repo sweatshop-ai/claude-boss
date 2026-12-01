@@ -63,6 +63,8 @@ import silence_log  # noqa: E402
 import tracker  # noqa: E402
 import transcript  # noqa: E402
 
+START = time.monotonic()
+HOOK_BUDGET_S = 4.0     # the Stop hook is killed at 5 s: the close check gives up before that, the pulse still speaks
 MIN_GAP_S = 60          # never twice inside a minute
 MAX_PER_HOUR = 12       # a boss needing more than this is in a loop, not a job
 
@@ -443,7 +445,7 @@ def reported_closes(payload, source, st):
     if not top:
         return (), ()
     rel = os.path.relpath(folder.resolve(), Path(top).resolve())
-    lines = close_check.check(top, rel, fresh, fetch=True)
+    lines = close_check.check(top, rel, fresh, fetch=True, deadline=START + HOOK_BUDGET_S)
     if lines is None:
         return (), ()                      # main could not be read: judge these again at the next Stop
     return tuple(lines), tuple(r.key for r in fresh)
@@ -482,7 +484,7 @@ def reset_blocks(sid):
 
 def remember_closes(st, keys):
     """Add the keys of the reports judged to the state, the newest 200 kept."""
-    st["closes_seen"] = (list(st.get("closes_seen") or []) + list(keys))[-200:]
+    st["closes_seen"] = (list(st.get("closes_seen") or []) + list(keys))[-1000:]
 
 
 def commit(sid, now, fired, blocks=None, read=()):

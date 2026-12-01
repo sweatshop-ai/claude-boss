@@ -11,6 +11,7 @@ report that matches says nothing. Standard library only.
 """
 import re
 import subprocess
+import time
 from collections import namedtuple
 from pathlib import Path
 
@@ -48,13 +49,22 @@ def reports(records):
     return out
 
 
-def _git(repo, *args):
-    res = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=GIT_TIMEOUT)
+class OutOfTime(Exception):
+    """The caller's deadline has passed: nothing was judged."""
+
+
+def _git(repo, *args, deadline=None):
+    timeout = GIT_TIMEOUT
+    if deadline is not None:
+        timeout = min(GIT_TIMEOUT, deadline - time.monotonic())
+        if timeout <= 0.05:
+            raise OutOfTime()
+    res = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=timeout)
     return res.stdout if res.returncode == 0 else None
 
 
-def _ticket_path(repo, source, num):
-    names = _git(repo, "ls-tree", "--name-only", "origin/main", source.rstrip("/") + "/")
+def _ticket_path(repo, source, num, deadline=None):
+    names = _git(repo, "ls-tree", "--name-only", "origin/main", source.rstrip("/") + "/", deadline=deadline)
     if names is None:
         raise OSError("origin/main cannot be listed")
     for line in names.splitlines():
@@ -69,40 +79,46 @@ def _line(r, why):
         r.ticket, r.worker, r.sha, "; ".join(why))
 
 
-def check(repo, source, found, fetch=False):
+def check(repo, source, found, fetch=False, deadline=None):
     """One line per report that origin/main does not bear out; `source` is the ticket folder relative to `repo`.
-    None when main could not be read (no origin/main, a failed git call): nothing was judged, so ask again later."""
+    None when main could not be read (no origin/main, a failed fetch or git call, `deadline` (time.monotonic())
+    passed): nothing was judged, so ask again later."""
     if not found:
         return []
     try:
         if fetch:
-            _git(repo, "fetch", "-q", "origin", "main")
-        if _git(repo, "rev-parse", "--verify", "-q", "origin/main") is None:
+            if _git(repo, "fetch", "-q", "origin", "main", deadline=deadline) is None:
+                return None                # a stale ref would judge a close pushed since the last fetch
+        if _git(repo, "rev-parse", "--verify", "-q", "origin/main", deadline=deadline) is None:
             return None
         lines = []
         for r in found:
-            path = _ticket_path(repo, source, r.ticket)
+            path = _ticket_path(repo, source, r.ticket, deadline)
             if path is None:
                 lines.append(_line(r, ["no ticket file %02d-*.md under %s" % (r.ticket, source)]))
                 continue
             why = []
-            body = _git(repo, "show", "origin/main:" + path)
+            body = _git(repo, "show", "origin/main:" + path, deadline=deadline)
             if body is None:
                 return None
             m = re.search(r"^\*\*Status:\*\*[ \t]*(\S*)", body, re.M)
-            status = m.group(1).strip("`.,;*_") if m else ""
+            status = m.group(1).strip("`.,;*_").lower() if m else ""
             if status != "done":
                 why.append("Status is `%s`" % status)
             open_boxes = len(re.findall(r"^\s*[-*] \[ \]", body, re.M))
             if open_boxes:
                 why.append("%d unticked box%s" % (open_boxes, "" if open_boxes == 1 else "es"))
-            touched = _git(repo, "show", "--no-renames", "--name-only", "--format=", r.sha)
-            if touched is None or _git(repo, "merge-base", "--is-ancestor", r.sha, "origin/main") is None:
+            # against the first parent, so a merge commit is read by what it brought onto main
+            touched = _git(repo, "diff", "--no-renames", "--name-only", r.sha + "^1", r.sha, deadline=deadline)
+            if touched is None:
+                touched = _git(repo, "show", "--no-renames", "--name-only", "--format=", r.sha, deadline=deadline)
+            if touched is None or _git(repo, "merge-base", "--is-ancestor", r.sha, "origin/main",
+                                       deadline=deadline) is None:
                 why.append("commit %s is not on origin/main" % r.sha)
             elif path not in touched.splitlines():
                 why.append("the commit does not touch %s" % path)
             if why:
                 lines.append(_line(r, why))
         return lines
-    except (subprocess.SubprocessError, OSError):
+    except (subprocess.SubprocessError, OSError, OutOfTime):
         return None

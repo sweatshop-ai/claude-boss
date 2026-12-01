@@ -122,6 +122,35 @@ class AgainstMain(unittest.TestCase):
         sha = self.push()
         self.assertEqual(self.check("Ticket 27 done, pushed %s" % sha), [])
 
+    def test_a_deadline_that_has_passed_judges_nothing(self):
+        self.ticket(27, "done")
+        sha = self.push()
+        reps = close_check.reports([msg("Ticket 27 done, pushed %s" % sha)])
+        self.assertIsNone(close_check.check(self.work, DIR, reps, deadline=0))
+
+    def test_a_failed_fetch_judges_nothing(self):
+        self.ticket(27, "done")
+        sha = self.push()
+        git(self.work, "remote", "set-url", "origin", str(self.tmp / "gone.git"))
+        reps = close_check.reports([msg("Ticket 27 done, pushed %s" % sha)])
+        self.assertIsNone(close_check.check(self.work, DIR, reps, fetch=True))
+
+    def test_a_capitalised_bold_status_is_done_and_a_merge_commit_is_read_against_its_first_parent(self):
+        (self.work / "base.txt").write_text("b")
+        self.push("base")
+        git(self.work, "checkout", "-q", "-b", "side")
+        p = self.ticket(27, "**Done** - verified")
+        git(self.work, "add", "-A")
+        git(self.work, "commit", "-q", "-m", "side")
+        git(self.work, "checkout", "-q", "-")
+        (self.work / "other.txt").write_text("x")
+        self.push("other")
+        git(self.work, "merge", "-q", "--no-ff", "-m", "merge", "side")
+        git(self.work, "push", "-q", "origin", "HEAD:main")
+        sha = git(self.work, "rev-parse", "--short", "HEAD")
+        self.assertTrue(p.exists())
+        self.assertEqual(self.check("Ticket 27 done, pushed %s" % sha), [])
+
     def test_not_done_is_not_a_close(self):
         self.assertEqual(close_check.reports([msg("Ticket 27 not done yet, last commit abc1234")]), [])
 
