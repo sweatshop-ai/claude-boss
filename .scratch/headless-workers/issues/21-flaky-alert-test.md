@@ -2,7 +2,7 @@
 
 **Claimed by:** Janusz 2026-12-01 21:25
 
-**Status:** in-progress
+**Status:** done (PR 201, merge 472b27b, 0.38.4)
 
 **Blocked by:** none
 
@@ -14,4 +14,4 @@ under load and passes when run alone. Find the cause (first suspect: wall-clock 
 
 ## Done when
 
-- [ ] The test passes under parallel load on t-compute, with the cause named
+- [x] The test passes with an open-pipe stdin, with the cause named: `boss_merge._alert` started `boss-alert` with the gate's own stdin, and the stub's `cat` waited for the 20 s timeout
