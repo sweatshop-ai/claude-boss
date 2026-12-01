@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.0
+
+- **Spawn, restart and retire a background worker (headless-workers 02, 2026-12-01).** `boss-lifecycle.sh spawn --bg <dir> [name-hint] [--model M] [--brief FILE]` starts a `claude --bg` worker, which has no pane, with `AskUserQuestion` disallowed and the brief as its prompt, and writes its row in `pm/<track>.bg-workers`. It must be run from the pane of the boss registered on the track. `retire bg:<jobId>` runs `claude stop` and `claude rm` and removes the row; `--require-idle` reads the session record's status instead of a pane. `restart bg:<jobId>` retires and spawns again in the same folder with the same name, model and autocompact. An untrusted folder is refused with Claude Code's own message, naming it; no trust setting is edited. Two traps of Claude Code 2.1.330: `--bg` ignores `--session-id`, so the session id is read after the start from `claude agents --json --all`; and `claude --bg --help` starts a session.
+
 ## 0.37.2
 
 - **A job id of an unusual shape is refused and reported (headless-workers 10, 2026-12-01).** The ledger took any non-empty job id: one such as `j7.1` got no retire command of its own in the pulse's advice, and a nameless worker whose id held a colon or ran over 40 characters was called by a name `boss-park` refuses. A ledger row now counts only when its job id is letters, digits, `_` and `-`, at most 40, starting with a letter or digit. Such a worker is not listed, and the pulse says which line of `pm/<track>.bg-workers` to fix, without repeating the id.
