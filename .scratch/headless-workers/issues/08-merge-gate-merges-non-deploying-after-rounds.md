@@ -1,6 +1,8 @@
 # 08: The merge gate merges a non-deploying PR after its review rounds run out
 
-**Status:** ready
+**Claimed by:** Janusz 2026-12-01 19:10
+
+**Status:** in-progress
 
 **Blocked by:** none
 
