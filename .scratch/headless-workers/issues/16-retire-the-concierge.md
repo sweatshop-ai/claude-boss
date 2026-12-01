@@ -1,6 +1,8 @@
 # 16: Retire the concierge once the card's live round trip has passed
 
-**Status:** open
+**Claimed by:** Sahar 2026-12-01 22:54
+
+**Status:** in-progress
 
 **Blocked by:** 11
 
