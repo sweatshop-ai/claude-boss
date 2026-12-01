@@ -2,7 +2,7 @@
 
 **Claimed by:** Bilal 2026-12-01 22:28
 
-**Status:** in-progress
+**Status:** done
 
 **Blocked by:** 02, 03, 04, 05
 
@@ -16,4 +16,4 @@ dispatch (a plain prompt, not a cross-session message) before measuring.
 ## Done when
 
 - [x] The attribution of a bg worker's first dispatch is fixed (PR 202, merge b8a4e2d, 0.38.7)
-- [ ] A one-page result with the numbers, and a decision for the owner: flip the default or not
+- [x] A one-page result (.scratch/headless-workers/06-result.md) with the numbers, and a decision for the owner: flip the default or not
