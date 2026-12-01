@@ -280,7 +280,8 @@ def choose(track: str, value: str, now: datetime | None = None, test_cmd: str | 
 
 def _post(alert: str, rung: str, text: str) -> None:
     try:
-        run = subprocess.run([alert, rung, text], capture_output=True, text=True, timeout=ALERT_TIMEOUT)
+        run = subprocess.run([alert, rung, text], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                             timeout=ALERT_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as exc:
         _say("boss-alert %s failed: %s" % (rung, exc))
         return

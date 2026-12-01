@@ -252,6 +252,21 @@ class Raise(Base):
         self.assertEqual(len(self.cd_lines()), 2)
         self.assertEqual(len(self.alerts("0")), 1)
 
+    def test_an_alert_does_not_read_the_stdin_of_the_caller(self):
+        # an open pipe as stdin (a worker session) made a stub that reads its input wait for the 20 s timeout
+        self.sb.stub("boss-alert", rc=1)
+        self.add(F, F, F)
+        r, w = os.pipe()
+        saved = os.dup(0)
+        try:
+            os.dup2(r, 0)
+            err = self.sync()
+        finally:
+            os.dup2(saved, 0)
+            for fd in (r, w, saved):
+                os.close(fd)
+        self.assertIn("boss-alert 0 failed (1)", err)
+
     def test_a_failed_alert_is_reported_not_retried_and_keeps_the_line(self):
         self.sb.stub("boss-alert", rc=1)
         self.add(F, F, F)
@@ -986,6 +1001,25 @@ class Edges(Base):
 
 
 class Ladder(Base):
+    def test_the_ladder_does_not_read_its_own_stdin_for_the_alert(self):
+        (self.sb.cfg / "pm" / "t.goal.md").write_text("# Objective - t\n_Status: OPEN_\n", encoding="utf-8")
+        self.add(F, F, F)
+        self.sync()
+        (ln,) = self.cd_lines()
+        failing = self.sb.stub("boss-alert-ladder-fails", rc=1)
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        env.update(BOSS_LADDER_PM=str(self.sb.cfg / "pm"), BOSS_LADDER_STATE=str(self.sb.side / "ladder.json"),
+                   BOSS_ALERT=str(failing), CLAUDE_CONFIG_DIR=str(self.sb.cfg), HOME=str(self.sb.home))
+        t0 = tracker.validate(tracker.scan_marker(ln)[1])["t0"]
+        r, w = os.pipe()                                  # an open stdin that never closes
+        try:
+            run = subprocess.run([sys.executable, str(LADDER), "--now", (t0 + timedelta(minutes=6)).isoformat()],
+                                 env=env, stdin=r, capture_output=True, text=True, timeout=15)
+        finally:
+            os.close(r)
+            os.close(w)
+        self.assertIn("POST FAILED rc=1", run.stdout)
+
     def test_the_ladder_escalates_the_raised_line_at_rung_five_without_a_boss_turn(self):
         (self.sb.cfg / "pm" / "t.goal.md").write_text("# Objective - t\n_Status: OPEN_\n", encoding="utf-8")
         self.add(F, F, F)

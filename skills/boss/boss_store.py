@@ -106,7 +106,7 @@ def refresh_frontier(track, source, frontier_py, timeout, cfg=None):
     subprocess.TimeoutExpired and writes nothing."""
     cache = frontier_cache(track, source, cfg)
     r = subprocess.run([sys.executable, str(frontier_py), "--json", source],
-                       capture_output=True, text=True, timeout=timeout)
+                       capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     if r.returncode == 0 or not cache.exists():
         state_dir(cfg).mkdir(parents=True, exist_ok=True)
         tmp = cache.with_suffix(".tmp%d" % os.getpid())
