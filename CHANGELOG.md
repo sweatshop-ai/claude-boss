@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.9
+
+- **The ladder timer posts no rung for an answered, unread card (headless-workers 20, 2026-12-01).** `boss-pulse` already skipped a blocker whose question card the owner had answered; the `[ladder ...]` timer did not look at cards, so between the click and the boss's `boss-ask --wait` it could still post a rung for a decided blocker. It now skips a line that names an answered card nobody has read, and posts again if the line stays open after the answer was read. Test: `skills/boss/test_ladder_card.py`.
+
 ## 0.38.5
 
 - **A nameless worker keeps the NEXT marks; a refused worker's lines are named whole (headless-workers 26, 2026-12-01).** A live worker with no name and a refused job id left the roster without a name for it, so a NEXT item marked with a name it once went by was read as unassigned and could be handed out twice. `team()` now says when a live worker is nameless and the pulse calls no mark gone then; unmarked items still dispatch and spawn. The repair notice cut the list of ledger lines at 12 even inside one worker, which left rows behind that kept the worker in the roster: it now names every line of each worker it lists.
