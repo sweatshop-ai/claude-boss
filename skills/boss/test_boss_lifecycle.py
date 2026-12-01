@@ -1243,6 +1243,15 @@ class Background(unittest.TestCase):
         self.assertEqual(self.rows()[-1]["name"], "")
         self.assertNotIn("Boss dispatch", r.stdout)
 
+    def test_a_restart_with_a_brief_keeps_the_brief_title_out_of_the_ledger(self):
+        _, row = self.spawn("Wanda")
+        (self.tmp / "brief-label").write_text("")
+        brief = self.tmp / "brief.md"
+        brief.write_text("Boss dispatch, ticket 25.\nmore\n")
+        r = self.run_it("restart", "bg:" + row["jobId"], "--brief", str(brief), BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Boss dispatch", self.rows()[-1]["name"])
+
     def test_a_hint_beats_the_brief_label_in_the_ledger(self):
         (self.tmp / "brief-label").write_text("")
         brief = self.tmp / "brief.md"

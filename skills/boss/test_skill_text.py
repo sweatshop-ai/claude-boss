@@ -323,7 +323,7 @@ class HandoffName(unittest.TestCase):
         self.assertNotIn("`handoff-<name>-<date>.md`", text)
 
     def test_it_never_overwrites_an_existing_file(self):
-        self.assertIn("if that file already exists, tracked or not, never write over it: use `-b`, then `-c`, after `<N>`", flat())
+        self.assertIn("if that file already exists, tracked or not, never write over it: use `-b`, then `-c`, after `<N>`, as in `handoff-Otilia-2026-12-02-30-b.md`", flat())
 
 
 if __name__ == "__main__":
