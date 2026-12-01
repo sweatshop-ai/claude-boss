@@ -150,7 +150,12 @@ def bg_workers(cfg=None):
         track = path.name[:-len(".bg-workers")]
         if not valid_track(track):
             continue
-        for line in (_read(path) or "").splitlines():
+        try:
+            # Bytes, line by line: a write cut inside a character must lose that line only.
+            lines = path.read_bytes().splitlines()
+        except OSError:
+            continue
+        for line in lines:
             try:
                 row = json.loads(line)
             except ValueError:

@@ -259,13 +259,13 @@ def main():
     except fleet.TmuxUnavailable:
         all_seats = []
     for seat in all_seats:
-        pane_id, rec = seat.pane.id, seat.session
+        pane_id, rec = seat.pane.id or "bg:" + seat.job, seat.session
         if not rec or (want and pane_id != want):
             continue
         ctx, cost, turns = usage(rec)
         flags = flags_of(seat, ctx, cost)
         print("\t".join([
-            pane_id or "bg:" + seat.job,
+            pane_id,
             rec.get("name") or "-",
             rec.get("sessionId") or "-",
             rec.get("status") or "-",

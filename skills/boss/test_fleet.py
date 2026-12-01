@@ -203,6 +203,24 @@ class BackgroundWorkers(unittest.TestCase):
         self.assertEqual(self.names(seats), ["Lucas", "Wanda", "Bo"])
         self.assertEqual([s.flags() for s in seats], [[], [], []])
 
+    def test_a_bg_session_in_no_ledger_never_takes_a_pane(self):
+        panes = [fleet.Pane("%1"), fleet.Pane("%6", owner="%1")]
+        stray = dict(bg("s-stray", "Stray"), tmux="boss:@1.%6")
+        seats = fleet.view(fleet.MemoryTmux(panes), [stray], cfg=self.cfg)
+        self.assertEqual([s.session for s in fleet.owned(seats, "%1")], [None])
+
+    def test_a_boss_record_naming_a_pane_that_is_gone_owns_nothing(self):
+        self.ledger(self.row("s-bo", "Bo"))
+        boss_store.register("s-new", "alpha", cfg=self.cfg)
+        seats = self.view(bg("s-bo", "Bo"), rec("s-new", "%99", "New", started=9000))
+        self.assertEqual(fleet.seat_of(seats, sid="s-bo").pane.owner, "%1")
+
+    def test_a_line_cut_inside_a_character_loses_that_line_only(self):
+        self.ledger(self.row("s-bo", "Bo"))
+        with open(self.cfg / "pm" / "alpha.bg-workers", "ab") as fh:
+            fh.write(b'{"name": "\xc3')
+        self.assertEqual([s.pane.mirror for s in self.view() if s.job], ["Bo"])
+
     def test_a_ledger_belongs_to_the_boss_of_its_track(self):
         self.ledger(self.row("s-bo", "Bo"), track="beta")
         seats = self.view(bg("s-bo", "Bo"))

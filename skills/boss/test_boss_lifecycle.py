@@ -1046,6 +1046,8 @@ class ListAndFields(unittest.TestCase):
         r = self.call(script="boss-panes.py")
         self.assertEqual([line.split("\t")[:3] for line in r.stdout.splitlines()],
                          [["bg:j7", "Bo", "s-bo"]], r.stderr)
+        one = self.call("bg:j7", script="boss-panes.py")
+        self.assertEqual(one.stdout, r.stdout, one.stderr)
 
     def test_an_unknown_field_is_an_error_not_a_dash(self):
         r = self.call("get", "%5", "nmae", script="boss-panes.py")

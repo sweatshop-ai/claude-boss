@@ -178,19 +178,20 @@ def _background(rows, sessions, by_pane, cfg):
 def view(tmux, sessions, cfg=None):
     """Every pane with the session running in it, then every background worker."""
     sessions = list(sessions)
-    rows = boss_store.bg_workers(cfg)
-    ledger = {row["sid"] for _, row in rows}
     by_pane = {}
     for r in sessions:
-        # A background worker can inherit TMUX_PANE from whatever started its daemon.
-        p = "" if r.get("kind") == "bg" and r.get("sessionId") in ledger else pane_of(r)
+        # A background session has no pane, but can inherit TMUX_PANE from whatever
+        # started its daemon.
+        p = "" if r.get("kind") == "bg" else pane_of(r)
         if p:
             by_pane.setdefault(p, []).append(r)
     seats = []
-    for p in tmux.panes():
+    panes = tmux.panes()
+    for p in panes:
         here = sorted(by_pane.get(p.id, []), key=lambda r: r.get("startedAt") or 0)
         seats.append(Seat(p, here[0] if here else None, here[1:]))
-    return seats + _background(rows, sessions, by_pane, cfg)
+    there = {p.id: by_pane[p.id] for p in panes if p.id in by_pane}
+    return seats + _background(boss_store.bg_workers(cfg), sessions, there, cfg)
 
 
 def owned(seats, boss_pane):
