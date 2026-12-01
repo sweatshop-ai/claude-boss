@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-Round one of the review of PR 194 found these; they were judged unusual enough, or equal to what a pane worker
+Rounds one and two of the review of PR 194 found these; they were judged unusual enough, or equal to what a pane worker
 already does, to leave out of that PR.
 
 - `restart bg:<jobId>` starts the replacement without the spawn lock or the memory floor, as `restart <pane>` does.
@@ -15,6 +15,10 @@ already does, to leave out of that PR.
 - The brief travels as an argument of `claude`, so another local user can read it in the process list.
 - A folder with a tab or a newline in its path is recorded with spaces by `boss_bg.py get`, so `restart` looks
   for another folder.
+- A claude refusal that prints a folder name holding a newline can put a `backgrounded <id>` line at the start
+  of a line, and the id would then be discarded.
+- A brief that grows during `restart --wait-idle`, after its size was checked, can still be too long.
+- With `TMUX` set and `TMUX_PANE` unset the ownership check passes, as for a pane worker.
 
 ## Done when
 

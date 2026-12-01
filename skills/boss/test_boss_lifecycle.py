@@ -1356,11 +1356,13 @@ class Background(unittest.TestCase):
                 self.kids_by_hand = json.loads(path.read_text())["pid"]
                 path.unlink()                      # alive, its record not there yet
         refused = self.run_it("retire", "bg:" + row["jobId"], "--require-idle")
+        forced = self.run_it("retire", "bg:" + row["jobId"], "--require-idle", "--force")
         os.kill(self.kids_by_hand, 9)
+        self.assertNotEqual(forced.returncode, 0, "--force never turns --require-idle off")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("no session record", refused.stderr)      # and claude still shows its process
         self.assertEqual((self.calls("stop"), len(self.rows())), ([], 1))
-        self.assertEqual(self.run_it("retire", "bg:" + row["jobId"], "--require-idle", "--force").returncode, 0)
+        self.assertEqual(self.run_it("retire", "bg:" + row["jobId"], "--require-idle").returncode, 0)   # now dead
         self.assertEqual(self.rows(), [])
 
     def test_a_failed_cleanup_is_not_reported_as_a_stop(self):

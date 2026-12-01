@@ -666,7 +666,7 @@ bg_agents() {
 # No record is a dead worker, or one too young to have written it: claude's own
 # job list says which.
 bg_gone_ok() {
-  [[ -n "$REQUIRE_IDLE" && -z "$FORCE" ]] || return 0
+  [[ -n "$REQUIRE_IDLE" ]] || return 0      # --force does not turn --require-idle off
   local pid
   pid=$(bg_agents | bg_py pid "$1") ||
     die "bg:$1 has no session record and claude agents cannot be read: not retiring (--require-idle)"
