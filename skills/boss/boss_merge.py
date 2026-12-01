@@ -789,19 +789,20 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
             seen.base, seen.base_sha[:12], tip[:12]))
     if added > SPLIT_PR:
         return refuse("too-large", "%d added lines: over %d is split, not merged this way" % (added, SPLIT_PR))
-    limit, unclassed = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS, ""
+    limit = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS
+    limit_note = ""
     if limit > SMALL_ROUNDS:        # a docs/tests-only PR gets one pass whatever its size (ticket headless-workers 12)
         own = read_compare(repo, seen.base_sha, seen.head, io_timeout, OWN_STATUSES)
         why = "%s: %s" % (own.problem, own.note) if own.problem else files_problem(own.files, deploy)
         if why is None:
             limit = SMALL_ROUNDS
         else:
-            unclassed = "; not the docs/tests-only limit: " + why
+            limit_note = "; not the docs/tests-only limit: " + why
     done = sum(1 for r in rounds if (rec := _valid(r, owner)) is not None and rec["base"] == seen.base
                and rec["verdict"] is not None and rec["status"] not in NOT_A_REVIEW and rec.get("kind") != "waived")
     if done < limit:
         return refuse("rounds-left", "%d of %d rounds used (%d added lines, sensitive %s)%s" % (
-            done, limit, added, "yes" if sensitive else "no", unclassed))
+            done, limit, added, "yes" if sensitive else "no", limit_note))
     call = {"findings": [{"n": m.n, "class": m.cls, "ticket": m.ticket} for m in sorted(minor)],
             "sensitive": sensitive, "added": added, "rounds": done, "limit": limit}
     return Decision(EXIT_MERGED, ROUNDS_OUT_REASON, got.round, got.kind), "", call
