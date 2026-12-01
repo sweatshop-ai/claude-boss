@@ -10,6 +10,8 @@
 #   boss-lifecycle.sh spawn <project-dir> [name-hint] [--model <name>] [--autocompact <size>] [--concierge]
 #   boss-lifecycle.sh spawn --bg <project-dir> [name-hint] [--brief <file>] [--model <name>] [--autocompact <size>]
 #   boss-lifecycle.sh retire|restart bg:<jobId> [...]   (restart takes --brief <file>)
+#   boss-lifecycle.sh attach <bg:jobId|name>   open a tmux window running `claude attach <jobId>`
+#   boss-lifecycle.sh who <from>               which ledger worker a message came from (its socket, sid or bg:<jobId>)
 #   boss-lifecycle.sh claim <pane-id> [name] [--concierge]
 #   boss-lifecycle.sh retire <pane-id> [--kill] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS [--stop-shells]]
 #   boss-lifecycle.sh restart <pane-id> [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]
@@ -831,6 +833,34 @@ spawn_bg() {
   printf 'bg:%s\t%s\n' "$BG_JOB" "${BG_STARTED:-unnamed}"
 }
 
+# A window for the owner to type in. It runs `claude attach`, a view of the same session, so the
+# worker, its name and its ledger line do not change; closing the window leaves it running.
+cmd_attach() {
+  local arg=${1:-} job
+  [[ -n "$arg" ]] || die "usage: attach <bg:jobId|name>"
+  if [[ "$arg" == bg:* ]]; then job=${arg#bg:}; else
+    local rc=0
+    job=$(bg_py job "$arg") || rc=$?
+    [[ $rc != 3 ]] || die "no background worker named $arg in any ledger"
+    [[ $rc != 4 ]] || die "more than one background worker is named $arg: use bg:<jobId> (list shows it)"
+    [[ $rc == 0 && -n "$job" ]] || die "cannot read the ledgers (boss_bg.py job failed)"
+  fi
+  bg_load "$job"
+  bg_py live "$BG_SID" >/dev/null || die "bg:$job is not running: there is nothing to attach to (restart bg:$job starts it again)"
+  printf 'claude attach %s\n' "$job"
+  # shellcheck disable=SC2086  # BOSS_CLAUDE_CMD may hold arguments
+  tmux new-window -a ${BOSS_PANE:+-t "$BOSS_PANE"} -n "${BG_NAME:-$job}" "$CLAUDE_CMD attach $job" >/dev/null ||
+    die "tmux opened no window; the owner can type: claude attach $job"
+}
+
+cmd_who() {
+  local rc=0 out
+  out=$(bg_py who "${1:-}") || rc=$?
+  [[ $rc != 3 ]] || die "${1:-?} is not a ledger background worker"
+  [[ $rc == 0 ]] || die "cannot read the ledgers (boss_bg.py who failed)"
+  printf '%s\n' "$out"
+}
+
 cmd_bg_restart() {
   local job=$1 dir name track model ac
   bg_load "$job"
@@ -945,6 +975,8 @@ case "${1:-}" in
   restart) shift; cmd_restart "$@" ;;
   move)    shift; cmd_move "$@" ;;
   list)    shift; cmd_list "$@" ;;
+  attach)  shift; cmd_attach "$@" ;;
+  who)     shift; cmd_who "$@" ;;
   ctx)     shift; python3 "$PANES_PY" "$@" ;;
-  *) die "usage: $(basename "$0") {spawn <dir> [name] [--bg [--brief F]] [--model M] [--autocompact S] [--concierge] | claim <pane> [name] [--concierge] | retire <pane|bg:job> [--kill] | restart <pane|bg:job> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
+  *) die "usage: $(basename "$0") {spawn <dir> [name] [--bg [--brief F]] [--model M] [--autocompact S] [--concierge] | claim <pane> [name] [--concierge] | retire <pane|bg:job> [--kill] | restart <pane|bg:job> | attach <bg:job|name> | who <from> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
 esac

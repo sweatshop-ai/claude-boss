@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.3
+
+- **A background worker opens in a window; its messages are placed by socket (headless-workers 05, 2026-12-01).** `boss-lifecycle.sh attach <bg:jobId|name>` opens a tmux window running `claude attach <jobId>` and prints that command, which is what a report to the owner names where a pane worker has a coordinate; it refuses a worker that is not running. `boss-lifecycle.sh who <from>` says which ledger worker a message came from, by its socket (`uds:`), session id or `bg:<jobId>`, never by `from-name`, which Claude Code fills with its own title for a background session. `skills/boss/SKILL.md` has a carrier row, the lifecycle lines and a "Background workers" section; `skills/team/SKILL.md` says to place a sender by `from`.
+
 ## 0.38.0
 
 - **Spawn, restart and retire a background worker (headless-workers 02, 2026-12-01).** `boss-lifecycle.sh spawn --bg <dir> [name-hint] [--model M] [--brief FILE]` starts a `claude --bg` worker, which has no pane, with `AskUserQuestion` disallowed and the brief as its prompt, and writes its row in `pm/<track>.bg-workers`. It must be run from the pane of the boss registered on the track. `retire bg:<jobId>` runs `claude stop` and `claude rm` and removes the row; `--require-idle` reads the session record's status instead of a pane. `restart bg:<jobId>` retires and spawns again in the same folder with the same name, model and autocompact. An untrusted folder is refused with Claude Code's own message, naming it; no trust setting is edited. Two traps of Claude Code 2.1.330: `--bg` ignores `--session-id`, so the session id is read after the start from `claude agents --json --all`; and `claude --bg --help` starts a session.

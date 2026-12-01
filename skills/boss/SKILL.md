@@ -75,6 +75,7 @@ your next action:
 - `### Addressing workers`: naming a worker in a message or a command.
 - `### Who your workers are`: deciding which panes are yours.
 - `### Lifecycle`: spawning, restarting, moving or retiring a worker.
+- `### Background workers`: a worker with no pane (`bg:<jobId>`), attaching to one, placing a sender.
 - `## Cost — the four things that actually spend tokens`: a session, broadcast, spawn or wait decision.
 - `### 1. Session age. One task, one session.`: a worker or yourself past one task or high context.
 - `### 2. Broadcasts. They cost N times one message.`: telling more than one worker the same thing.
@@ -140,7 +141,8 @@ Which carrier a job gets is decided by the job, not by habit. A pane costs token
 |---|---|
 | Read-only, under about an hour, one answer comes back to you: an inventory, a render check, a dependency graph from the trackers | **Subagent**: `subagent_type` `Explore` or `Plan` (no Edit, Write or NotebookEdit; they keep Bash, so the job brief says read-only), always `run_in_background: true`, never with a `name` (that is a teammate, refused above) |
 | Waiting on an external state: CI green, a cron firing | **`Monitor`** or a background shell. Neither is in the guard's watched set |
-| It writes to a repo or a box, holds state for hours (a stage, a PR taken to merge), or needs the owner's word in its pane | **Worker** in its own pane |
+| It writes to a repo or a box, holds state for hours (a stage, a PR taken to merge) and nobody needs to see its screen | **Background worker** (`spawn --bg`): the same session with no pane and no window; the owner opens one with `attach` |
+| It writes to a repo or a box, holds state for hours, or needs the owner's word in its pane | **Worker** in its own pane |
 | A review | **Not a boss subagent.** The one-round rule stands: the worker's `code-review` plus `/codex-review` is the round, and you run none of your own |
 
 The guard logs an unnamed `Explore` or `Plan` call as `kind: read-only-subagent`, and each call a subagent makes as `kind: subagent-call`, and says nothing. A `general-purpose` call, or any type with write tools, keeps the warning: the guard cannot tell from the prompt whether it will write.
@@ -254,9 +256,13 @@ boss-start [track]                                        # the owner runs this:
 boss-lifecycle.sh spawn <project-dir> [name] [--model M]  # prints pane id + name; M defaults to opus, effort medium
 boss-lifecycle.sh spawn <dir> --autocompact 200k           # a later compaction for a large ticket; kept on restart
 boss-lifecycle.sh spawn <dir> --concierge                 # holds your questions to the owner; sonnet
+boss-lifecycle.sh spawn <dir> [name] --bg [--brief F]     # background worker; prints bg:<jobId> + name
+boss-lifecycle.sh attach <bg:jobId|name>                  # a tmux window on a background worker; prints the command
+boss-lifecycle.sh who <from>                              # which background worker a message came from
 boss-lifecycle.sh claim <pane-id> [name] [--concierge]    # adopt a worker; --concierge re-marks a restarted concierge
 boss-lifecycle.sh retire <pane-id> [--kill]               # refuses if BUSY
 boss-lifecycle.sh restart <pane-id>                       # keeps name + model
+boss-lifecycle.sh retire bg:<jobId>                       # restart bg:<jobId> likewise; same refusals as a pane
 boss-lifecycle.sh move <pane-id> <new-project-dir>
 boss-lifecycle.sh list [--mine]                           # + CTX and COST/TURN
 boss-lifecycle.sh ctx [pane]                              # raw context numbers
@@ -278,6 +284,24 @@ or be restarted by other means. **Never retry the command after that error**, an
 check `ListAgents` before concluding anything about the pane's state. One more
 cost worth knowing: the worker's reply to those injected lines overwrote
 The owner's clipboard — if you were holding a command there for them, put it back.
+
+### Background workers
+
+A background worker is a `claude --bg` session: it takes `SendMessage`, answers, and keeps its
+name, with no pane to type into. Its line in `pm/<track>.bg-workers` is the only thing that makes
+it yours; its address is `bg:<jobId>`.
+
+- **Roster.** `list --mine` shows it with `bg:<jobId>` where a pane shows its coordinate. Report
+  it to the owner as name + `claude attach <jobId>`; that command is the way in, as the pane
+  coordinate is for a pane worker.
+- **Sender.** Place a message by its `from` (`boss-lifecycle.sh who <from>` gives job, name and
+  track), never the `from-name`, which can be a title Claude Code made up.
+- **Lifecycle.** `retire` and `restart` take `bg:<jobId>` and keep the refusals of a pane worker
+  (BUSY, `--require-idle`, another boss's worker). `spawn --bg` exits 1 and starts nothing in an
+  untrusted folder (`Workspace not trusted`): the owner opens that folder in `claude` once and
+  accepts the prompt.
+- **Window.** `attach` opens a tmux window running `claude attach <jobId>`: a second view of the
+  same session. Closing the window leaves the worker running.
 
 **Ownership — this is what makes two bosses safe.** tmux is global, so a `%N`
 target resolves across sessions. Every pane the script touches is stamped
@@ -971,7 +995,7 @@ not escalation.
 
 Two kinds, and they need different words:
 - **Interactive prompt** — the worker shows as `waiting` in `ListAgents`. There is
-  something on screen for them to click. Name the pane.
+  something on screen for them to click. Name the pane, or for a background worker `claude attach <jobId>`.
 - **Classifier denial** — nothing renders. Do not send them hunting for a dialog.
   The fix is a permission rule or a direct instruction in that worker's own session.
 

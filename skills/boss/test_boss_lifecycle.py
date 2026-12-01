@@ -1539,6 +1539,54 @@ class Background(unittest.TestCase):
         self.assertEqual(len(self.rows()), 1)
 
 
+    # --- ticket 05: a window on demand, and who a message came from
+
+    def tmux_calls(self):
+        return [l for l in (self.tmp / "calls").read_text().splitlines() if l.startswith("new-window")]
+
+    def test_attach_opens_a_window_running_claude_attach_and_says_the_command(self):
+        _, row = self.spawn("Wanda")
+        for arg in ("bg:" + row["jobId"], "Wanda"):
+            (self.tmp / "calls").write_text("")
+            r = self.run_it("attach", arg)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.splitlines()[0], "claude attach %s" % row["jobId"])
+            win, = self.tmux_calls()
+            self.assertIn("-n Wanda", win)
+            self.assertTrue(win.endswith("claude attach %s" % row["jobId"]), win)
+        self.assertEqual(self.calls("attach"), [])               # the fake claude is never run by the script itself
+
+    def test_attach_refuses_what_it_cannot_open(self):
+        _, row = self.spawn("Wanda")
+        r = self.run_it("attach", "bg:feedbeef")
+        self.assertEqual(r.returncode, 1)
+        r = self.run_it("attach", "Nobody")
+        self.assertEqual(r.returncode, 1)
+        self.set_status("idle")
+        for path in (self.tmp / "sessions").glob("*.json"):       # the worker has ended: nothing to attach to
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":
+                os.kill(rec["pid"], 9)
+                path.unlink()
+        r = self.run_it("attach", "bg:" + row["jobId"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not running", r.stderr)
+        self.assertEqual(self.tmux_calls(), [])
+
+    def test_a_message_is_placed_by_its_socket_or_session_not_by_the_name_it_carries(self):
+        _, row = self.spawn("Wanda")
+        for path in (self.tmp / "sessions").glob("*.json"):
+            rec = json.loads(path.read_text())
+            if rec.get("kind") == "bg":                           # claude's own title rides in from-name
+                path.write_text(json.dumps(dict(rec, messagingSocketPath="/run/cc-socks/%d.sock" % rec["pid"])))
+                sock = "uds:/run/cc-socks/%d.sock" % rec["pid"]
+        for sender in (sock, row["sid"], "bg:" + row["jobId"]):
+            r = self.run_it("who", sender)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout, "%s\tWanda\talpha\n" % row["jobId"])
+        self.assertEqual(self.run_it("who", "uds:/run/cc-socks/1.sock").returncode, 1)
+        self.assertEqual(self.run_it("who", "Hooked").returncode, 1)     # a name is not an address
+
 
 class ConciergeTexts(unittest.TestCase):
     """The owner read a boss's question as a lesser worker's: nothing on it said who wrote it."""

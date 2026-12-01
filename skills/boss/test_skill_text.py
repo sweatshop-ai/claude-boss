@@ -265,5 +265,41 @@ class ContentsSurvivesTheCompaction(unittest.TestCase):
                 self.assertIn(h, headings)
 
 
+class BackgroundWorkers(unittest.TestCase):
+    """Ticket 05: the skills carry the background worker (`spawn --bg`) next to the pane worker."""
+
+    TEAM = HERE.parent / "team" / "SKILL.md"
+
+    def test_the_carrier_table_has_a_background_worker_row(self):
+        text = flat()
+        table = text[text.rindex("## Carriers"):text.rindex("## Never defer")]
+        self.assertIn("**Background worker** (`spawn --bg`)", table)
+        self.assertIn("**Worker** in its own pane", table)
+
+    def test_the_lifecycle_lists_every_background_command(self):
+        text = SKILL.read_text()
+        block = text[text.rindex("### Lifecycle"):text.rindex("**Ownership")]
+        for cmd in ("spawn <dir> [name] --bg", "retire bg:<jobId>", "restart bg:<jobId>",
+                    "attach <bg:jobId|name>", "who <from>"):
+            self.assertIn(cmd, block)
+
+    def test_one_section_says_how_a_background_worker_differs(self):
+        text = flat()
+        section = text[text.rindex("### Background workers"):text.rindex("**Ownership")]
+        for must in ("claude attach <jobId>", "`from`", "never the `from-name`", "pm/<track>.bg-workers",
+                     "Workspace not trusted", "`list --mine`", "`bg:<jobId>`"):
+            self.assertIn(must, section)
+        self.assertEqual(SKILL.read_text().count("\n### Background workers\n"), 1)
+
+    def test_a_blocker_on_a_background_worker_names_the_attach_command(self):
+        text = flat()
+        self.assertIn("Name the pane, or for a background worker `claude attach <jobId>`", text)
+
+    def test_the_team_skill_places_a_sender_by_from(self):
+        text = " ".join(self.TEAM.read_text().split())
+        self.assertIn("`from-name` can be a title Claude Code made up", text)
+        self.assertIn("boss-lifecycle.sh who <from>", text)
+
+
 if __name__ == "__main__":
     unittest.main()
