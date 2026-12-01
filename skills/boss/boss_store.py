@@ -2,7 +2,7 @@
 """The track store: the one module that owns `pm/` and the boss marker.
 
 It names the config and `pm/` directories (an empty CLAUDE_CONFIG_DIR means
-~/.claude), reads the objective and tracker files, updates per-session state
+~/.claude), reads the background-worker ledgers, the objective and tracker files, updates per-session state
 under a lock, lists the files reap may remove and keeps the frontier cache path.
 The marker is the part described below.
 
@@ -132,6 +132,40 @@ def version_gap_cache(cfg=None):
     return state_dir(cfg) / "version-gap.json"
 
 
+def bg_workers_path(track, cfg=None):
+    """`pm/<track>.bg-workers`: the ledger of the track's background workers, or None.
+
+    One JSON object per line: sid, jobId, name, cwd, model, role, spawned_at.
+    A retired worker's line is removed: every line left stands for a worker."""
+    return pm_dir(cfg) / (track + ".bg-workers") if valid_track(track) else None
+
+
+def bg_workers(cfg=None):
+    """`(track, row)` for every background worker in every ledger, one row per sid of a ledger,
+    the last one.
+
+    A line that is no JSON object with a sid and a jobId is skipped, so a half-written line
+    loses only itself."""
+    rows = {}
+    for path in sorted(pm_dir(cfg).glob("*.bg-workers")):
+        track = path.name[:-len(".bg-workers")]
+        if not valid_track(track):
+            continue
+        try:
+            # Bytes, line by line: a write cut inside a character must lose that line only.
+            lines = path.read_bytes().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k] for k in ("sid", "jobId")):
+                rows[track, row["sid"]] = (track, row)
+    return list(rows.values())
+
+
 def valid_track(track):
     return bool(track) and bool(TRACK_RE.fullmatch(track)) and ".." not in track
 
@@ -219,7 +253,7 @@ def track_of(sid, cfg=None):
         return ""
     try:
         lines = _marker(sid, cfg).read_text(encoding="utf-8").strip().splitlines()
-    except OSError:
+    except (OSError, ValueError):
         return ""
     track = lines[0].strip() if lines else ""
     return track if valid_track(track) else ""

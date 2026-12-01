@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""The fleet view: which tmux pane runs which Claude session, and who owns it.
+"""The fleet view: which seat runs which Claude session, and who owns it.
+
+A seat is a tmux pane, or a background worker (`claude --bg`), which has none.
 
 One module answers this for boss-pulse, boss-panes and boss-lifecycle, so they
 cannot disagree. Two rules live here and nowhere else:
@@ -8,12 +10,22 @@ cannot disagree. Two rules live here and nowhere else:
                   (`tmux: "<session>:@<window>.%<pane>"`, written by Claude Code)
   who owns it     the pane's `@boss_pane` stamp, set by the boss that claimed it
 
+Both assume one tmux server for each config directory: a record names its pane by
+`%N` alone. A server that does not answer is an unknown fleet, background workers
+included.
+
+For a background worker, the ledger `pm/<track>.bg-workers` replaces both: its
+session is the live `kind: "bg"` record with the row's sid, and its owner is the
+pane of the boss marked with that track.
+
 tmux sits behind an adapter: `Tmux` talks to the real server, `MemoryTmux`
 holds panes in a list for tests.
 """
 import subprocess
 import time
 from dataclasses import dataclass, field
+
+import boss_store
 
 
 @dataclass
@@ -31,6 +43,10 @@ class Pane:
 class Seat:
     """One pane and the session running in it, if any.
 
+    A background worker's seat has a `job` (its jobId) and a pane with no id
+    and no coordinate; the pane only holds what the ledger says of it. With no
+    live record the session is None and the pane's command reads "gone".
+
     `others` holds further live sessions that name the same pane, youngest
     last. A claude started from inside a pane (a tool call, a nested shell)
     inherits its TMUX_PANE, so its record names that pane too. The oldest is
@@ -39,6 +55,7 @@ class Seat:
     pane: Pane
     session: dict = None
     others: list = field(default_factory=list)
+    job: str = ""
 
     def flags(self):
         return ["shared-pane"] if self.others else []
@@ -139,18 +156,48 @@ def _who(r):
     return "%s (%s, started %s)" % (_name(r), r.get("sessionId") or "-", when)
 
 
-def view(tmux, sessions):
-    """Every pane, with the session running in it."""
+def _background(rows, sessions, by_pane, cfg):
+    """One seat for each ledger row `(track, row)`."""
+    if not rows:
+        return []
+    live = {r.get("sessionId"): r for r in sessions if r.get("kind") == "bg"}
+    boss_panes = {}
+    # Youngest last, so it wins: a boss that took a track over from one still running.
+    for pane, here in by_pane.items():
+        for r in here:
+            track = boss_store.track_of(r.get("sessionId") or "", cfg)
+            if track:
+                boss_panes.setdefault(track, []).append((r.get("startedAt") or 0, pane))
+    seats = []
+    for track, row in rows:
+        name = str(row.get("name") or "")
+        rec = live.get(row["sid"])
+        if rec and name and not rec.get("name"):
+            rec = dict(rec, name=name)
+        pane = Pane("", owner=max(boss_panes.get(track, [(0, "")]))[1],
+                    command="bg" if rec else "gone", path=str(row.get("cwd") or ""),
+                    mirror=name, role=str(row.get("role") or ""))
+        seats.append(Seat(pane, rec, job=row["jobId"]))
+    return seats
+
+
+def view(tmux, sessions, cfg=None):
+    """Every pane with the session running in it, then every background worker."""
+    sessions = list(sessions)
     by_pane = {}
     for r in sessions:
-        p = pane_of(r)
+        # A background session has no pane, but can inherit TMUX_PANE from whatever
+        # started its daemon.
+        p = "" if r.get("kind") == "bg" else pane_of(r)
         if p:
             by_pane.setdefault(p, []).append(r)
     seats = []
-    for p in tmux.panes():
+    panes = tmux.panes()
+    for p in panes:
         here = sorted(by_pane.get(p.id, []), key=lambda r: r.get("startedAt") or 0)
         seats.append(Seat(p, here[0] if here else None, here[1:]))
-    return seats
+    there = {p.id: by_pane[p.id] for p in panes if p.id in by_pane}
+    return seats + _background(boss_store.bg_workers(cfg), sessions, there, cfg)
 
 
 def owned(seats, boss_pane):
@@ -183,7 +230,7 @@ def concierge_of(seats, boss_pane, blocked=False):
 def seat_of(seats, pane=None, sid=None):
     """The seat of a pane id or of a session id, or None."""
     for s in seats:
-        if pane is not None and s.pane.id == pane:
+        if pane and s.pane.id == pane:
             return s
         if sid is not None and any(r.get("sessionId") == sid for r in [s.session or {}] + s.others):
             return s

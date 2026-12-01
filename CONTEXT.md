@@ -9,6 +9,11 @@ _Avoid_: marker (that is the ladder's token on an open blocker)
 
 **Worker**: any session a boss dispatches to. One task per session.
 
+**Background worker**: a worker that runs as `claude --bg`, with no tmux pane. Its
+track's **ledger**, `pm/<track>.bg-workers` (one JSON line per worker), replaces
+the stamp: the boss of that track owns it. A line whose session is not running
+reads as gone.
+
 **Concierge**: a session a boss owns that holds its questions to the owner, so that
 the boss's turn never stops on a question. Not a worker: no ticket is for it and the pulse does not count it. The
 pane option `@worker_role` says which pane it is.
@@ -40,7 +45,8 @@ _Avoid_: ready list, queue
 
 **Track store**: the one module that names files under `pm/` and reads and
 writes them as raw text: the boss file, the tracker, the objective,
-per-session state. It knows where a file is, not what its text means; the
+per-session state. It knows where a file is, not what its text means (the one
+exception is the ledger, whose lines it parses); the
 formats stay with `objective.py` and `tracker.py`. `skills/boss/boss_store.py`.
 _Avoid_: pm paths, state dir
 
@@ -61,9 +67,11 @@ Worker: `CTX-SPLIT` (cut the task at its next boundary), `CTX-OVER` (past 250k: 
 Boss: `CTX-EVAL`, `CTX-RESTART`. Either: `heavy`, `RECYCLE` (cost per turn).
 
 **Stamp**: the `@boss_pane` option on a tmux pane, naming the pane of the boss
-that owns it. Only the stamp makes a pane a boss's; `fleet.py` reads and writes it.
+that owns it. Only the stamp makes a pane a boss's (a background worker has no
+pane: the ledger does it); `fleet.py` reads and writes it.
 
-**Seat**: one tmux pane and the live session running in it, if any (`fleet.py`).
+**Seat**: one tmux pane and the live session running in it, if any, or one
+background worker, which carries a jobId instead of a pane (`fleet.py`).
 A pane with no session is an empty seat; a crashed worker leaves one.
 
 **Shared pane**: a pane that more than one live session names in its registry
