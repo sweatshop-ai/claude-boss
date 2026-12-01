@@ -1,6 +1,8 @@
 # 27: agentview: a stalled question read drops an open card; polls landing out of order
 
-**Status:** open
+**Claimed by:** Otilia 2026-12-01 23:01
+
+**Status:** in-progress
 
 **Blocked by:** 22
 
