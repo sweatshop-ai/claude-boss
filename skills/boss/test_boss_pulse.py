@@ -133,7 +133,6 @@ class StuckBoss(PulseCase):
                              capture_output=True, text=True, env=env, timeout=20)
         self.assertEqual(res.stdout.strip(), "")
 
-
     def test_waiting_on_a_card_does_not_hold_the_pulse(self):
         self.tracker(blockers="- pick the org")
         wait = {"status": "running", "type": "shell",

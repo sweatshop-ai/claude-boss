@@ -156,11 +156,36 @@ class Waiting(AskCase):
         self.assertEqual((done.returncode, done.stdout), (2, ""))
 
 
+class Restart(AskCase):
+    def test_a_restarted_boss_that_waits_is_the_one_whose_row_rings(self):
+        self.ask()
+        env = dict(self.env, CLAUDE_CODE_SESSION_ID="99999999-2222-3333-4444-555555555555")
+        proc = subprocess.Popen([str(BIN), "maple", "q7", "--wait"], env=env, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(proc.kill)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            proc.wait(timeout=1.5)
+        self.assertEqual(self.question()["sid"], env["CLAUDE_CODE_SESSION_ID"])
+        self.answer(choices=["Yes"])
+        self.assertEqual(proc.communicate(timeout=10)[0], "ANSWER q7: Yes\n")
+
+
 class WithdrawAndList(AskCase):
     def test_withdraw_takes_the_card_down(self):
         self.ask()
         self.assertEqual(self.run_ask("maple", "q7", "--withdraw").returncode, 0)
         self.assertFalse((self.dir / "q7.json").exists())
+        self.assertEqual(self.ask().returncode, 2)          # the id stays taken
+        done = self.run_ask("maple", "q7", "--wait")
+        self.assertEqual((done.returncode, done.stdout), (0, "NO ANSWER q7: the question was withdrawn\n"))
+
+    def test_one_unreadable_answer_does_not_hide_the_list(self):
+        self.ask("q1")
+        self.ask("q2")
+        (self.dir / "q1.answer.json").write_text("{half")
+        done = self.run_ask("maple", "--list")
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("q1 unreadable", done.stdout)
+        self.assertIn("q2 open", done.stdout)
 
     def test_an_answered_question_is_not_withdrawn(self):
         self.ask()

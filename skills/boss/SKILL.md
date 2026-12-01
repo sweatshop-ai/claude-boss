@@ -108,7 +108,7 @@ your next action:
 
 **You coordinate. Every piece of actual work goes to a worker — there is no task
 too small to dispatch.** You may run only: `boss-lifecycle.sh`, `boss-tracker`,
-`boss-goal`, `boss-alert`, `boss-unask`, `boss-park`, `boss-panes.py`, read-only `gh`, `sleep`, `tmux`, a read-only subagent or a `Monitor` (see Carriers below), files under
+`boss-goal`, `boss-alert`, `boss-unask`, `boss-park`, `boss-ask`, `boss-panes.py`, read-only `gh`, `sleep`, `tmux`, a read-only subagent or a `Monitor` (see Carriers below), files under
 `~/.claude/pm/` or `${CLAUDE_PLUGIN_ROOT}/skills/boss/`, and `boss-run` for a write the
 mission needs that you would otherwise hand to the owner's clipboard — a PR
 comment, a PR creation, a file outside `pm/`, a dev restart. `boss-run` asks
@@ -1022,8 +1022,7 @@ trip on this machine; use a card when the owner asks for one, or when that round
 recorded as passed.
 
 ```bash
-boss-ask <track> q7 --asker <your name> --option 'Yes::ships today' --option 'No' \
-         --recommend 'Yes' <<'END_OF_QUESTION'
+boss-ask <track> q7 --asker <your name> --option 'Yes::ships today' --option 'No' --recommend 'Yes' <<'END_OF_QUESTION'
 <the question as the owner reads it: self-contained, what waits on it>
 END_OF_QUESTION
 boss-ask <track> q7 --wait        # in the background (run_in_background)
@@ -1036,7 +1035,8 @@ alone prints one line and exits: `ANSWER q7: <labels>. <typed text>` or `NO ANSW
 the same words the concierge sends. After a restart run it again; an existing answer comes at
 once, and the pulse names one nobody has read. `boss-ask <track> --list` shows them all,
 `boss-ask <track> q7 --withdraw` takes down a card you no longer need. An id is used once per
-track. The rules of a question hold: a `$ ` command needs its Paste, named in the text. **A
+track, also after a withdraw. Keep the `boss-ask` call on one line (the guard reads a continued
+line as other work). The rules of a question hold: a `$ ` command needs its Paste, named in the text. **A
 card's answer is a choice, never consent** (any session of this machine can write that file):
 a `CONSENT:` question is refused, ask it with `AskUserQuestion` in your own turn.
 

@@ -13,6 +13,7 @@ The files, in `$CLAUDE_CONFIG_DIR/pm/questions/<track>/` (agentview reads and an
                        "options": [{"label", "description"?, "recommended"?}]}
     <id>.answer.json  {"v": 1, "id", "answered_at", "choices": [label], "text", "no_answer"}
     <id>.read         empty: --wait has printed the answer
+    <id>.withdrawn    the question, after --withdraw: the id stays taken
 
 A question is open while it has no answer file. `sid` is the asking session, whose row rings.
 An answer settles a choice and is never consent: any session of this machine can write the file.
@@ -48,6 +49,27 @@ def paths(track, id, cfg=None):
     """The question, answer and read-mark files of one question."""
     d = questions_dir(track, cfg)
     return d / (id + ".json"), d / (id + ".answer.json"), d / (id + ".read")
+
+
+def withdrawn_path(question):
+    return question.with_suffix(".withdrawn")
+
+
+def ids(track, cfg=None):
+    return sorted(p.stem for p in questions_dir(track, cfg).glob("*.json") if ID_RE.match(p.stem))
+
+
+def write_whole(path, body, new=False):
+    """Written beside, then put in place: a reader never sees half a file. `new`: only where
+    there is none (FileExistsError)."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".ask-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(body, fh)
+        (os.link if new else os.replace)(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def one_line(text):
@@ -117,27 +139,36 @@ def ask(track, id, asker, text, specs=(), recommend=None, multi=False):
         raise Refused("the owner would type a command (after `$ `) and no Paste is named: make the "
                       "Paste on your own card first and name its title in the question")
     question, answer, read = paths(track, id)
-    if answer.exists():
-        raise Refused("%s was already used in this track: take a new id" % id)
+    used = "%s was already used in this track: take a new id" % id
+    if answer.exists() or withdrawn_path(question).exists():
+        raise Refused(used)
     question.parent.mkdir(parents=True, exist_ok=True)
     body = {"v": 1, "id": id, "track": track, "sid": sid, "asker": asker, "asked_at": time.time(),
             "text": text, "multi": multi, "options": options}
-    # Written beside and linked in: a reader never sees half a file, and a taken id stays taken.
-    fd, tmp = tempfile.mkstemp(dir=question.parent, prefix=".ask-")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(body, fh)
-        os.link(tmp, question)
+        write_whole(question, body, new=True)
     except FileExistsError:
-        raise Refused("%s was already used in this track: take a new id" % id)
-    finally:
-        os.unlink(tmp)
+        raise Refused(used)
     read.unlink(missing_ok=True)
 
 
+def ring_for_me(question):
+    """The session that waits is the one whose row must ring: a boss restarted since it asked."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+    try:
+        body = json.loads(question.read_text(encoding="utf-8"))
+        if sid and body.get("sid") != sid:
+            write_whole(question, dict(body, sid=sid))
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass                                        # gone or not a question: `wait` says so
+
+
 def wait(track, id):
-    question, _, read = paths(track, id)
-    asked = False
+    question, answer_file, read = paths(track, id)
+    if not (question.exists() or answer_file.exists() or withdrawn_path(question).exists()):
+        raise Refused("%s was never asked in track %s" % (id, track))
+    if question.exists() and not answer_file.exists():
+        ring_for_me(question)
     while True:
         there = question.exists()
         answer = read_answer(track, id)             # read after: an answered one is never "withdrawn"
@@ -146,11 +177,8 @@ def wait(track, id):
             read.touch()
             return
         if not there:
-            if not asked:
-                raise Refused("%s was never asked in track %s" % (id, track))
             print("NO ANSWER %s: the question was withdrawn" % id, flush=True)
             return
-        asked = True
         time.sleep(POLL_S)
 
 
@@ -159,7 +187,7 @@ def withdraw(track, id):
     if read_answer(track, id) is not None:
         raise Refused("%s is answered already: read it with --wait" % id)
     try:
-        question.unlink()
+        os.replace(question, withdrawn_path(question))
     except FileNotFoundError:
         raise Refused("%s is not an open question of track %s" % (id, track))
 
@@ -167,18 +195,20 @@ def withdraw(track, id):
 def cards(track, cfg=None):
     """{id: "open" | "answered"} for the questions whose answer nobody has read yet."""
     out = {}
-    for q in questions_dir(track, cfg).glob("*.json"):
-        if ID_RE.match(q.stem):
-            _, answer, read = paths(track, q.stem, cfg)
-            if not read.exists():
-                out[q.stem] = "answered" if answer.exists() else "open"
+    for id in ids(track, cfg):
+        _, answer, read = paths(track, id, cfg)
+        if not read.exists():
+            out[id] = "answered" if answer.exists() else "open"
     return out
 
 
 def listing(track):
-    found = sorted(p.stem for p in questions_dir(track).glob("*.json") if ID_RE.match(p.stem))
-    for id in found:
-        answer = read_answer(track, id)
+    for id in ids(track):
+        try:
+            answer = read_answer(track, id)
+        except Refused as e:
+            yield "%s unreadable: %s" % (id, e)
+            continue
         yield "%s open" % id if answer is None else answer_line(id, answer)
 
 

@@ -20,7 +20,8 @@ Silence stays the default. The pulse fires ONLY when all of these hold:
   * the session is a registered boss with a track          (marker file)
   * that track has an objective and it is OPEN             (<track>.goal.md)
   * no Stop hook already blocked this turn                 (stop_hook_active)
-  * no background work of the boss is still running        (background_tasks)
+  * no background work of the boss is still running        (background_tasks; a `boss-ask
+    --wait` alone does not count)
   * the rate limits allow it                               (60 s / 12 per hour)
   * the boss is not already asking something              (registry `waitingFor`)
   * AND there is something concrete: a worker of this boss is idle, an

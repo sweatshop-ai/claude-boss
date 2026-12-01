@@ -169,8 +169,11 @@ shows it as a card and writes the answer beside it. The files are in
 | `<id>.json` | `boss-ask` | `{"v": 1, "id", "track", "sid", "asker", "asked_at", "text", "multi", "options": [{"label", "description"?, "recommended"?}]}` |
 | `<id>.answer.json` | FleetView, once | `{"v": 1, "id", "answered_at", "choices": [label], "text", "no_answer"}` |
 | `<id>.read` | `boss-ask --wait` | empty: the answer has been read |
+| `<id>.withdrawn` | `boss-ask --withdraw` | the question file, renamed: the card goes, the id stays taken |
 
-A question is open while it has no answer file. `sid` is the asking session, whose row rings.
+A question is open while it has no answer file. Every file is put in place whole (written beside,
+then linked or renamed), so a reader never sees half of one. `sid` is the asking session, whose row
+rings; `--wait` rewrites it when another session, a restarted boss, takes the wait over.
 `recommended` is there only when the asker passed `--recommend`. `<id>` is letters, digits,
 `-` and `_`, and is used once per track. An answer settles a choice and is never consent for a
 gated action: any session of the machine can write the file. How the boss asks and waits:

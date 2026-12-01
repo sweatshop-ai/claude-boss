@@ -133,7 +133,8 @@ class Precision(GuardCase):
                     "boss-unask list demo",
                     "boss-park demo Ada --until ticket:12",
                     "boss-ask demo q7 --wait",
-                    "boss-ask demo q7 --asker Ada --option 'Yes::now' <<'EOF'\nShip?\nEOF",
+                    "boss-ask demo q7 --asker Ada --option 'Yes::ships today' --option 'No' --recommend 'Yes'"
+                    " <<'END_OF_QUESTION'\nShip?\nEND_OF_QUESTION",
                     "${CLAUDE_PLUGIN_ROOT}/skills/boss/bin/boss-park demo --list",
                     "printf '%s\\n' x | ${CLAUDE_PLUGIN_ROOT}/skills/boss/bin/boss-unask record demo k",
                     "/opt/whatever/claude-team/hooks/team-line abc --did x --n 0"):

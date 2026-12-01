@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0
+
+- **A question to the owner as a card (headless-workers 11, 2026-12-01).** `boss-ask <track> <id>` writes a question as a file that FleetView shows as a card; the click writes the answer file and `boss-ask <track> <id> --wait` prints `ANSWER <id>: ...`, the concierge's words. The pulse does not press a blocker whose card is unread, names an answered card nobody has read, and a background `--wait` does not hold it. A card's answer is never consent. The concierge stays the default until the live round trip passes (ticket 16 retires it).
+
 ## 0.34.0
 
 - **The workers watch sees background workers (headless-workers 04, 2026-12-01).** A `claude --bg` worker has no pane, so a hung or erroring one raised nothing. `boss-workers-watch` now lists the workers of every `pm/<track>.bg-workers` ledger and reads each with `claude logs`, with or without a tmux server: `api-error`, `api-retrying`, `permission-prompt` and `frozen` as for panes, and `gone` (ledger line there, session not) in place of `at-shell`. New file `routines/boss-bg-screen.py`: `claude logs` prints the terminal stream, where words are placed by cursor moves, so deleting escape codes would glue them; it draws the stream on a grid. A run that cannot read a worker keeps an alerted condition and starts an unalerted count over.
