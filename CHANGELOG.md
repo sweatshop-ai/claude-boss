@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.10
+
+- **Question card edge cases from the ticket 11 review (headless-workers 18, 2026-12-01).** `boss-ask --wait` refuses an answer file that says none of `choices`, `text` or `no_answer` (`{}`). `ask.cards(track, cfg)` reads the answer under `cfg`, not the default config. An unreadable answer no longer counts as a card, so its blocker is pressed again, with or without a `T+0`. The pulse takes a background command as a card wait only when it is exactly `boss-ask <track> <id> --wait` with a real track and a card id, so `boss-ask --wait;make` holds the pulse like any other work.
+
 ## 0.38.5
 
 - **A nameless worker keeps the NEXT marks; a refused worker's lines are named whole (headless-workers 26, 2026-12-01).** A live worker with no name and a refused job id left the roster without a name for it, so a NEXT item marked with a name it once went by was read as unassigned and could be handed out twice. `team()` now says when a live worker is nameless and the pulse calls no mark gone then; unmarked items still dispatch and spawn. The repair notice cut the list of ledger lines at 12 even inside one worker, which left rows behind that kept the worker in the roster: it now names every line of each worker it lists.
