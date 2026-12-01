@@ -1180,7 +1180,7 @@ if "--bg" in args:
     record = d / "sessions" / ("%d.json" % kid.pid)
     record.write_text(json.dumps(
         {"pid": kid.pid, "sessionId": sid, "jobId": sid[:8], "kind": "bg", "status": "idle", "tmux": None,
-         "name": "Hooked", "cwd": os.getcwd(),
+         "name": "Hooked", "cwd": os.getcwd(), "messagingSocketPath": "/run/cc-socks/%d.sock" % kid.pid,
          "entrypoint": "sdk-cli", "procStart": stat[stat.rindex(")") + 2:].split()[19]}))
     if (d / "no-name").exists():         # nothing ever names it: claude's own label stays
         record.write_text(json.dumps(dict(json.loads(record.read_text()), name="work-label", nameSource="auto")))
@@ -1648,6 +1648,18 @@ class Background(unittest.TestCase):
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout, "%s\tWanda\talpha\n" % row["jobId"])
+
+    def test_who_places_a_sender_after_claude_removed_the_peer_record(self):
+        # Live, claude 2.1.330: claude stop deletes sessions/<pid>.json at once. The row keeps the socket.
+        _, row = self.spawn("Wanda")
+        sock = "uds:" + self.live()[0]["messagingSocketPath"]
+        self.assertEqual(row["socket"], self.live()[0]["messagingSocketPath"])
+        for path in (self.tmp / "sessions").glob("*.json"):   # the worker exits and claude drops its record
+            os.kill(json.loads(path.read_text())["pid"], 9)
+            path.unlink()
+        self.assertEqual(list((self.tmp / "sessions").glob("*.json")), [])
+        r = self.run_it("who", sock)
+        self.assertEqual((r.returncode, r.stdout), (0, "%s\tWanda\talpha\n" % row["jobId"]), r.stderr)
 
     def test_a_name_taken_after_a_rename_is_not_ambiguous(self):
         _, first = self.spawn("Wanda")

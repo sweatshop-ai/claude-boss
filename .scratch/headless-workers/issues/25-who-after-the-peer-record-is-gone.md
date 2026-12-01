@@ -15,5 +15,7 @@ still exists. Not seen live: the record was present while the worker ran, and no
 
 ## Done when
 
-- [ ] Check what a worker's exit does to its peer record (live, haiku, one session, stopped and removed)
-- [ ] If it is removed, the ledger row keeps the socket address and `who` falls back to it, with a test; if not, close here with the evidence
+- [x] Check what a worker's exit does to its peer record (live, haiku, one session, stopped and removed)
+- [x] If it is removed, the ledger row keeps the socket address and `who` falls back to it, with a test; if not, close here with the evidence
+
+Evidence 2026-12-01 (claude 2.1.330, haiku, one `--bg` session): the record `sessions/<pid>.json` held `messagingSocketPath` while idle and was gone right after `claude stop`, before `claude rm`. Fix: `boss_bg.py add` stores `socket` in the row; `who` matches it.

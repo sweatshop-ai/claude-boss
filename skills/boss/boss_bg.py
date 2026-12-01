@@ -109,11 +109,13 @@ def main(argv):
     elif cmd == "who":
         sender = args[0]
         sock = sender[len("uds:"):] if sender.startswith("uds:") else None
-        # Every peer record, ended sessions too: a worker may send and exit before the boss reads it.
+        # Every peer record, ended sessions too: a worker may send and exit before the boss reads it. Claude
+        # deletes the record when the worker stops (2.1.330), so the row keeps the socket from spawn.
         sid_by_socket = next((r.get("sessionId") for r in registry.records(boss_store.config_dir())
                               if r.get("kind") == "bg" and sock and r.get("messagingSocketPath") == sock), None)
         found = next(((t, r) for t, r in boss_store.bg_workers()
-                      if sender in (r["sid"], "bg:" + r["jobId"]) or sid_by_socket == r["sid"]), None)
+                      if sender in (r["sid"], "bg:" + r["jobId"]) or sid_by_socket == r["sid"]
+                      or (sock and r.get("socket") == sock)), None)
         if not found:
             return 3
         line(found[1]["jobId"], found[1].get("name"), found[0])
@@ -123,6 +125,9 @@ def main(argv):
                "spawned_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         if autocompact:
             row["autocompact"] = autocompact
+        rec = live(sid)
+        if rec and rec.get("messagingSocketPath"):
+            row["socket"] = rec["messagingSocketPath"]
         boss_store.bg_add(track, row)
     elif cmd == "remove":
         boss_store.bg_remove(args[0], args[1])
