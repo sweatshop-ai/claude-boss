@@ -2,7 +2,7 @@
 
 **Claimed by:** Amir 2026-12-02 00:10
 
-**Status:** in-progress
+**Status:** done (agentview PR 65, merge 12af1ae)
 
 **Blocked by:** 27
 
@@ -17,4 +17,4 @@ fresh roster (`staleRound`) until the counter catches up or the tab is reloaded 
 
 ## Done when
 
-- [ ] A server restart can never make an open tab drop fresh rosters, whatever the clock did: the order comes from a server-instance identifier with a per-instance counter, or from a high-water mark kept across restarts (test).
+- [x] A server restart can never make an open tab drop fresh rosters, whatever the clock did: the order comes from a server-instance identifier with a per-instance counter, or from a high-water mark kept across restarts (test).
