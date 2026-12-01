@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.38.5
+
+- **A nameless worker keeps the NEXT marks; a refused worker's lines are named whole (headless-workers 26, 2026-12-01).** A live worker with no name and a refused job id left the roster without a name for it, so a NEXT item marked with a name it once went by was read as unassigned and could be handed out twice. `team()` now says when a live worker is nameless and the pulse calls no mark gone then; unmarked items still dispatch and spawn. The repair notice cut the list of ledger lines at 12 even inside one worker, which left rows behind that kept the worker in the roster: it now names every line of each worker it lists.
+
 ## 0.38.4
 
 - **`boss-alert` no longer reads the gate's stdin (headless-workers 21, 2026-12-01).** `boss_merge` started `boss-alert` with the stdin of the gate itself. A caller whose stdin is an open pipe (a worker session, `pytest -s`) made any alert that reads its input wait for the 20 s timeout, and the failure was said as a timeout instead of the alert's own exit code, which failed `test_an_alert_that_fails_is_said_and_the_exit_code_stands` for two workers. The alert now gets `/dev/null`, in `codex_blocker` and the ladder routine as well: each ran the alert with the caller's stdin.

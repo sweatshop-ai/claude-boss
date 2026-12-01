@@ -46,7 +46,8 @@ BOSS_EVAL, BOSS_RESTART = 150_000, 250_000
 # MEMORY_FLOOR_GB of MemAvailable would remain after it (memfloor.py). The new worker
 # is estimated from the boss's current workers, at least WORKER_MIN_GB. A track may
 # cap itself with `Workers: N - <reason>` in its goal file. LIST_MAX is how many ready
-# tickets and idle workers the pulse names; it limits the text, not the team.
+# tickets and idle workers the pulse names; it limits the text, not the team (a refused
+# worker's ledger lines are named whole, so that list can run past it).
 MEMORY_FLOOR_GB = 8
 WORKER_MIN_GB = 0.5
 LIST_MAX = 12

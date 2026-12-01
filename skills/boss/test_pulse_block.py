@@ -58,7 +58,7 @@ class BlockCase(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("bp_%d" % time.monotonic_ns(), str(PULSE))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        mod.team = lambda sid: (idle, size or len(idle), [n for n, _ in idle] if names is None else names, ())
+        mod.team = lambda sid: (idle, size or len(idle), [n for n, _ in idle] if names is None else names, (), False)
         mod.concierge_holding = lambda sid: False
         mod.worker_statuses = lambda sid: dict(statuses or {})
         out, stdin = io.StringIO(), sys.stdin
