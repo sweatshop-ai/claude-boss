@@ -1296,7 +1296,7 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
    when done or blocked. **Name the task as `Task #<N>` in the first line.**
    Every dispatch ends with: *"When the task is done, or when I ask you to stop at
    a boundary, write `handoff-<name>-<date>-<N>.md` in your cwd (`<N>` is the number of your `Task #<N>`;
-   if that file already exists, tracked or not, never write over it: use `-b`, then `-c`, after `<N>`, as in `handoff-Otilia-2026-12-02-30-b.md`), after committing and
+   if that file already exists, tracked or not, never write over it: use the first free of `-b`, `-c`, `-d` and so on, after `<N>`, as in `handoff-Otilia-2026-12-02-30-b.md`), after committing and
    pushing, and after stopping every background task you started (`/tasks`, or
    TaskStop). You will be restarted fresh after it."* A dispatch that continues a split task names the handoff to read
    first. For a judgment task, add: *"Use a

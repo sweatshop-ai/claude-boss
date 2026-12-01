@@ -749,7 +749,7 @@ launch_bg() {
   BG_PID="" BG_SOCK=""
   # With nothing to name it, claude titles a worker with the first line of its brief: a title, never a
   # name. Keep waiting past it, in case the naming hook is still to run.
-  local brief_title=""; [[ -z "$BRIEF" ]] || brief_title=$(printf '%s' "$BRIEF_TEXT" | head -n1)
+  local brief_title=""; [[ -z "$BRIEF" ]] || { brief_title=${BRIEF_TEXT%%$'\n'*}; brief_title=${brief_title//[$'\t\r']/ }; }
   for ((i = 1; i <= tries; i++)); do
     if row=$(bg_py live "$sid"); then
       IFS=$'\t' read -r BG_PID n BG_SOCK <<<"$row"

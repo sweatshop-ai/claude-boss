@@ -1252,6 +1252,14 @@ class Background(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("Boss dispatch", self.rows()[-1]["name"])
 
+    def test_a_tab_in_the_brief_title_and_a_long_brief_do_not_break_the_spawn(self):
+        (self.tmp / "brief-label").write_text("")
+        brief = self.tmp / "brief.md"
+        brief.write_text("Ticket\t25, a worker\n" + "x" * 99000 + "\n")
+        r = self.run_it("spawn", "--bg", str(self.work), "--brief", str(brief), BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows()[-1]["name"], "")
+
     def test_a_hint_beats_the_brief_label_in_the_ledger(self):
         (self.tmp / "brief-label").write_text("")
         brief = self.tmp / "brief.md"
