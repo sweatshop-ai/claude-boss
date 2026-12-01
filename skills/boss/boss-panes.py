@@ -212,7 +212,7 @@ def main():
             if shutil.which("agent-name"):
                 try:
                     out = subprocess.run(["agent-name", "set", rec.get("sessionId") or "", name],
-                                         capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+                                         capture_output=True, text=True, timeout=10)
                 except (OSError, subprocess.SubprocessError):
                     return 1
                 print(out.stdout.strip(), end="")
