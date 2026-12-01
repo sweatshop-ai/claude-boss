@@ -67,6 +67,9 @@ BLOCK_LIMIT = 3         # blocks in a row for the same idle set, then the pulse 
 Action = namedtuple("Action", "kind n", defaults=(None,))
 
 
+# A background worker's coordinate. A pane of a tmux session named `bg` reads `bg:1.0`, and a
+# jobId goes into a command the boss may run: only a plain word is either.
+BG_RE = re.compile(r"bg:[A-Za-z0-9_-]+\Z")
 MARK_RE = re.compile(r"\((?:→|->)\s*([^)]*?)\s*\)")
 
 
@@ -297,7 +300,7 @@ def _retire(facts, action):
     woken = {w.worker for w in facts.parks}
     names = [n for n in _idle_names(facts) if n not in woken]
     paneless = [(n, c) for n, c in facts.idle
-                if n in names[:policy.LIST_MAX] and c.startswith("bg:")]
+                if n in names[:policy.LIST_MAX] and BG_RE.match(c)]
     return ("Nothing is left to hand out%s and no park holds %s: retire %s "
             "(`boss-lifecycle.sh retire <pane> --require-idle --kill`%s)." % (
                 " (after the refill, if it finds nothing)"

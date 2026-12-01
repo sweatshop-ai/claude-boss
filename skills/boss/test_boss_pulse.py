@@ -651,6 +651,10 @@ class BackgroundWorkers(PulseCase):
         out = self.stop()
         self.assertIn("IDLE NOW, yours: Bo (bg:j7)", out)
 
+    def test_a_nameless_background_worker_goes_by_a_name_boss_park_accepts(self):
+        self.bg("", "idle", "j7")
+        self.assertIn("IDLE NOW, yours: j7 (bg:j7)", self.stop())
+
     def test_a_busy_background_worker_is_not_nudged(self):
         self.goal(next_="- do a thing (\u2192 Bo)")
         self.bg("Bo", "busy", "j7")

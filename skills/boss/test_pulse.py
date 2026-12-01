@@ -32,6 +32,13 @@ class BackgroundSeats(unittest.TestCase):
     def test_a_team_of_panes_hears_nothing_of_background_workers(self):
         self.assertNotIn("background worker", self.text(idle=[("Ada", "w:1.0")], size=1))
 
+    def test_a_pane_in_a_tmux_session_named_bg_is_not_a_background_worker(self):
+        self.assertNotIn("background worker", self.text(idle=[("Ada", "bg:1.0")], size=1))
+
+    def test_a_job_id_that_is_not_a_plain_word_never_reaches_a_command(self):
+        out = self.text(idle=[("Bo", "bg:j7; true")], size=1)
+        self.assertNotIn("retire bg:j7", out)
+
     def test_retiring_the_longest_parked_says_what_to_give_for_a_background_worker(self):
         out = self.text(size=1, source="issues", ready=["01 API"], memshort=SHORT,
                         parked=(W("Bo", "ticket:3", "waiting", 20),))

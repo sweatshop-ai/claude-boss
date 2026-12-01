@@ -74,6 +74,12 @@ def coordinate(seat):
     return "bg:" + seat.job if seat.job else seat.pane.coord
 
 
+def called(seat):
+    """What the boss calls this worker, and what `boss-park` takes: its name; without one,
+    a background worker's jobId (`bg:<jobId>` has a colon, which a park refuses)."""
+    return seat.session.get("name") or seat.job or seat.pane.coord
+
+
 def team(sid):
     """This boss's live workers: (the idle ones as (name, coordinate), how many in all,
     the names of all of them, None when the roster cannot be read).
@@ -98,7 +104,7 @@ def team(sid):
         if not seat.session:
             continue
         size += 1
-        name = seat.session.get("name") or coordinate(seat)
+        name = called(seat)
         names.append(name)
         if (seat.session.get("status") or "") == "idle":
             idle.append((name, coordinate(seat)))
@@ -117,7 +123,7 @@ def worker_statuses(sid):
     me = fleet.seat_of(seats, sid=sid)
     if not me:
         return None
-    return {(s.session.get("name") or coordinate(s)): (s.session.get("status") or "")
+    return {called(s): (s.session.get("status") or "")
             for s in fleet.workers(seats, me.pane.id) if s.session}
 
 
