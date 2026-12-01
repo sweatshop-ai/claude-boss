@@ -1,6 +1,8 @@
 # 19: Background lifecycle cases from the review of PR 194
 
-**Status:** open
+**Claimed by:** Bodhi 2026-12-01 22:28
+
+**Status:** in-progress
 
 **Blocked by:** 02
 
