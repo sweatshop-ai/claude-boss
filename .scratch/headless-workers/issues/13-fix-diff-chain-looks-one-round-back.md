@@ -2,7 +2,7 @@
 
 **Claimed by:** Janusz 2026-12-01 20:12
 
-**Status:** in-progress
+**Status:** done (PR 197, merge 1e9c6c9, 0.37.1)
 
 **Blocked by:** none
 
@@ -15,4 +15,4 @@ gate has this for a GO and for `--rounds-out` alike. Found by review rounds 2 an
 
 ## Done when
 
-- [ ] A chain of fix rounds counts only when it goes back to a full round whose files cover every later one (test)
+- [x] A chain of fix rounds counts only when it goes back to a full round whose files cover every later one (test)
