@@ -668,6 +668,258 @@ class DeployList(Base):
         self.assertEqual(self.last()["config"], "unreadable")
 
 
+# ---------------------------------------------------------------- rounds run out (headless-workers 08) ----
+class RoundsOut(Base):
+    """`--rounds-out`: on a non-deploying base, a NO-GO whose findings the boss calls minor and files as tickets."""
+
+    def setUp(self):
+        super().setUp()
+        self.gh.set_pr(additions=50)
+        self.ticket = self.sb.work / "09-limit.md"
+        self.ticket.write_text("# 09\n", encoding="utf-8")
+
+    def no_go(self, n=1, findings=2, **over):
+        self.put(n, verdict="NO-GO", findings=findings, **over)
+
+    def minor(self, *classes, ticket=None):
+        return ["%d:%s=%s" % (i, c, ticket or self.ticket) for i, c in enumerate(classes or ("c", "d"), 1)]
+
+    def run_out(self, minor=None, sensitive=False, round=None, **kw):
+        latest = max((int(p.stem[5:]) for p in self.pr_dir.glob("round*.json")), default=1)
+        return self.run_gate(rounds_out=round or latest, minor=self.minor() if minor is None else minor,
+                             sensitive=sensitive, **kw)
+
+    def comments(self):
+        return self.gh_calls("pr", "comment")
+
+    def assertRefused(self, code, expected, reason, said=""):
+        self.assertEqual((code, self.last()["reason"]), (expected, reason), self.err)
+        self.assertIn(reason, self.err)
+        self.assertIn(said, self.err)
+        self.assertEqual((self.merges(), self.comments()), ([], []))
+
+    def test_a_no_go_of_minor_findings_merges_and_is_recorded(self):
+        self.no_go()
+        self.assertEqual(self.run_out(), 0, self.err)
+        (call,) = self.merges()
+        self.assertEqual(call.argv[-2:], ["--match-head-commit", HEAD])
+        line = self.last()
+        self.assertEqual((line["decision"], line["reason"], line["round"]), ("merged", "rounds-out-minor", 1))
+        want = {"findings": [{"n": 1, "class": "c", "ticket": str(self.ticket)},
+                             {"n": 2, "class": "d", "ticket": str(self.ticket)}],
+                "sensitive": False, "added": 50, "rounds": 1, "limit": 1}
+        self.assertEqual(line["rounds_out"], want)
+        (comment,) = self.comments()
+        body = comment.argv[comment.argv.index("--body") + 1]
+        for part in (HEAD, "round 1", "NO-GO", "finding 1: class c", "finding 2: class d", "09-limit.md"):
+            self.assertIn(part, body)
+        self.assertNotIn(str(self.sb.work), body, "a local path must not be posted")
+        order = [c.argv[:2] for c in self.sb.calls_of("gh") if c.argv[0] == "pr" and c.argv[1] != "view"]
+        self.assertEqual(order, [["pr", "comment"], ["pr", "merge"]])
+
+    def test_the_dry_run_decides_and_posts_nothing(self):
+        self.no_go()
+        self.assertEqual(self.run_out(dry_run=True), 0, self.err)
+        self.assertEqual((self.merges(), self.comments()), ([], []))
+        self.assertEqual(self.last()["rounds_out"]["limit"], 1)
+
+    def test_without_the_flag_a_no_go_still_refuses(self):
+        self.no_go()
+        self.assertRefused(self.run_gate(), 3, "no-go")
+
+    def test_a_comment_that_cannot_be_posted_merges_nothing(self):
+        self.no_go()
+        self.gh.configure(comment=[{"rc": 1, "err": "HTTP 502"}])
+        self.assertEqual(self.run_out(), 5, self.err)
+        self.assertEqual(self.last()["reason"], "comment-failed")
+        self.assertEqual(self.merges(), [])
+
+    def test_a_deploying_base_refuses(self):
+        self.no_go()
+        self.gh.configure(api=[{"raw": deploy_answer({"version": 1, "non_deploying": ["dev"]})}])
+        self.assertRefused(self.run_out(), 4, "deploying-base")
+
+    def test_a_missing_deploy_list_refuses(self):
+        self.no_go()
+        self.gh.configure(api=[{"rc": 1, "err": "HTTP 404"}])
+        self.assertRefused(self.run_out(), 4, "deploying-base", "deploy list missing")
+
+    def test_red_or_missing_ci_refuses(self):
+        self.no_go()
+        for runs in ([], [{"name": "ci0", "status": "completed", "conclusion": "failure"}],
+                     [{"name": "ci0", "status": "queued", "conclusion": None}]):
+            with self.subTest(runs=runs):
+                self.gh.configure(checks=[{"raw": json.dumps({"total_count": len(runs), "check_runs": runs})}])
+                self.assertRefused(self.run_out(), 3, "ci-not-green")
+
+    def test_rounds_left_refuses(self):
+        for additions, sensitive, limit in ((100, False, 3), (500, False, 3), (99, True, 3)):
+            with self.subTest(additions=additions, sensitive=sensitive):
+                self.gh.set_pr(additions=additions)
+                self.no_go(1)
+                self.no_go(2)
+                (self.pr_dir / "round03.json").unlink(missing_ok=True)
+                self.assertRefused(self.run_out(sensitive=sensitive), 3, "rounds-left", "2 of %d" % limit)
+                self.no_go(3)
+                self.assertEqual(self.run_out(sensitive=sensitive, dry_run=True), 0, self.err)
+
+    def test_a_waived_round_is_not_counted(self):
+        self.gh.set_pr(additions=200)
+        self.put(1, reviewer="tests", model=None, kind="waived", head_sha=OTHER, tests={"cmd": "t", "exit": 0})
+        self.no_go(2)
+        self.no_go(3)
+        self.assertRefused(self.run_out(), 3, "rounds-left", "2 of 3")
+
+    def test_a_later_round_than_the_one_classed_refuses(self):
+        self.gh.set_pr(additions=200)
+        for n in (1, 2, 3, 4):
+            self.no_go(n)
+        self.assertRefused(self.run_out(round=3), 3, "round-changed", "round 4")
+
+    def test_a_pr_over_500_added_lines_is_not_merged_this_way(self):
+        self.gh.set_pr(additions=501)
+        for n in (1, 2, 3):
+            self.no_go(n)
+        self.assertRefused(self.run_out(), 3, "too-large")
+
+    def test_a_fix_round_that_touched_an_unreviewed_file_refuses(self):
+        self.gh.set_pr(additions=200)
+        self.no_go(1, head_sha=OTHER, files=["a.py"])
+        self.no_go(2, head_sha=OTHER, files=["a.py"])
+        self.no_go(3, since=OTHER, files=["a.py", "b.py"])
+        self.assertRefused(self.run_out(), 3, "fix-diff-needs-full-round")
+        self.no_go(3, since=OTHER, files=["a.py"])
+        self.assertEqual(self.run_out(dry_run=True), 0, self.err)
+
+    def test_a_redacted_ticket_name_keeps_the_number_and_class(self):
+        self.no_go(findings=1)
+        with mock.patch.object(bm.boss_review, "redact", return_value="[redacted]"):
+            self.assertEqual(self.run_out(minor=self.minor("c")), 0, self.err)
+        (comment,) = self.comments()
+        self.assertIn("finding 1: class c, ticket [redacted]", comment.argv[comment.argv.index("--body") + 1])
+
+    def test_a_rule_that_matches_the_words_around_a_name_still_hides_it(self):
+        self.no_go(findings=1)
+        with mock.patch.object(bm.boss_review, "redact", side_effect=lambda t: t.replace("ticket 09", "[redacted]")):
+            self.assertEqual(self.run_out(minor=self.minor("c")), 0, self.err)
+        (comment,) = self.comments()
+        body = comment.argv[comment.argv.index("--body") + 1]
+        self.assertIn("finding 1: class c, ticket [redacted]", body)
+        self.assertNotIn("09-limit", body)
+
+    def test_a_size_read_for_another_head_decides_nothing(self):
+        self.no_go()
+        real = bm._gh_json
+
+        def moved(args, io_timeout):
+            data = real(args, io_timeout)
+            return dict(data, headRefOid=OTHER) if "additions,headRefOid,baseRefName" in args else data
+        with mock.patch.object(bm, "_gh_json", moved):
+            self.assertRefused(self.run_out(), 7, "gh-read-failed")
+
+    def test_the_comment_goes_before_the_base_is_read_again(self):
+        self.no_go()
+        self.assertEqual(self.run_out(), 0, self.err)
+        argvs = [c.argv for c in self.sb.calls_of("gh")]
+        at = next(i for i, a in enumerate(argvs) if a[:2] == ["pr", "comment"])
+        self.assertEqual([a[0] for a in argvs[at + 1:at + 3]], ["api", "pr"])
+        self.assertEqual(argvs[at + 2][:2], ["pr", "merge"])
+
+    def test_a_round_that_reviewed_nothing_is_not_counted(self):
+        self.gh.set_pr(additions=200)
+        self.put(1, status="no-verdict", verdict=None)
+        self.put(2, status="head-moved", head_sha=OTHER)
+        self.put(3, base="release", verdict="NO-GO")
+        self.no_go(4)
+        self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 3")
+
+    def test_a_finding_without_a_ticket_refuses(self):
+        self.no_go(findings=3)
+        self.assertRefused(self.run_out(), 3, "finding-without-ticket", "3")
+
+    def test_a_ticket_that_is_no_markdown_file_refuses(self):
+        self.no_go(findings=1)
+        other = self.sb.work / "notes.txt"
+        other.write_text("x", encoding="utf-8")
+        for ticket in (self.sb.work / "absent.md", self.sb.work, other):
+            with self.subTest(ticket=ticket):
+                self.assertRefused(self.run_out(self.minor("c", ticket=ticket)), 3, "no-ticket-file")
+
+    def test_a_finding_of_class_a_or_b_refuses(self):
+        self.no_go()
+        for cls in ("a", "b"):
+            with self.subTest(cls=cls):
+                self.assertRefused(self.run_out(self.minor("c", cls)), 3, "serious-finding", "finding 2")
+
+    def test_a_call_that_does_not_match_the_findings_refuses(self):
+        self.no_go()
+        t = self.ticket
+        for minor in (self.minor("c", "d", "c"), self.minor("c", "d") + ["1:c=%s" % t],
+                      ["0:c=%s" % t] + self.minor("c", "d")):
+            with self.subTest(minor=minor):
+                self.assertRefused(self.run_out(minor), 3, "wrong-findings")
+
+    def test_a_round_that_says_nothing_of_its_findings_refuses(self):
+        for findings in (0, None, GONE):
+            with self.subTest(findings=findings):
+                self.put(1, verdict="NO-GO", findings=findings)
+                self.assertRefused(self.run_out(), 3, "findings-unknown")
+
+    def test_only_a_posted_no_go_on_the_live_head_is_taken(self):
+        self.assertRefused(self.run_out(), 3, "no-round", "--rounds-out")
+        self.no_go(head_sha=OTHER)
+        self.assertRefused(self.run_out(), 3, "no-round", "--rounds-out")
+        self.no_go(status="post-failed")
+        self.assertRefused(self.run_out(), 3, "unposted-no-go")
+
+    def test_a_no_go_on_a_later_round_of_another_head_refuses(self):
+        self.no_go(1)
+        self.put(2, verdict="NO-GO", status="head-moved", head_sha=OTHER, findings=1)
+        self.assertRefused(self.run_out(round=1), 3, "no-go-above", "round 2")
+
+    def test_a_go_on_the_head_merges_as_always_and_records_no_class_call(self):
+        self.put(1)
+        self.assertEqual(self.run_out(), 0, self.err)
+        self.assertEqual((self.last()["reason"], self.comments()), ("codex-go", []))
+        self.assertNotIn("rounds_out", self.last())
+
+    def test_a_pr_whose_size_cannot_be_read_refuses(self):
+        self.no_go()
+        for additions in ("50", None, -1, True):
+            with self.subTest(additions=additions):
+                self.gh.set_pr(additions=additions)
+                self.assertEqual(self.run_out(), 7, self.err)
+                self.assertEqual(self.merges(), [])
+
+    def test_the_flags_that_go_together(self):
+        for kw in (dict(rounds_out=1, minor=[], sensitive=False),
+                   dict(rounds_out=1, minor=self.minor(), sensitive=None),
+                   dict(minor=self.minor()), dict(sensitive=False),
+                   dict(rounds_out=1, minor=self.minor(), sensitive=False, since=OTHER),
+                   dict(rounds_out=1, minor=self.minor(), sensitive=False, merged_since=OTHER),
+                   dict(rounds_out=1, minor=["c=x.md"], sensitive=False),
+                   dict(rounds_out=1, minor=["1:e=x.md"], sensitive=False),
+                   dict(rounds_out=1, minor=["1:c="], sensitive=False),
+                   dict(rounds_out=True, minor=self.minor(), sensitive=False),
+                   dict(rounds_out=0, minor=self.minor(), sensitive=False)):
+            with self.subTest(kw=kw):
+                with self.assertRaises(ValueError):
+                    self.run_gate(**kw)
+        self.assertEqual(self.sb.calls_of("gh"), [])
+
+    def test_the_command_line_takes_the_flags(self):
+        self.no_go()
+        argv = ["--repo", REPO, "--pr", str(PR), "--dry-run", "--rounds-out", "1", "--sensitive", "no"]
+        for item in self.minor():
+            argv += ["--minor", item]
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(bm.main(argv), 0)
+            self.assertEqual(bm.main(argv[:-2]), 3)         # one finding left out
+            with self.assertRaises(SystemExit) as left:
+                bm.main(["--repo", REPO, "--pr", str(PR), "--rounds-out"])
+            self.assertEqual(left.exception.code, 2)
+
+
 # -------------------------------------------------------------------------- the command ----
 class Command(Base):
     def test_a_codex_go_merges_with_the_exact_gh_call(self):

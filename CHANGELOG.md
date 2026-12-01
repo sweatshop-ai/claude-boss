@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.35.0
+## 0.36.0
 
 - **Spawn, restart and retire a background worker (headless-workers 02, 2026-12-01).** `boss-lifecycle.sh spawn --bg <dir> [name-hint] [--model M] [--brief FILE]` starts a `claude --bg` worker, which has no pane, with `AskUserQuestion` disallowed and the brief as its prompt, and writes its row in `pm/<track>.bg-workers`. It must be run from the pane of the boss registered on the track. `retire bg:<jobId>` runs `claude stop` and `claude rm` and removes the row; `--require-idle` reads the session record's status instead of a pane. `restart bg:<jobId>` retires and spawns again in the same folder with the same name, model and autocompact. An untrusted folder is refused with Claude Code's own message, naming it; no trust setting is edited. Two traps of Claude Code 2.1.330: `--bg` ignores `--session-id`, so the session id is read after the start from `claude agents --json --all`; and `claude --bg --help` starts a session.
+
+## 0.35.0
+
+- **The gate merges a PR whose review rounds ran out (headless-workers 08, 2026-12-01).** The skill said such a PR merges with its open findings as tickets, while `boss_merge.py` refused any head without a GO, so one PR had to be merged by hand. `--rounds-out --sensitive yes|no --minor N:c|d=TICKET.md` merges a posted NO-GO on the live head only when the base is listed as non-deploying, CI is green, the PR has used the rounds its size allows (1 under 100 added lines and not sensitive, else 3), and every `FINDING:` line of that round is classed far-fetched or tests/docs/style and names a ticket file that exists. A finding classed a or b, a deploying base, rounds left or a missing ticket refuse, each by name. The class is the boss's judgement, not the reviewer's tag; it is recorded in `merges.jsonl` and in a PR comment posted before the merge. No GO round is written. A deploying branch still needs the owner, and `boss-run` still refuses `gh pr merge`.
 
 ## 0.34.0
 
