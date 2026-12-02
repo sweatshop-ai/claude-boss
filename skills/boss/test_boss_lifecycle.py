@@ -662,7 +662,7 @@ class RestartKeepsName(unittest.TestCase):
         env = dict(os.environ, PATH="%s:%s" % (self.tmp / "bin", os.environ["PATH"]), TMUX="stub",
                    TMUX_PANE="%1", STUB_DIR=str(self.tmp), STUB_ROW="w-sid\tidle\tpin1",
                    BOSS_MEMINFO=self.meminfo(8), CLAUDE_CONFIG_DIR=str(self.tmp))
-        r = subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh"), "spawn", str(self.tmp)],
+        r = subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh"), "spawn", "--pane", str(self.tmp)],
                            env=env, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("8.0 GB free", r.stderr)
@@ -685,7 +685,7 @@ class RestartKeepsName(unittest.TestCase):
                    TMUX_PANE="%1", STUB_DIR=str(self.tmp), STUB_ROW="w-sid\tidle\tpin1",
                    BOSS_MEMINFO=str(meminfo), CLAUDE_CONFIG_DIR=str(self.tmp),
                    BOSS_SPAWN_LOCK=str(self.tmp / "spawn.lock"))
-        cmd = ["bash", str(self.tmp / "boss-lifecycle.sh"), "spawn", str(self.tmp)]
+        cmd = ["bash", str(self.tmp / "boss-lifecycle.sh"), "spawn", "--pane", str(self.tmp)]
         procs = [subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                  for _ in range(2)]
         done = [p.communicate(timeout=60) + (p.returncode,) for p in procs]
@@ -701,7 +701,7 @@ class RestartKeepsName(unittest.TestCase):
         return env
 
     def run_spawn(self, env, timeout=60):
-        return subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh"), "spawn", str(self.tmp)],
+        return subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh"), "spawn", "--pane", str(self.tmp)],
                               env=env, capture_output=True, text=True, timeout=timeout)
 
     def test_spawn_passes_its_boss_pane_to_settle(self):
@@ -757,7 +757,7 @@ class RestartKeepsName(unittest.TestCase):
         env = dict(os.environ, PATH="%s:%s" % (self.tmp / "bin", os.environ["PATH"]), TMUX="stub",
                    TMUX_PANE="%1", STUB_DIR=str(self.tmp), STUB_ROW="w-sid\tidle\tpin1",
                    BOSS_MEMINFO=self.meminfo(64), CLAUDE_CONFIG_DIR=str(self.tmp))
-        return subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh"), "spawn", str(self.tmp)] + list(extra),
+        return subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh"), "spawn", "--pane", str(self.tmp)] + list(extra),
                               env=env, capture_output=True, text=True, timeout=60)
 
     def test_a_worker_spawned_with_autocompact_starts_with_it_and_keeps_it(self):
@@ -771,8 +771,10 @@ class RestartKeepsName(unittest.TestCase):
                       (self.tmp / "calls").read_text())
 
     def test_a_worker_spawned_without_autocompact_follows_the_global_window(self):
+        # spawn_with passes --pane: this is also the pane-spawn test (launches in a pane, no background call)
         r = self.spawn_with()
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.launches()), 1)
         self.assertNotIn("--autocompact", self.launches()[0])
 
     def test_an_autocompact_claude_would_refuse_is_refused_before_a_pane_is_made(self):
@@ -1364,6 +1366,41 @@ class Background(unittest.TestCase):
         r = self.run_it("list", "--bg")
         self.assertEqual(r.returncode, 1)
         self.assertIn("--bg", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_spawn_without_a_flag_starts_a_background_worker(self):
+        r = self.run_it("spawn", str(self.work), "Wanda")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.calls("--bg")), 1)
+        self.assertEqual(self.rows()[-1]["name"], "Wanda")
+        self.assertIn("bg:", r.stdout)
+
+    def test_bg_and_pane_together_are_refused(self):
+        r = self.run_it("spawn", "--bg", "--pane", str(self.work))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--pane", r.stderr)
+        self.assertIn("--bg", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_pane_is_for_spawn_only(self):
+        r = self.run_it("list", "--pane")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--pane", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_the_concierge_flag_is_not_turned_into_a_background_spawn(self):
+        r = self.run_it("spawn", str(self.work), "--concierge")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("boss-ask", r.stderr)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.rows(), [])
+
+    def test_a_brief_with_a_pane_spawn_is_refused(self):
+        brief = self.tmp / "b.md"
+        brief.write_text("# t\nbody\n")
+        r = self.run_it("spawn", "--pane", str(self.work), "--brief", str(brief))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--brief", r.stderr)
         self.assertEqual(self.calls(), [])
 
     def test_the_concierge_flag_is_gone_and_points_at_the_card(self):

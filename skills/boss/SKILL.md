@@ -140,9 +140,11 @@ Which carrier a job gets is decided by the job, not by habit. A pane costs token
 |---|---|
 | Read-only, under about an hour, one answer comes back to you: an inventory, a render check, a dependency graph from the trackers | **Subagent**: `subagent_type` `Explore` or `Plan` (no Edit, Write or NotebookEdit; they keep Bash, so the job brief says read-only), always `run_in_background: true`, never with a `name` (that is a teammate, refused above) |
 | Waiting on an external state: CI green, a cron firing | **`Monitor`** or a background shell. Neither is in the guard's watched set |
-| It writes to a repo or a box, holds state for hours (a stage, a PR taken to merge) and the owner can work without watching its screen | **Background worker** (`spawn --bg`): the same session with no pane and no window; the owner opens one with `attach` |
-| It writes to a repo or a box, holds state for hours, or needs the owner's word in its pane | **Worker** in its own pane |
+| It writes to a repo or a box, holds state for hours (a stage, a PR taken to merge) and the owner can work without watching its screen | **Background worker** (`spawn`, the default): the same session with no pane and no window; the owner opens one with `attach` |
+| It writes to a repo or a box, holds state for hours, and the owner wants to watch or steer it live, or needs the owner's word in its pane | **Worker** in its own pane (`spawn --pane`) |
 | A review | **Not a boss subagent.** The one-round rule stands: the worker's `code-review` plus `/codex-review` is the round, and you run none of your own |
+
+`spawn` starts a background worker unless you give `--pane`; give `--pane` only for work the owner wants to watch or steer. (`--bg` still works and says the same as the default.)
 
 The guard logs an unnamed `Explore` or `Plan` call as `kind: read-only-subagent`, and each call a subagent makes as `kind: subagent-call`, and says nothing. A `general-purpose` call, or any type with write tools, keeps the warning: the guard cannot tell from the prompt whether it will write.
 
@@ -252,9 +254,9 @@ machinery that watches your team can see it.
 
 ```bash
 boss-start [track]                                        # the owner runs this: opus, medium, autocompact 200k
-boss-lifecycle.sh spawn <project-dir> [name] [--model M]  # prints pane id + name; M defaults to opus, effort medium
+boss-lifecycle.sh spawn <dir> [name] [--brief F] [--model M] # background worker (the default); prints bg:<jobId> + name; M defaults to opus, effort medium
+boss-lifecycle.sh spawn <dir> [name] --pane [--model M]   # a worker in its own pane; prints pane id + name
 boss-lifecycle.sh spawn <dir> --autocompact 200k           # a later compaction for a large ticket; kept on restart
-boss-lifecycle.sh spawn <dir> [name] --bg [--brief F]     # background worker; prints bg:<jobId> + name
 boss-lifecycle.sh attach <bg:jobId|name>                  # a tmux window on a background worker; prints the command
 boss-lifecycle.sh who <from>                              # which background worker a message came from
 boss-lifecycle.sh claim <pane-id> [name]                  # adopt a worker
@@ -295,7 +297,7 @@ it yours; its address is `bg:<jobId>`.
   coordinate is for a pane worker.
 - **Sender.** Place a message by its `from` (`boss-lifecycle.sh who <from>` gives job, name and
   track), never the `from-name`, which can be a title Claude Code made up.
-- **Trust.** `spawn --bg` works in a folder the owner has trusted: for `Workspace not trusted`
+- **Trust.** `spawn` (without `--pane`) works in a folder the owner has trusted: for `Workspace not trusted`
   (exit 1, nothing started) the owner opens that folder in `claude` once and accepts the prompt.
 - **Window.** `attach` opens a tmux window running `claude attach <jobId>`: a second view of the
   same session. Closing the window leaves the worker running.
@@ -315,7 +317,7 @@ If plain `list` shows panes owned by `other(%N)` and you were not told to take
 over, ask before touching that team. `--force` discards another session's live
 context, silently and unrecoverably — only for a takeover the owner has asked for.
 
-A boss started **outside** tmux cannot spawn at all; it must adopt what exists.
+A boss started **outside** tmux cannot spawn at all, background or pane; it must adopt what exists.
 
 Model choice: `references/models.md`. The criterion is not task size — it is who
 can tell whether the output is right.
@@ -702,8 +704,8 @@ instead of a file, and it cannot be recovered by reading first.
 **Never assign randomly.** Before dispatching: know the worker's project (from
 `list`, the tracker, or by asking), know the task's project (from the issue or
 The owner), and match them. Prefer a worker already in that project; a worker who
-just finished a related task gets the follow-up. Otherwise pick an idle worker and
-`move` them first. **Never** hand a project-X task to a busy worker in project Y.
+just finished a related task gets the follow-up. Otherwise pick an idle pane worker and
+`move` them first (a background worker cannot be moved: spawn one in the project). **Never** hand a project-X task to a busy worker in project Y.
 
 **With a ticket graph, dispatch the whole frontier.** When the objective names
 `## Tickets`, the pulse lists every ready ticket. Give one to each idle worker in
@@ -1288,7 +1290,7 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
 1. **Validate the task.** Issue ref → `gh api repos/<owner>/<repo>/issues/<N>`
    (never `gh issue view`, broken here). Doesn't resolve → report and stop.
 2. **Pick the worker** per P6. None suitable → `spawn`, wait for it in
-   `list --mine` (spawn stamps it, so it appears there). Wrong project → `move`. Spawn refused for memory → see Span of control.
+   `list --mine` (a background worker is a row of your ledger and a pane worker carries your stamp, so either appears there). Wrong project → `move` a pane worker; a background worker cannot be moved, so spawn one in that project. Spawn refused for memory → see Span of control.
 3. **Preview the first dispatch** (skip once the owner grants autonomy): task,
    target, project, rationale.
 4. **Send a self-contained prompt** — task and issue number, how to read it, the

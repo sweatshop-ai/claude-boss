@@ -7,8 +7,10 @@
 # reports — goes through SendMessage/ListAgents, never through this script.
 #
 # Usage:
-#   boss-lifecycle.sh spawn <project-dir> [name-hint] [--model <name>] [--autocompact <size>]
-#   boss-lifecycle.sh spawn --bg <project-dir> [name-hint] [--brief <file>] [--model <name>] [--autocompact <size>]
+#   boss-lifecycle.sh spawn <project-dir> [name-hint] [--brief <file>] [--model <name>] [--autocompact <size>]
+#                                           background worker, the default (--bg says the same)
+#   boss-lifecycle.sh spawn --pane <project-dir> [name-hint] [--model <name>] [--autocompact <size>]
+#                                           a worker in its own tmux pane, for work the owner wants to watch or steer
 #   boss-lifecycle.sh retire|restart bg:<jobId> [...]   (restart takes --brief <file>)
 #   boss-lifecycle.sh attach <bg:jobId|name>   open a tmux window running `claude attach <jobId>`
 #   boss-lifecycle.sh who <from>               which ledger worker a message came from (its socket, sid or bg:<jobId>)
@@ -18,7 +20,7 @@
 #   boss-lifecycle.sh move <pane-id> <new-project-dir>
 #   boss-lifecycle.sh list [--mine]
 #
-# BACKGROUND WORKERS (`spawn --bg`) are `claude --bg` sessions: no pane, no tmux
+# BACKGROUND WORKERS (`spawn`, or `spawn --bg`) are `claude --bg` sessions: no pane, no tmux
 # stamp. Each is a line of the boss's track ledger pm/<track>.bg-workers, which
 # also says who owns it, and is addressed as bg:<jobId>. claude stop and claude rm
 # end it; `claude attach <jobId>` opens it.
@@ -65,6 +67,7 @@ EXPECT_SESSION=""
 EXPECT_LAST=""
 WAIT_IDLE=""
 BG=""
+PANE=""
 BRIEF=""
 BRIEF_TEXT=""
 _args=()
@@ -77,6 +80,7 @@ for _a in "$@"; do
   elif [[ "$_a" == "--concierge" ]]; then
     printf '%s\n' "--concierge is gone: a question to the owner is a card, boss-ask (SKILL.md, Asking the owner by card)" >&2; exit 1
   elif [[ "$_a" == "--bg" ]]; then BG=1
+  elif [[ "$_a" == "--pane" ]]; then PANE=1
   elif [[ "$_a" == "--brief" ]]; then _want=BRIEF
   elif [[ "$_a" == "--model" ]]; then _want=MODEL
   elif [[ "$_a" == --model=* ]]; then MODEL="${_a#--model=}"
@@ -134,9 +138,17 @@ fi
 if [[ -n "$BG" && "${1:-}" != spawn ]]; then
   printf '%s\n' "--bg only applies to spawning a worker: a background worker is addressed as bg:<jobId>" >&2; exit 1
 fi
+if [[ -n "$PANE" && "${1:-}" != spawn ]]; then
+  printf '%s\n' "--pane only applies to spawn: restart and move keep the worker's own kind" >&2; exit 1
+fi
+if [[ -n "$BG" && -n "$PANE" ]]; then
+  printf '%s\n' "--bg and --pane contradict each other: a background worker is the default, --pane asks for a pane" >&2; exit 1
+fi
+# A background worker is the default (headless-workers 34); --pane asks for a pane worker.
+if [[ "${1:-}" == spawn && -z "$PANE" ]]; then BG=1; fi
 if [[ -n "$BRIEF" ]]; then
   if [[ ! ( -n "$BG" || ( "${1:-}" == restart && "${2:-}" == bg:* ) ) ]]; then
-    printf '%s\n' "--brief only applies to spawn --bg and restart bg:<jobId>" >&2; exit 1
+    printf '%s\n' "--brief only applies to a background spawn (not --pane) and restart bg:<jobId>" >&2; exit 1
   fi
   if [[ ! -f "$BRIEF" || ! -r "$BRIEF" ]]; then printf 'cannot read the brief %s\n' "$BRIEF" >&2; exit 1; fi
   BRIEF=$(cd "$(dirname "$BRIEF")" && pwd)/$(basename "$BRIEF")
@@ -790,7 +802,7 @@ bg_dir_ok() {
 
 spawn_bg() {
   local dir=$1 name=$2 track memlock=
-  [[ -n "$BOSS_PANE" ]] || die "spawn --bg needs a boss pane (TMUX_PANE is unset)"
+  [[ -n "$BOSS_PANE" ]] || die "a background spawn needs a boss pane (TMUX_PANE is unset)"
   bg_dir_ok "$dir"
   local rc=0
   track=$(bg_py track "$BOSS_PANE") || rc=$?
@@ -977,5 +989,5 @@ case "${1:-}" in
   attach)  shift; cmd_attach "$@" ;;
   who)     shift; cmd_who "$@" ;;
   ctx)     shift; python3 "$PANES_PY" "$@" ;;
-  *) die "usage: $(basename "$0") {spawn <dir> [name] [--bg [--brief F]] [--model M] [--autocompact S] | claim <pane> [name] | retire <pane|bg:job> [--kill] | restart <pane|bg:job> | attach <bg:job|name> | who <from> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
+  *) die "usage: $(basename "$0") {spawn <dir> [name] [--pane | --bg] [--brief F] [--model M] [--autocompact S] | claim <pane> [name] | retire <pane|bg:job> [--kill] | restart <pane|bg:job> | attach <bg:job|name> | who <from> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
 esac
