@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.7
+
+- **Handoff names carry the ticket; a brief's first line is never a ledger name (headless-workers 30, 2026-12-02).** The dispatch wording now tells a worker to write `handoff-<name>-<date>-<N>.md` and, if that file exists (tracked or not), never to write over it but to take `-b`, then `-c`. `spawn --bg` and `restart` no longer record the roster label Claude Code derives from the first line of the brief as the worker's name: the ledger holds the given name, or nothing. Tests: `test_skill_text.py` (`HandoffName`), `test_boss_lifecycle.py` (`brief_as_a_name`, `beats_the_brief_label`). The other half, `pick_name.py` never reissuing a name released the same day, belongs to cc-agent-names.
+
 ## 0.39.6
 
 - **The pulse checks a worker's "ticket N done" report against the ticket on origin/main (headless-workers 31, 2026-12-02).** A cross-session message in the boss's transcript that says a ticket is done or closed and names a commit is read at the next Stop: the pulse fetches `origin/main` and looks at the ticket file there. If the Status is not `done`, a box is left unticked, or the commit does not touch that file (or is not on main), the pulse adds one `CLOSE:` line naming the ticket, the worker and the commit, with an action to read the ticket and send the worker back. A report that matches says nothing, and each report is judged once. It needs a folder under `## Tickets` in the goal file; a `gh:` graph is not checked. New: `skills/boss/close_check.py`; test: `test_close_check.py` and `ReportedCloses` in `test_boss_pulse.py`.

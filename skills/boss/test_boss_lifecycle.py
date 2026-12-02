@@ -1075,6 +1075,9 @@ if "--bg" in args:
          "entrypoint": "sdk-cli", "procStart": stat[stat.rindex(")") + 2:].split()[19]}))
     if (d / "no-name").exists():         # nothing ever names it: claude's own label stays
         record.write_text(json.dumps(dict(json.loads(record.read_text()), name="work-label", nameSource="auto")))
+    if (d / "brief-label").exists() and "--" in args:   # claude titles it with the brief's first line
+        record.write_text(json.dumps(dict(json.loads(record.read_text()),
+                                          name=args[-1].splitlines()[0], nameSource="prompt")))
     if (d / "slow-hook").exists():       # the naming hook runs after the record appears
         record.write_text(json.dumps(dict(json.loads(record.read_text()), name="work-label", nameSource="auto")))
         subprocess.Popen([sys.executable, "-c", """if 1:
@@ -1252,6 +1255,40 @@ class Background(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertNotIn("--name", self.calls("--bg")[-1]["argv"])
         self.assertEqual(self.rows()[-1]["name"], "")
+
+    def test_the_ledger_never_holds_the_first_line_of_the_brief_as_a_name(self):
+        (self.tmp / "brief-label").write_text("")
+        (self.tmp / "no-name").unlink(missing_ok=True)
+        brief = self.tmp / "brief.md"
+        brief.write_text("Boss dispatch from Kian, track `t`. Ticket 25, a worker.\nmore\n")
+        r = self.run_it("spawn", "--bg", str(self.work), "--brief", str(brief), BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows()[-1]["name"], "")
+        self.assertNotIn("Boss dispatch", r.stdout)
+
+    def test_a_restart_with_a_brief_keeps_the_brief_title_out_of_the_ledger(self):
+        _, row = self.spawn("Wanda")
+        (self.tmp / "brief-label").write_text("")
+        brief = self.tmp / "brief.md"
+        brief.write_text("Boss dispatch, ticket 25.\nmore\n")
+        r = self.run_it("restart", "bg:" + row["jobId"], "--brief", str(brief), BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Boss dispatch", self.rows()[-1]["name"])
+
+    def test_a_tab_in_the_brief_title_and_a_long_brief_do_not_break_the_spawn(self):
+        (self.tmp / "brief-label").write_text("")
+        brief = self.tmp / "brief.md"
+        brief.write_text("Ticket\t25, a worker\n" + "x" * 99000 + "\n")
+        r = self.run_it("spawn", "--bg", str(self.work), "--brief", str(brief), BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows()[-1]["name"], "")
+
+    def test_a_hint_beats_the_brief_label_in_the_ledger(self):
+        (self.tmp / "brief-label").write_text("")
+        brief = self.tmp / "brief.md"
+        brief.write_text("Boss dispatch, ticket 25.\n")
+        _, row = self.spawn("Wanda", "--brief", str(brief))
+        self.assertEqual(row["name"], "Wanda")
 
     def test_require_idle_refuses_a_worker_that_cannot_be_read_idle(self):
         r, row = self.spawn("Wanda")
