@@ -2,7 +2,7 @@
 
 **Claimed by:** Sigrid 2026-12-02 00:10
 
-**Status:** in-progress
+**Status:** in-progress (boss-plugin half done: PR 211, merge 392200e, 0.39.7; open only for the cc-agent-names box, owned by that repo)
 
 **Blocked by:** none
 
@@ -17,6 +17,6 @@ Found by the ticket 06 measurement (`.scratch/headless-workers/06-result.md`, fi
 
 ## Done when
 
-- [ ] A handoff written by a worker whose name was used earlier the same day does not touch an existing handoff file (test on the name rule, boss-plugin).
-- [ ] The ledger line of a bg worker holds the worker's name, never the first line of its brief (test).
+- [x] A handoff written by a worker whose name was used earlier the same day does not touch an existing handoff file (test on the name rule, boss-plugin).
+- [x] The ledger line of a bg worker holds the worker's name, never the first line of its brief (test).
 - [ ] cc-agent-names: a name released today is not picked for a new session until the next day, with the project preference kept for other days (test; the owner of that repo decides if the rule belongs there).
