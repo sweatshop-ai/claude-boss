@@ -9,7 +9,7 @@ _Avoid_: marker (that is the ladder's token on an open blocker)
 
 **Worker**: any session a boss dispatches to. One task per session.
 
-**Background worker**: a worker that runs as `claude --bg`, with no tmux pane. Its
+**Background worker**: a worker that runs as `claude --bg`, with no tmux pane; what `spawn` starts unless given `--pane`. Its
 track's **ledger**, `pm/<track>.bg-workers` (one JSON line per worker), replaces
 the stamp: the boss of that track owns it. A line whose session is not running
 reads as gone.

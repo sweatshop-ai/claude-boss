@@ -280,13 +280,21 @@ class BackgroundWorkers(unittest.TestCase):
     def test_the_carrier_table_has_a_background_worker_row(self):
         text = flat()
         table = text[text.rindex("## Carriers"):text.rindex("## Never defer")]
-        self.assertIn("**Background worker** (`spawn --bg`)", table)
-        self.assertIn("**Worker** in its own pane", table)
+        self.assertIn("**Background worker** (`spawn`, the default)", table)
+        self.assertIn("**Worker** in its own pane (`spawn --pane`)", table)
+
+    def test_the_skill_says_bg_is_the_default_and_when_to_give_pane(self):
+        text = flat()
+        self.assertIn("`spawn` starts a background worker unless you give `--pane`", text)
+        self.assertIn("the owner wants to watch or steer", text)
+        lifecycle = SKILL.read_text()
+        lifecycle = lifecycle[lifecycle.rindex("### Lifecycle"):lifecycle.rindex("**Ownership")]
+        self.assertIn("spawn <dir> [name] --pane", lifecycle)
 
     def test_the_lifecycle_lists_every_background_command(self):
         text = SKILL.read_text()
         block = text[text.rindex("### Lifecycle"):text.rindex("**Ownership")]
-        for cmd in ("spawn <dir> [name] --bg", "retire bg:<jobId>", "restart bg:<jobId>",
+        for cmd in ("spawn <dir> [name] [--brief F]", "retire bg:<jobId>", "restart bg:<jobId>",
                     "attach <bg:jobId|name>", "who <from>"):
             self.assertIn(cmd, block)
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.9
+
+- **`spawn` starts a background worker by default; `--pane` asks for a pane (headless-workers 34, 2026-12-02).** The owner decided on 2026-12-02, after the two fixes of the ticket 06 measurement (names not reissued, reported closes checked against main), to flip the default. `boss-lifecycle.sh spawn <dir>` now behaves as `spawn --bg` did; `--bg` still works and says the same. `spawn --pane <dir>` starts a pane worker as `spawn` did before, for work the owner wants to watch or steer. `--bg` with `--pane` is refused, `--pane` outside `spawn` is refused, and `--concierge` stays refused (it is not turned into a background spawn). `SKILL.md` (carrier table, lifecycle block) says so. Tests: `test_boss_lifecycle.py` (`Background`, the pane spawns now pass `--pane`), `test_skill_text.py` (`BackgroundWorkers`).
+
 ## 0.39.7
 
 - **Handoff names carry the ticket; a brief's first line is never a ledger name (headless-workers 30, 2026-12-02).** The dispatch wording now tells a worker to write `handoff-<name>-<date>-<N>.md` and, if that file exists (tracked or not), never to write over it but to take `-b`, then `-c`. `spawn --bg` and `restart` no longer record the roster label Claude Code derives from the first line of the brief as the worker's name: the ledger holds the given name, or nothing. Tests: `test_skill_text.py` (`HandoffName`), `test_boss_lifecycle.py` (`brief_as_a_name`, `beats_the_brief_label`). The other half, `pick_name.py` never reissuing a name released the same day, belongs to cc-agent-names.
