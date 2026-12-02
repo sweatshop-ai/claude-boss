@@ -1,6 +1,6 @@
 # 34: spawn defaults to --bg
 
-**Status:** in-progress (Otilia)
+**Status:** done (PR 215, merge 4b104c9)
 
 **Blocked by:** 30, 31
 
@@ -10,8 +10,8 @@ The owner decided on 2026-12-02 (recorded in `.scratch/headless-workers/06-resul
 
 ## Done when
 
-- [ ] `spawn` without a flag starts a background worker, as `spawn --bg` does today (test).
-- [ ] A new `--pane` flag starts a pane worker as `spawn` does today (test).
-- [ ] `--concierge` stays refused, as since 0.39.0 (the concierge is retired); it is not turned into a bg spawn by the flip (test).
-- [ ] `skills/boss/SKILL.md` and its text tests say that bg is the default, and when to give `--pane` (work the owner wants to watch or steer).
-- [ ] The CHANGELOG entry and the plugin version are bumped, the version asked of the boss.
+- [x] `spawn` without a flag starts a background worker, as `spawn --bg` does today (test).
+- [x] A new `--pane` flag starts a pane worker as `spawn` does today (test).
+- [x] `--concierge` stays refused, as since 0.39.0 (the concierge is retired); it is not turned into a bg spawn by the flip (test).
+- [x] `skills/boss/SKILL.md` and its text tests say that bg is the default, and when to give `--pane` (work the owner wants to watch or steer).
+- [x] The CHANGELOG entry and the plugin version are bumped, the version asked of the boss.
