@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.8
+
+- **Limits of the workers watch for background workers (headless-workers 09, 2026-12-02).** A background worker whose `claude logs` gives nothing five runs in a row (claude missing, hung, a blank screen) now raises `unreadable`, once, with a recovery note when it reads again; a run that spent its time before asking counts for nothing. A tmux pane running a program named `worker-bg` or `worker-gone` is no longer taken for a ledger row. Workers with a count not yet alerted are read first, so a hung read ahead of one cannot delay its alert. `boss-bg-screen.py` replays insert and delete of lines and characters, scroll regions and double-width characters. The unit's description and timeout comment and `fleet.py` speak of background workers. Measured: `claude logs` keeps only the recent tail of the stream (35 to 64 KB across six workers that had run an hour or more, starting mid-stream), so a dialog that stays still is read whole at the two runs that alert it; the `routines/boss-workers-watch.md` limit says what a long-still screen can lose. The unit template changed: `boss-link` says to re-render it.
+
 ## 0.39.7
 
 - **Handoff names carry the ticket; a brief's first line is never a ledger name (headless-workers 30, 2026-12-02).** The dispatch wording now tells a worker to write `handoff-<name>-<date>-<N>.md` and, if that file exists (tracked or not), never to write over it but to take `-b`, then `-c`. `spawn --bg` and `restart` no longer record the roster label Claude Code derives from the first line of the brief as the worker's name: the ledger holds the given name, or nothing. Tests: `test_skill_text.py` (`HandoffName`), `test_boss_lifecycle.py` (`brief_as_a_name`, `beats_the_brief_label`). The other half, `pick_name.py` never reissuing a name released the same day, belongs to cc-agent-names.

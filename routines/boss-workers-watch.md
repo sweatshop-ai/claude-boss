@@ -24,6 +24,7 @@ plain bash, with no dependency on the Claude API, Claude Code, or any MCP.
 | `frozen` | `esc to interrupt` shown but pane content hash identical across runs (a live TUI redraws its spinner constantly) | 3 consecutive minutes |
 | `at-shell` | a pane with `@worker_name` set (spawned by `boss-lifecycle.sh`) back at a bare shell — crashed or retired | 2 consecutive minutes |
 | `gone` | a background worker whose ledger line stands while its session does not. Retiring a worker removes the line, so this is a stop the boss did not make | 2 consecutive minutes |
+| `unreadable` | a background worker whose `claude logs` was asked and gave nothing (no `claude` on the unit's PATH, a hang, a blank screen). A run that spent its time before asking does not count | 5 consecutive minutes |
 
 Silent when healthy; no pane and no background worker → immediate silent exit, so
 the timer costs nothing outside boss sessions.
@@ -34,10 +35,17 @@ A `claude --bg` worker has no pane. The watch lists them from `fleet.view()`, so
 from the ledgers `pm/<track>.bg-workers`, with or without a tmux server, and
 reads `claude logs <jobId>`. That output is the terminal stream, with words placed
 by cursor moves, so `boss-bg-screen.py` draws it on a 50 by 200 grid and the
-checks above read the drawn screen. A run where `claude logs` fails, hangs for 5
+checks above read the drawn screen (it also replays insert and delete of lines and characters, scroll regions and double-width characters). Workers whose count is not yet alerted are read first, the rest in random order. A run where `claude logs` fails, hangs for 5
 seconds or draws nothing, or comes after the run has spent 30 seconds, keeps an alerted condition and reports no
 recovery; a condition not yet alerted starts its count over. `at-shell` does not apply; `gone` takes its place. The fixtures
 `skills/boss/fixtures/watch/bg-*.raw` are a real stream (Claude Code 2.1.330).
+
+**Limit, measured 2026-12-02 (Claude Code 2.1.331):** `claude logs` returns only the end of the
+stream, 35 to 64 KB on six workers that had run an hour or more, beginning mid-frame. The TUI
+redraws only what changed, so text drawn before that window is missing from the grid. A dialog
+that stays still is whole when it alerts (two runs); one that sat unanswered long enough to
+scroll out of the window while a timer redraws beside it may read as `none` and be reported
+recovered. The watch cannot tell that from an answer.
 
 ## Alerting
 

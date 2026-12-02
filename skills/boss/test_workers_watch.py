@@ -295,7 +295,7 @@ class BackgroundCase(unittest.TestCase):
         tools = self.tmp / "tools"  # what the script needs, and no claude
         tools.mkdir()
         for tool in ("bash sh env python3 mkdir touch stat tail mv md5sum cut awk tr grep sed date cat "
-                     "timeout dirname shuf").split():
+                     "timeout dirname shuf sort").split():
             (tools / tool).symlink_to(shutil.which(tool))
         self.env.update(HOME=str(home), PATH=str(tools))
         self.screen(self.fixture("bg-dialog.raw"))
@@ -318,10 +318,107 @@ class BackgroundCase(unittest.TestCase):
         self.assertIn("*permission-prompt*", self.run_once())
 
     def test_a_pane_running_a_program_named_like_a_worker_state_is_no_worker(self):
+        # Neither a tmux command named bg or gone, nor one named like the labels the script
+        # gives ledger rows (worker-bg, worker-gone), is a worker: no alert, and claude is never run.
         self.ledger()
-        (self.tmp / "panes").write_text("%7\t1\tgone\t/w/api\t-\t\n%8\t2\tbg\t/w/api\t-\t\n")
-        (self.tmp / "8.txt").write_text("API Error: not a claude pane\n")
+        (self.tmp / "panes").write_text("".join(
+            "%%%d\t%d\t%s\t/w/api\t-\t\n" % (n, n, cmd) for n, cmd in
+            ((7, "gone"), (8, "bg"), (9, "worker-bg"), (10, "worker-gone"))))
+        for n in (8, 9, 10):
+            (self.tmp / ("%d.txt" % n)).write_text("API Error: not a claude pane\n")
         self.assertEqual("".join(self.runs(3)), "")
+        self.assertFalse((self.tmp / "calls").exists())
+
+    def second_worker(self, job="cc99dd00", name="Bo"):
+        sid = "5f0c0000-0000-4000-8000-000000000002"
+        self.ledger({"sid": self.SID, "jobId": "ab12cd34", "name": "Wren", "cwd": "/w/api"},
+                    {"sid": sid, "jobId": job, "name": name, "cwd": "/w/web"})
+        start = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
+        (self.cfg / "sessions" / "2.json").write_text(json.dumps(
+            {"pid": os.getpid(), "procStart": start, "sessionId": sid, "kind": "bg"}))
+
+    def test_a_worker_with_a_count_not_yet_alerted_is_read_first(self):
+        # A hung read ahead of it must not make its fifth sample, or its second, come late.
+        self.second_worker()
+        stub = self.tmp / "bin" / "claude"
+        stub.write_text('#!/bin/sh\necho "$@" >> "%s/calls"\n[ "$2" = cc99dd00 ] && [ -e "%s/hang" ] && sleep 8\n'
+                        '[ "$1" = logs ] && cat "%s/logs/$2"\n' % (self.tmp, self.tmp, self.tmp))
+        self.screen(self.fixture("bg-dialog.raw"))
+        (self.tmp / "logs" / "cc99dd00").write_bytes(self.fixture("bg-working.raw") + drawn("(1s)"))
+        self.run_once()
+        self.env["BOSS_WATCH_BG_BUDGET"] = "4"
+        for trial in range(6):
+            with self.subTest(trial=trial):
+                shutil.rmtree(self.tmp / "state")
+                self.env["BOSS_WATCH_BG_BUDGET"] = "30"
+                (self.tmp / "hang").unlink(missing_ok=True)
+                self.run_once()
+                (self.tmp / "hang").write_text("")  # the other worker's reads hang from now on
+                self.env["BOSS_WATCH_BG_BUDGET"] = "4"
+                self.assertIn("*permission-prompt*", self.run_once())
+
+    def test_a_worker_whose_logs_are_never_read_is_reported_unreadable_on_the_fifth_run(self):
+        out = self.runs(5)
+        self.assertEqual("".join(out[:4]), "")
+        self.assertIn("bg ab12cd34 (Wren) \u2014 api: *unreadable* (5 min)", out[4])
+        self.assertEqual("".join(self.runs(2)), "")  # once
+        self.screen(self.fixture("bg-working.raw"))
+        self.assertIn("recovered (was unreadable)", self.run_once())
+
+    def test_unread_runs_that_are_not_consecutive_do_not_add_up(self):
+        for _ in range(3):
+            self.run_once()
+        self.screen(self.fixture("bg-working.raw") + drawn("(1s)"))
+        self.run_once()
+        (self.tmp / "logs" / "ab12cd34").unlink()
+        self.assertEqual("".join(self.runs(4)), "")
+
+    def test_a_run_that_spent_its_time_before_reading_counts_no_unreadable_run(self):
+        self.env["BOSS_WATCH_BG_BUDGET"] = "0"
+        self.assertEqual("".join(self.runs(6)), "")
+
+    def test_a_worker_gone_for_one_run_keeps_its_unreadable_alert_for_the_recovery(self):
+        self.runs(5)
+        self.end_session()
+        self.run_once()
+        self.record()
+        self.screen(self.fixture("bg-working.raw"))
+        self.assertIn("recovered (was unreadable)", self.run_once())
+
+    def test_a_pending_screen_count_is_read_before_a_worker_that_times_out(self):
+        # Two workers whose reads hang (unread counts climbing) must not crowd out the one
+        # whose api-retrying count is climbing.
+        sids = ["5f0c0000-0000-4000-8000-00000000000%d" % n for n in (2, 3)]
+        self.ledger({"sid": self.SID, "jobId": "ab12cd34", "name": "Wren", "cwd": "/w/api"},
+                    *({"sid": sid, "jobId": job, "name": job, "cwd": "/w/web"}
+                      for sid, job in zip(sids, ("cc99dd00", "ee11ff22"))))
+        start = Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]
+        for n, sid in enumerate(sids):
+            (self.cfg / "sessions" / ("x%d.json" % n)).write_text(json.dumps(
+                {"pid": os.getpid(), "procStart": start, "sessionId": sid, "kind": "bg"}))
+        stub = self.tmp / "bin" / "claude"
+        stub.write_text('#!/bin/sh\n[ "$2" != ab12cd34 ] && [ -e "%s/hang" ] && sleep 8\n'
+                        '[ "$1" = logs ] && cat "%s/logs/$2"\n' % (self.tmp, self.tmp))
+        self.screen(self.fixture("bg-working.raw") + drawn("API Error \u00b7 Retrying in 20 seconds"))
+        for job in ("cc99dd00", "ee11ff22"):
+            (self.tmp / "logs" / job).write_bytes(self.fixture("bg-working.raw") + drawn("(1s)"))
+        self.run_once()
+        (self.tmp / "hang").write_text("")
+        self.env["BOSS_WATCH_BG_BUDGET"] = "4"
+        out = self.runs(7)
+        self.assertEqual(sum("*api-retrying*" in o for o in out), 1)
+        self.assertIn("*api-retrying*", out[3])  # the fifth sample in a row
+
+    def test_a_missing_claude_is_reported_unreadable_too(self):
+        home = self.tmp / "home"
+        (home / ".local" / "bin").mkdir(parents=True)
+        tools = self.tmp / "tools"
+        tools.mkdir()
+        for tool in ("bash sh env python3 mkdir touch stat tail mv md5sum cut awk tr grep sed date cat "
+                     "timeout dirname shuf sort").split():
+            (tools / tool).symlink_to(shutil.which(tool))
+        self.env.update(HOME=str(home), PATH=str(tools))
+        self.assertIn("*unreadable*", self.runs(5)[4])
 
     def test_a_job_id_that_is_not_a_plain_word_never_reaches_claude(self):
         self.ledger({"sid": self.SID, "jobId": "--help", "name": "Wren"})
@@ -355,6 +452,35 @@ class ScreenCase(unittest.TestCase):
     def test_what_scrolled_off_is_not_on_the_screen(self):
         self.assertEqual(self.render(b"API Error\x1b[2;1Hkept\x1b[1S"), "kept\n")
         self.assertEqual(self.render(b"top\x1b[1T"), "\ntop\n")
+
+    def test_inserted_and_deleted_lines_move_the_lines_below(self):
+        self.assertEqual(self.render(b"a\r\nb\r\nc\x1b[2;1H\x1b[1Lnew"), "a\nnew\nb\nc\n")
+        self.assertEqual(self.render(b"a\r\nb\r\nc\x1b[2;1H\x1b[1M"), "a\nc\n")
+
+    def test_inserted_deleted_and_erased_characters_move_the_rest_of_the_line(self):
+        self.assertEqual(self.render(b"abcdef\x1b[1;3H\x1b[2@"), "ab  cdef\n")
+        self.assertEqual(self.render(b"abcdef\x1b[1;3H\x1b[2P"), "abef\n")
+        self.assertEqual(self.render(b"abcdef\x1b[1;3H\x1b[2X"), "ab  ef\n")
+
+    def test_a_scroll_region_scrolls_only_its_own_rows(self):
+        # Rows 2..3 are the region; a line feed on its last row scrolls it, not the screen.
+        stream = b"top\x1b[2;3r\x1b[2;1Hone\r\ntwo\r\nthree\x1b[r"
+        self.assertEqual(self.render(stream), "top\ntwo\nthree\n")
+
+    def test_a_wide_character_takes_two_cells(self):
+        self.assertEqual(self.render("\u4e2d\x1b[1;3Hx".encode()), "\u4e2dx\n")
+        self.assertEqual(self.render("ab\u4e2d\x1b[1;5Hx".encode()), "ab\u4e2dx\n")
+
+    def test_erasing_half_a_wide_character_clears_both_cells(self):
+        self.assertEqual(self.render("API\u4e2dError\x1b[1;4H\x1b[1X".encode()), "API  Error\n")
+        self.assertEqual(self.render("ab\u4e2dcd\x1b[1;4H\x1b[1P".encode()), "ab cd\n")
+        self.assertEqual(self.render("ab\u4e2d\x1b[1;4Hx".encode()), "ab x\n")
+
+    def test_a_character_edit_at_the_right_margin_acts_on_the_last_cell(self):
+        # A full line leaves the cursor on its last cell, pending a wrap.
+        line = ("a" * 199 + "z").encode()
+        self.assertEqual(self.render(line + b"\x1b[1X"), "a" * 199 + "\n")
+        self.assertEqual(self.render(line + b"\x1b[K"), "a" * 199 + "\n")
 
     def test_a_character_set_switch_leaves_no_letter(self):
         self.assertEqual(self.render(b"\x1b(Bhello"), "hello\n")
