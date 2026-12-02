@@ -2,7 +2,7 @@
 # <unit>.bak-<YYYY-MM-DD-HHMMSS>. bin/boss-link says at session start when this file is
 # out of date. Put a deliberate change in a drop-in, <unit>.d/override.conf, which is left alone.
 [Unit]
-Description=Watchdog for Claude boss/worker tmux sessions (API errors, frozen panes, unanswered prompts)
+Description=Watchdog for Claude boss/worker sessions, tmux panes and background workers (API errors, frozen screens, unanswered prompts)
 Documentation=file://@ROOT@/routines/boss-workers-watch.md
 
 [Service]
@@ -12,6 +12,6 @@ Documentation=file://@ROOT@/routines/boss-workers-watch.md
 Type=oneshot
 ExecStart=@ROOT@/routines/boss-workers-watch.sh
 Environment=CLAUDE_CONFIG_DIR=@CFG@
-# The check is a handful of tmux commands and at most one curl; anything
-# longer is itself stuck, and a watchdog that piles up runs is its own incident.
+# The check is a handful of tmux commands, up to 30 seconds of `claude logs` reads for
+# background workers (each cut off after 5) and at most one curl; anything longer is itself stuck, and a watchdog that piles up runs is its own incident.
 TimeoutStartSec=60
