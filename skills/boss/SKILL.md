@@ -704,8 +704,8 @@ instead of a file, and it cannot be recovered by reading first.
 **Never assign randomly.** Before dispatching: know the worker's project (from
 `list`, the tracker, or by asking), know the task's project (from the issue or
 The owner), and match them. Prefer a worker already in that project; a worker who
-just finished a related task gets the follow-up. Otherwise pick an idle worker and
-`move` them first. **Never** hand a project-X task to a busy worker in project Y.
+just finished a related task gets the follow-up. Otherwise pick an idle pane worker and
+`move` them first (a background worker cannot be moved: spawn one in the project). **Never** hand a project-X task to a busy worker in project Y.
 
 **With a ticket graph, dispatch the whole frontier.** When the objective names
 `## Tickets`, the pulse lists every ready ticket. Give one to each idle worker in
@@ -1290,7 +1290,7 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
 1. **Validate the task.** Issue ref → `gh api repos/<owner>/<repo>/issues/<N>`
    (never `gh issue view`, broken here). Doesn't resolve → report and stop.
 2. **Pick the worker** per P6. None suitable → `spawn`, wait for it in
-   `list --mine` (a background worker is a row of your ledger and a pane worker carries your stamp, so either appears there). Wrong project → `move`. Spawn refused for memory → see Span of control.
+   `list --mine` (a background worker is a row of your ledger and a pane worker carries your stamp, so either appears there). Wrong project → `move` a pane worker; a background worker cannot be moved, so spawn one in that project. Spawn refused for memory → see Span of control.
 3. **Preview the first dispatch** (skip once the owner grants autonomy): task,
    target, project, rationale.
 4. **Send a self-contained prompt** — task and issue number, how to read it, the

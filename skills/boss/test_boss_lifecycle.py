@@ -771,8 +771,10 @@ class RestartKeepsName(unittest.TestCase):
                       (self.tmp / "calls").read_text())
 
     def test_a_worker_spawned_without_autocompact_follows_the_global_window(self):
+        # spawn_with passes --pane: this is also the pane-spawn test (launches in a pane, no background call)
         r = self.spawn_with()
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.launches()), 1)
         self.assertNotIn("--autocompact", self.launches()[0])
 
     def test_an_autocompact_claude_would_refuse_is_refused_before_a_pane_is_made(self):
@@ -1372,12 +1374,6 @@ class Background(unittest.TestCase):
         self.assertEqual(len(self.calls("--bg")), 1)
         self.assertEqual(self.rows()[-1]["name"], "Wanda")
         self.assertIn("bg:", r.stdout)
-
-    def test_spawn_pane_starts_a_pane_worker_not_a_background_one(self):
-        r = self.run_it("spawn", "--pane", str(self.work), "Wanda")
-        self.assertEqual(self.calls("--bg"), [], r.stderr)
-        self.assertIn("split-window", (self.tmp / "calls").read_text(), r.stderr)
-        self.assertEqual(self.rows(), [])
 
     def test_bg_and_pane_together_are_refused(self):
         r = self.run_it("spawn", "--bg", "--pane", str(self.work))
