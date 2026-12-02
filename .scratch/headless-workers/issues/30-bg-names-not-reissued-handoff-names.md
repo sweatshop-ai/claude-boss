@@ -1,6 +1,8 @@
 # 30: bg names: a name retired today is never reissued; handoff names carry worker, date and ticket
 
-**Status:** ready-for-agent
+**Claimed by:** Sigrid 2026-12-02 00:10
+
+**Status:** in-progress
 
 **Blocked by:** none
 

@@ -233,6 +233,14 @@ mirror_name() {
 assert_not_busy() {
   local pane=$1 st
   st=$(agent_status "$pane")
+  # A pane that kept @worker_role=concierge across the upgrade may still hold a question card's
+  # predecessor: stopping it on its dialog erases the question and those queued behind it.
+  local wf; wf=$(pane_field "$pane" waiting_for)
+  if [[ "$st" == "waiting" && ( "$wf" == "input needed" || "$wf" == "-" ) \
+        && "$(pane_prop "$pane" '#{@worker_role}' 2>/dev/null || true)" == concierge ]]; then
+    [[ -n "$FORCE" ]] && { printf 'WARN: --force: stopping %s with a question open\n' "$pane" >&2; return 0; }
+    die "$pane is a concierge holding the owner's question. Wait for the answer."
+  fi
   [[ "$st" == "busy" ]] || return 0
   [[ -n "$FORCE" ]] && { printf 'WARN: --force: stopping %s while it is BUSY; its in-flight turn is lost\n' "$pane" >&2; return 0; }
   die "$pane is BUSY — a turn is in flight and stopping it now aborts that work.
@@ -747,15 +755,19 @@ launch_bg() {
   # At once, so the naming hook finds the assignment and tells the worker that name.
   if [[ -n "$name" ]] && command -v agent-name >/dev/null; then agent-name set "$sid" "$name" >/dev/null 2>&1 || true; fi
   BG_PID="" BG_SOCK=""
+  # With nothing to name it, claude titles a worker with the first line of its brief: a title, never a
+  # name. Keep waiting past it, in case the naming hook is still to run.
+  local brief_title=""; [[ -z "$BRIEF" ]] || { brief_title=${BRIEF_TEXT%%$'\n'*}; brief_title=${brief_title//[$'\t\r']/ }; }
   for ((i = 1; i <= tries; i++)); do
     if row=$(bg_py live "$sid"); then
       IFS=$'\t' read -r BG_PID n BG_SOCK <<<"$row"
-      [[ "$n" == "-" ]] || break          # "-": still claude's own label
+      [[ "$n" == "-" || ( -n "$brief_title" && "$n" == "$brief_title" ) ]] || break          # "-": still claude's own label
     fi
     (( i == tries )) || sleep 1
   done
   [[ -n "$BG_PID" ]] || printf 'WARN: bg:%s has no peer record yet; see claude logs %s\n' "$BG_JOB" "$BG_JOB" >&2
   [[ "$n" != "-" ]] || n=""
+  [[ -z "$brief_title" || "$n" != "$brief_title" ]] || n=""
   if command -v agent-name >/dev/null; then
     local given; given=$(agent-name get "$sid" 2>/dev/null) || given=""
     n=${given:-$n}

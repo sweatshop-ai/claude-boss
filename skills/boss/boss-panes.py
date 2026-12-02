@@ -138,6 +138,8 @@ def cmd_list(boss, mine_only):
             tag = "self"
         elif not p.owner:
             tag = "unowned"
+        elif p.owner == boss and p.role == fleet.CONCIERGE:
+            tag = "concierge"        # retired role kept in tmux state: shown, but no worker
         elif p.owner == boss:
             tag = "mine"
         else:

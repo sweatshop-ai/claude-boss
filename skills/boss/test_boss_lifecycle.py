@@ -823,6 +823,20 @@ class RestartKeepsName(unittest.TestCase):
         return subprocess.run(["bash", str(self.tmp / "boss-lifecycle.sh")] + list(args),
                               env=env, capture_output=True, text=True, timeout=60)
 
+    def test_a_surviving_concierge_holding_a_question_cannot_be_stopped(self):
+        # A pane that kept @worker_role=concierge across the upgrade: stopping it erases the question.
+        (self.tmp / "role").write_text("concierge\n")
+        for args in (["retire", "%5"], ["restart", "%5"]):
+            r = self.run_lifecycle(*args)
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertIn("question", r.stderr)
+
+    def test_a_surviving_concierge_stuck_on_a_prompt_can_be_stopped(self):
+        (self.tmp / "role").write_text("concierge\n")
+        os.environ["STUB_WAITING"] = "permission prompt"
+        self.addCleanup(os.environ.pop, "STUB_WAITING", None)
+        self.assertEqual(self.run_lifecycle("retire", "%5").returncode, 0)
+
     def test_a_worker_waiting_on_a_prompt_can_still_be_retired(self):
         self.assertEqual(self.run_lifecycle("retire", "%5").returncode, 0)
 
@@ -967,6 +981,15 @@ class ListAndFields(unittest.TestCase):
         r = self.call("list", "--mine")
         self.assertEqual([ln.split("\t")[0] for ln in r.stdout.splitlines()[1:]], ["%1", "%5"])
 
+    def test_a_pane_still_marked_concierge_is_not_in_the_roster(self):
+        (self.tmp / "panes").write_text(
+            "%1\tboss:0.0\t%1\tclaude\t/w/boss\t-\t-\n"
+            "%5\tboss:0.1\t%1\tclaude\t/w/api\tWanda\tconcierge\n")
+        mine = self.call("list", "--mine").stdout.splitlines()[1:]
+        self.assertEqual([ln.split("\t")[0] for ln in mine], ["%1"])
+        rows = {ln.split("\t")[0]: ln.split("\t")[6] for ln in self.call("list").stdout.splitlines() if ln.startswith("%")}
+        self.assertEqual(rows["%5"], "concierge")
+
     def test_an_owner_tmux_cannot_list_refuses_instead_of_reading_as_unowned(self):
         self.session("s-wanda", "%5", "Wanda", 1000)
         (self.tmp / "tmux-fails").touch()
@@ -1052,6 +1075,9 @@ if "--bg" in args:
          "entrypoint": "sdk-cli", "procStart": stat[stat.rindex(")") + 2:].split()[19]}))
     if (d / "no-name").exists():         # nothing ever names it: claude's own label stays
         record.write_text(json.dumps(dict(json.loads(record.read_text()), name="work-label", nameSource="auto")))
+    if (d / "brief-label").exists() and "--" in args:   # claude titles it with the brief's first line
+        record.write_text(json.dumps(dict(json.loads(record.read_text()),
+                                          name=args[-1].splitlines()[0], nameSource="prompt")))
     if (d / "slow-hook").exists():       # the naming hook runs after the record appears
         record.write_text(json.dumps(dict(json.loads(record.read_text()), name="work-label", nameSource="auto")))
         subprocess.Popen([sys.executable, "-c", """if 1:
@@ -1229,6 +1255,40 @@ class Background(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertNotIn("--name", self.calls("--bg")[-1]["argv"])
         self.assertEqual(self.rows()[-1]["name"], "")
+
+    def test_the_ledger_never_holds_the_first_line_of_the_brief_as_a_name(self):
+        (self.tmp / "brief-label").write_text("")
+        (self.tmp / "no-name").unlink(missing_ok=True)
+        brief = self.tmp / "brief.md"
+        brief.write_text("Boss dispatch from Kian, track `t`. Ticket 25, a worker.\nmore\n")
+        r = self.run_it("spawn", "--bg", str(self.work), "--brief", str(brief), BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows()[-1]["name"], "")
+        self.assertNotIn("Boss dispatch", r.stdout)
+
+    def test_a_restart_with_a_brief_keeps_the_brief_title_out_of_the_ledger(self):
+        _, row = self.spawn("Wanda")
+        (self.tmp / "brief-label").write_text("")
+        brief = self.tmp / "brief.md"
+        brief.write_text("Boss dispatch, ticket 25.\nmore\n")
+        r = self.run_it("restart", "bg:" + row["jobId"], "--brief", str(brief), BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Boss dispatch", self.rows()[-1]["name"])
+
+    def test_a_tab_in_the_brief_title_and_a_long_brief_do_not_break_the_spawn(self):
+        (self.tmp / "brief-label").write_text("")
+        brief = self.tmp / "brief.md"
+        brief.write_text("Ticket\t25, a worker\n" + "x" * 99000 + "\n")
+        r = self.run_it("spawn", "--bg", str(self.work), "--brief", str(brief), BOSS_BG_TRIES="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows()[-1]["name"], "")
+
+    def test_a_hint_beats_the_brief_label_in_the_ledger(self):
+        (self.tmp / "brief-label").write_text("")
+        brief = self.tmp / "brief.md"
+        brief.write_text("Boss dispatch, ticket 25.\n")
+        _, row = self.spawn("Wanda", "--brief", str(brief))
+        self.assertEqual(row["name"], "Wanda")
 
     def test_require_idle_refuses_a_worker_that_cannot_be_read_idle(self):
         r, row = self.spawn("Wanda")

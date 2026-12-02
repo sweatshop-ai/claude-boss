@@ -1,6 +1,8 @@
 # 31: boss checks every reported close against the ticket on main
 
-**Status:** ready-for-agent
+**Claimed by:** Renzo 2026-12-02 00:10
+
+**Status:** done (PR 213, merge e3bac1b)
 
 **Blocked by:** none
 
@@ -12,5 +14,5 @@ Found by the ticket 06 measurement (`.scratch/headless-workers/06-result.md`, fi
 
 ## Done when
 
-- [ ] A report naming a ticket as done, with a pushed commit, is checked against the ticket file on `origin/main`; a mismatch (Status not done, or the commit does not touch that ticket) is said to the boss as one line, naming the ticket and the commit (test with a commit that adds a different ticket).
-- [ ] A report that matches stays silent (test).
+- [x] A report naming a ticket as done, with a pushed commit, is checked against the ticket file on `origin/main`; a mismatch (Status not done, or the commit does not touch that ticket) is said to the boss as one line, naming the ticket and the commit (test with a commit that adds a different ticket).
+- [x] A report that matches stays silent (test).

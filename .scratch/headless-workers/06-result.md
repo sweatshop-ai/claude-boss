@@ -81,3 +81,7 @@ Make background workers the default for ticket-sized work on Sonnet, on two cond
 **Not shown by this sample.** Long tickets, workers that need the owner at a keyboard, and the cost of the extra 9.6k tokens of starting context over many sessions. Keep pane workers for work the owner wants to watch or steer.
 
 **Decision for the owner:** flip the default, or keep pane workers and use background workers on request. Conditions 1 and 2 would become two tickets; they are not filed.
+
+## Owner decision
+
+Owner decision, 2026-12-02: "Flip after the two fixes." Background workers become the default spawn once tickets 30 (PR 211) and 31 (PR 213) are merged. Ticket 34 does the flip.

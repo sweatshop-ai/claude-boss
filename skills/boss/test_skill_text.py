@@ -313,5 +313,18 @@ class BackgroundWorkers(unittest.TestCase):
         self.assertIn("boss-lifecycle.sh who <from>", text)
 
 
+class HandoffName(unittest.TestCase):
+    """Ticket 30: a name freed earlier today can come back, so a handoff name carries the ticket
+    and never lands on a file that already exists."""
+
+    def test_the_dispatch_names_worker_date_and_ticket(self):
+        text = flat()
+        self.assertIn("write `handoff-<name>-<date>-<N>.md` in your cwd", text)
+        self.assertNotIn("`handoff-<name>-<date>.md`", text)
+
+    def test_it_never_overwrites_an_existing_file(self):
+        self.assertIn("if that file already exists, tracked or not, never write over it: use the first free of `-b`, `-c`, `-d` and so on, after `<N>`, as in `handoff-Otilia-2026-12-02-30-b.md`", flat())
+
+
 if __name__ == "__main__":
     unittest.main()
