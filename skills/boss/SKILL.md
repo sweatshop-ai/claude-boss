@@ -317,7 +317,7 @@ If plain `list` shows panes owned by `other(%N)` and you were not told to take
 over, ask before touching that team. `--force` discards another session's live
 context, silently and unrecoverably — only for a takeover the owner has asked for.
 
-A boss started **outside** tmux cannot spawn at all; it must adopt what exists.
+A boss started **outside** tmux cannot spawn at all, background or pane; it must adopt what exists.
 
 Model choice: `references/models.md`. The criterion is not task size — it is who
 can tell whether the output is right.
@@ -1290,7 +1290,7 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
 1. **Validate the task.** Issue ref → `gh api repos/<owner>/<repo>/issues/<N>`
    (never `gh issue view`, broken here). Doesn't resolve → report and stop.
 2. **Pick the worker** per P6. None suitable → `spawn`, wait for it in
-   `list --mine` (spawn stamps it, so it appears there). Wrong project → `move`. Spawn refused for memory → see Span of control.
+   `list --mine` (a background worker is a row of your ledger and a pane worker carries your stamp, so either appears there). Wrong project → `move`. Spawn refused for memory → see Span of control.
 3. **Preview the first dispatch** (skip once the owner grants autonomy): task,
    target, project, rationale.
 4. **Send a self-contained prompt** — task and issue number, how to read it, the

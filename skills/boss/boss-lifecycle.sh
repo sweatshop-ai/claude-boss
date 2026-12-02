@@ -802,7 +802,7 @@ bg_dir_ok() {
 
 spawn_bg() {
   local dir=$1 name=$2 track memlock=
-  [[ -n "$BOSS_PANE" ]] || die "spawn --bg needs a boss pane (TMUX_PANE is unset)"
+  [[ -n "$BOSS_PANE" ]] || die "a background spawn needs a boss pane (TMUX_PANE is unset)"
   bg_dir_ok "$dir"
   local rc=0
   track=$(bg_py track "$BOSS_PANE") || rc=$?

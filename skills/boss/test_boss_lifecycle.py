@@ -1372,11 +1372,11 @@ class Background(unittest.TestCase):
         self.assertEqual(len(self.calls("--bg")), 1)
         self.assertEqual(self.rows()[-1]["name"], "Wanda")
         self.assertIn("bg:", r.stdout)
-        self.assertNotIn("split-window", (self.tmp / "calls").read_text() if (self.tmp / "calls").exists() else "")
 
     def test_spawn_pane_starts_a_pane_worker_not_a_background_one(self):
         r = self.run_it("spawn", "--pane", str(self.work), "Wanda")
         self.assertEqual(self.calls("--bg"), [], r.stderr)
+        self.assertIn("split-window", (self.tmp / "calls").read_text(), r.stderr)
         self.assertEqual(self.rows(), [])
 
     def test_bg_and_pane_together_are_refused(self):
@@ -1390,6 +1390,7 @@ class Background(unittest.TestCase):
         r = self.run_it("list", "--pane")
         self.assertEqual(r.returncode, 1)
         self.assertIn("--pane", r.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_the_concierge_flag_is_not_turned_into_a_background_spawn(self):
         r = self.run_it("spawn", str(self.work), "--concierge")
@@ -1404,6 +1405,7 @@ class Background(unittest.TestCase):
         r = self.run_it("spawn", "--pane", str(self.work), "--brief", str(brief))
         self.assertEqual(r.returncode, 1)
         self.assertIn("--brief", r.stderr)
+        self.assertEqual(self.calls(), [])
 
     def test_the_concierge_flag_is_gone_and_points_at_the_card(self):
         for args in (("spawn", str(self.work), "--concierge"), ("claim", "%5", "--concierge")):

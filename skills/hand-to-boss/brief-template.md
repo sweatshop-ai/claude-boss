@@ -48,7 +48,7 @@ every ready ticket each time a worker goes idle.
 ## Staffing
 
 - You run on `{{boss model}}`.
-- Every worker runs on `{{worker model}}`: `boss-lifecycle.sh spawn <dir> --model {{worker model}}`.
+- Every worker runs on `{{worker model}}`: `boss-lifecycle.sh spawn <dir> --model {{worker model}}` (a background worker; add `--pane` for work the owner wants to watch or steer).
   `BOSS_WORKER_MODEL` is set to the same in your environment, so a spawn without
   `--model` lands there too.
 - One git worktree per worker, on its own branch, under `{{worktree root}}`.
