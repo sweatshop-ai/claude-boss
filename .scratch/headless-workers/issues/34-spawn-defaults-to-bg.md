@@ -1,6 +1,6 @@
 # 34: spawn defaults to --bg
 
-**Status:** ready-for-agent
+**Status:** in-progress (Otilia)
 
 **Blocked by:** 30, 31
 
