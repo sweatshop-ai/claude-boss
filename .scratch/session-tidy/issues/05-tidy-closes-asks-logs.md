@@ -1,0 +1,37 @@
+# 05: /tidy closes finished sessions, asks Thierry the rest, and keeps a log
+
+**What to build:** `/tidy` acts on the table (decided with Thierry, 2026-12-09):
+
+- **Closes without asking:** a session with no running boss that says it can be closed and passes
+  the git checks: tmux panes through the boss lifecycle `retire --require-idle` (killing the pane,
+  ticket 01), background sessions through `claude stop`. A boss that says it is finished closes
+  the same way.
+- **Delegates:** a running boss is asked to retire its own finished workers; `/tidy` never
+  closes another boss's worker.
+- **Kills bare-shell tmux sessions:** sessions whose panes all run an idle shell. A pane running
+  anything else (ssh) is kept and reported.
+- **Never closes:** its own pane; a session outside tmux (reported, Thierry closes the window).
+- **Asks Thierry, in one AskUserQuestion dialog at the end, one recommended answer each:**
+  a session with a question pending to him (answer now / drop it and close / keep open, with the
+  question quoted), a session in state waiting, a session with unpushed or uncommitted work of its
+  own, a session with no answer, a pane attached to a tmux client.
+- **Logs:** appends the run to `~/.claude/pm/tidy-log.md`, one block per run: session id, name,
+  folder and its final table row, so `claude --resume <id>` brings any of them back.
+- **Offers git housekeeping:** when worktrees or branches were left behind, the run ends by
+  offering a git housekeeping run (`reporting-unmerged-branches` today; a dedicated housekeeping
+  skill is a separate follow-up).
+
+Closed rows keep their open next step and say who carries it now (Thierry, another session, or
+"nobody: finished").
+
+**Blocked by:** 01: The boss kills the pane when it retires a worker; 04: /tidy asks idle sessions and fills in the table
+
+**Status:** ready-for-agent
+
+- [ ] A finished, unowned, checked session is closed (tmux and background) and its row says closed
+- [ ] A running boss's workers are only retired by that boss
+- [ ] Bare-shell tmux sessions are killed; a pane with a running process is kept and reported
+- [ ] The /tidy session's own pane and sessions outside tmux are never closed
+- [ ] All questions for Thierry come in one dialog at the end, each with a recommendation
+- [ ] Each run appends a block with resume ids to `~/.claude/pm/tidy-log.md`
+- [ ] Leftover worktrees or branches lead to the git housekeeping offer
