@@ -31,10 +31,10 @@ never touched) and worktrees or branches left behind.
 
 **Claimed by:** Signe 2026-12-09 16:31
 
-**Status:** in-progress
+**Status:** done
 
-- [ ] The script lists tmux Claude panes, background sessions, Claude outside tmux and bare-shell panes, as JSON
-- [ ] Each entry carries idle time, folder, branch, uncommitted count, ahead count and owning boss when known
-- [ ] The script changes nothing (no message, no kill, no git write)
-- [ ] `/tidy` renders the table grouped and ordered as above, with the unowned-files and worktrees lists
-- [ ] Tests run the script against a fixture of panes and folders
+- [x] The script lists tmux Claude panes, background sessions, Claude outside tmux and bare-shell panes, as JSON (evidence: `python3 -I skills/tidy/tidy_survey.py` on the live laptop: kinds tmux, background, terminal in the output; fixture test `test_lists_every_kind` covers bare-shell and pane-other)
+- [x] Each entry carries idle time, folder, branch, uncommitted count, ahead count and owning boss when known (evidence: fixture tests `test_idle_and_state`, `test_git_checks`, `test_owning_boss`, `test_local_only_branch_counts_unpushed_commits`: 25 passed)
+- [x] The script changes nothing (no message, no kill, no git write) (evidence: `test_changes_nothing` (cfg, repo and index mtimes equal before/after), `test_script_never_names_a_write_command`; git runs with GIT_OPTIONAL_LOCKS=0 and core.fsmonitor=false; tmux gets only `list-panes`)
+- [x] `/tidy` renders the table grouped and ordered as above, with the unowned-files and worktrees lists (evidence: `skills/tidy/SKILL.md` (table columns, order, unowned-files and left-behind lists))
+- [x] Tests run the script against a fixture of panes and folders (evidence: `python3 -m pytest -q skills/tidy/test_tidy_survey.py` in `~/.claude` (script resolved to `/home/tiroir/.claude/skills/tidy/tidy_survey.py`): 25 passed)
