@@ -13,11 +13,11 @@ concerns pane workers and the boss's own tmux session.
 
 **Claimed by:** Ottilie 2026-12-09 16:31
 
-**Status:** in-progress
+**Status:** done
 
-- [ ] `retire <pane>` ends the Claude session and kills the pane; `retire <pane> --keep` ends it and keeps the pane
-- [ ] `--kill` is still accepted (no caller breaks) and means the same as the new default
-- [ ] `restart <pane>` relaunches in the same pane, with role and autocompact carried over as today
-- [ ] `--require-idle`, `--force` and the other-boss guard behave as before
-- [ ] Tests cover retire (default and `--keep`) and restart
-- [ ] Boss SKILL.md and the usage line updated
+- [x] `retire <pane>` ends the Claude session and kills the pane; `retire <pane> --keep` ends it and keeps the pane — evidence: test_retire_kills_the_pane_by_default, test_retire_keep_ends_the_session_and_keeps_the_pane (PR 217, merge d0a5866)
+- [x] `--kill` is still accepted (no caller breaks) and means the same as the new default — evidence: test_retire_kill_still_works_and_means_the_default
+- [x] `restart <pane>` relaunches in the same pane, with role and autocompact carried over as today — evidence: test_a_restarted_worker_keeps_its_autocompact, test_restart_and_move_never_kill_the_pane
+- [x] `--require-idle`, `--force` and the other-boss guard behave as before — evidence: test_a_refused_retire_kills_nothing; code untouched for the guard; test_boss_lifecycle full file 143 OK before the last test, class RestartKeepsName 26 OK on merged main
+- [x] Tests cover retire (default and `--keep`) and restart — evidence: test_boss_lifecycle.py, run from my own worktree (HERE = .../worktrees/Ottilie/skills/boss); CI pytest green on d200bd4
+- [x] Boss SKILL.md and the usage line updated — evidence: SKILL.md lines 263 and 272-276, usage line in boss-lifecycle.sh; test_skill_text 38 OK
