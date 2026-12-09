@@ -11,7 +11,9 @@ concerns pane workers and the boss's own tmux session.
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Claimed by:** Ottilie 2026-12-09 16:31
+
+**Status:** in-progress
 
 - [ ] `retire <pane>` ends the Claude session and kills the pane; `retire <pane> --keep` ends it and keeps the pane
 - [ ] `--kill` is still accepted (no caller breaks) and means the same as the new default

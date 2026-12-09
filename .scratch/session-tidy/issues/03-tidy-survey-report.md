@@ -29,7 +29,9 @@ never touched) and worktrees or branches left behind.
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Claimed by:** Signe 2026-12-09 16:31
+
+**Status:** in-progress
 
 - [ ] The script lists tmux Claude panes, background sessions, Claude outside tmux and bare-shell panes, as JSON
 - [ ] Each entry carries idle time, folder, branch, uncommitted count, ahead count and owning boss when known
