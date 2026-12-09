@@ -260,7 +260,7 @@ boss-lifecycle.sh spawn <dir> --autocompact 200k           # a later compaction 
 boss-lifecycle.sh attach <bg:jobId|name>                  # a tmux window on a background worker; prints the command
 boss-lifecycle.sh who <from>                              # which background worker a message came from
 boss-lifecycle.sh claim <pane-id> [name]                  # adopt a worker
-boss-lifecycle.sh retire <pane-id> [--kill]               # refuses if BUSY
+boss-lifecycle.sh retire <pane-id> [--keep]               # refuses if BUSY; kills the pane unless --keep (--kill is the old spelling of the default)
 boss-lifecycle.sh restart <pane-id>                       # keeps name + model
 boss-lifecycle.sh retire bg:<jobId>                       # refuses BUSY, like a pane
 boss-lifecycle.sh restart bg:<jobId>                      # keeps name, folder, model
@@ -272,7 +272,8 @@ boss-lifecycle.sh ctx [pane]                              # raw context numbers
 It refuses to touch your own pane, and **refuses to stop a BUSY worker** — retire
 sends Escape/Escape//exit, which against a live turn destroys the work in flight.
 Wait for idle, or ask the worker to reach a stopping point. `--force` overrides and
-says so.
+says so. A retired worker leaves no bare shell behind: `retire` kills the pane, `--keep`
+keeps it. `restart` and `move` relaunch Claude in the same pane and never kill it.
 
 ⚠️ **`restart` types at the pane, so on a pane still running Claude it types into
 the worker's prompt.** Measured 2026-09-20: the two lines (`cd '<dir>'` then

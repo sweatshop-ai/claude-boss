@@ -804,8 +804,32 @@ class RestartKeepsName(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, args)
             self.assertIn("--autocompact only applies to spawn", r.stderr)
 
-    def test_a_retired_pane_loses_its_autocompact(self):
+    def test_retire_kills_the_pane_by_default(self):
         r = self.run_lifecycle("retire", "%5", row="w-sid\tidle\tpin1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("kill-pane -t %5", (self.tmp / "calls").read_text())
+
+    def test_retire_keep_ends_the_session_and_keeps_the_pane(self):
+        r = self.run_lifecycle("retire", "%5", "--keep", row="w-sid\tidle\tpin1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = (self.tmp / "calls").read_text()
+        self.assertNotIn("kill-pane", calls)
+        self.assertIn("/exit", calls)
+        self.assertIn("(pane kept)", r.stdout)
+
+    def test_retire_kill_still_works_and_means_the_default(self):
+        r = self.run_lifecycle("retire", "%5", "--kill", row="w-sid\tidle\tpin1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("kill-pane -t %5", (self.tmp / "calls").read_text())
+
+    def test_a_refused_retire_kills_nothing(self):
+        r = self.run_lifecycle("retire", "%5", "--require-idle", row="w-sid\tbusy\tpin1")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("not idle", r.stderr)
+        self.assertNotIn("kill-pane", (self.tmp / "calls").read_text())
+
+    def test_a_retired_pane_loses_its_autocompact(self):
+        r = self.run_lifecycle("retire", "%5", "--keep", row="w-sid\tidle\tpin1")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("set-option -pu -t %5 @worker_autocompact", (self.tmp / "calls").read_text())
 
