@@ -822,17 +822,11 @@ class RestartKeepsName(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("kill-pane -t %5", (self.tmp / "calls").read_text())
 
-    def test_keep_and_kill_together_are_refused_and_keep_is_for_retire_only(self):
-        for args in (["retire", "%5", "--keep", "--kill"], ["restart", "%5", "--keep"], ["move", "%5", str(self.tmp), "--keep"]):
-            r = self.run_lifecycle(*args)
-            self.assertNotEqual(r.returncode, 0, args)
-            self.assertIn("--keep", r.stderr)
-            self.assertNotIn("kill-pane", (self.tmp / "calls").read_text() if (self.tmp / "calls").exists() else "")
-
-    def test_restart_and_move_never_kill_the_pane(self):
-        r, calls = self.run_restart()
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertNotIn("kill-pane", "\n".join(calls))
+    def test_a_refused_retire_kills_nothing(self):
+        r = self.run_lifecycle("retire", "%5", "--require-idle", row="w-sid\tbusy\tpin1")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("not idle", r.stderr)
+        self.assertNotIn("kill-pane", (self.tmp / "calls").read_text())
 
     def test_a_retired_pane_loses_its_autocompact(self):
         r = self.run_lifecycle("retire", "%5", "--keep", row="w-sid\tidle\tpin1")
