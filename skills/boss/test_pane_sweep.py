@@ -27,8 +27,8 @@ OWN = "%1"
 SESSION = "$7"
 
 
-def pane(pid_, cmd="bash", role="", dead=False, session=SESSION, pid=1000, owner=""):
-    return {"id": pid_, "pid": pid, "cmd": cmd, "role": role, "dead": dead, "session": session, "owner": owner}
+def pane(pid_, cmd="bash", role="", dead=False, session=SESSION, pid=1000, owner="", linked="1"):
+    return {"id": pid_, "pid": pid, "cmd": cmd, "role": role, "dead": dead, "session": session, "owner": owner, "linked": linked}
 
 
 class FakeTmux:
@@ -51,7 +51,7 @@ class FakeTmux:
             assert args[1:3] == ["-s", "-t"], "only the own session may be listed: %r" % args
             target = args[3]
             return "".join("\t".join([p["id"], str(p["pid"]), p["cmd"], "1" if p["dead"] else "0",
-                                       p["session"], p["role"] or "-", p["owner"] or "-"]) + "\n"
+                                       p["session"], p["role"] or "-", p["owner"] or "-", p["linked"]]) + "\n"
                            for p in self.panes if p["session"] == target)
         if args[0] == "kill-pane":
             if self.fail_kill:
@@ -106,10 +106,16 @@ class Sweep(unittest.TestCase):
         pane_sweep.sweep(t, OWN, FakeProc())
         self.assertEqual(t.killed_targets(), [])
 
-    def test_a_pane_stamped_by_another_boss_is_kept_and_one_stamped_by_this_boss_is_not(self):
+    def test_a_stamped_pane_is_kept_whoever_stamped_it(self):
+        """`retire --keep` leaves a bare shell stamped by this boss on purpose; another boss's is not ours."""
         t = FakeTmux([pane(OWN, "claude"), pane("%2", owner="%9"), pane("%3", owner=OWN)])
         pane_sweep.sweep(t, OWN, FakeProc())
-        self.assertEqual(t.killed_targets(), ["%3"])
+        self.assertEqual(t.killed_targets(), [])
+
+    def test_a_window_linked_into_another_session_is_kept(self):
+        t = FakeTmux([pane(OWN, "claude"), pane("%2", linked="2")])
+        pane_sweep.sweep(t, OWN, FakeProc())
+        self.assertEqual(t.killed_targets(), [])
 
     def test_the_boss_own_pane_is_never_killed_even_when_it_looks_bare(self):
         t = FakeTmux([pane(OWN, "bash")])
@@ -210,7 +216,7 @@ elif args[0] == "list-panes":
     target = args[args.index("-t") + 1]
     for p in data["panes"]:
         if p["session"] == target:
-            print("\t".join([p["id"], str(p["pid"]), p["cmd"], "0", p["session"], p["role"] or "-", p.get("owner") or "-"]))
+            print("\t".join([p["id"], str(p["pid"]), p["cmd"], "0", p["session"], p["role"] or "-", p.get("owner") or "-", "1"]))
 elif args[0] == "kill-pane":
     if data.get("fail_kill"):
         sys.exit(1)

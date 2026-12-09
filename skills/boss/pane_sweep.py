@@ -13,7 +13,8 @@ The safety rules are the whole point of this module, and every one is checked:
     nothing is swept at all;
   * a pane is killed only when it runs a bare shell (`pane_current_command` is a
     shell), the shell has no child process, the pane holds no `@worker_role`,
-    it is not stamped (`@boss_pane`) by another boss, it is not a dead pane, and the shell is at least MIN_AGE_S old (a pane another
+    it carries no `@boss_pane` stamp (a claimed worker's pane, which `retire --keep`
+    leaves bare on purpose), its window is linked into no other session, it is not a dead pane, and the shell is at least MIN_AGE_S old (a pane another
     boss is still spawning is not touched);
   * a pane that tmux lists more than once is kept;
   * the pane is checked a second time right before its kill;
@@ -31,7 +32,7 @@ SHELLS = frozenset(("bash", "zsh", "sh", "dash", "fish", "ksh"))
 MIN_AGE_S = 60
 FORMAT = "\t".join(["#{pane_id}", "#{pane_pid}", "#{pane_current_command}", "#{pane_dead}",
                      "#{session_id}", "#{?@worker_role,#{@worker_role},-}",
-                     "#{?@boss_pane,#{@boss_pane},-}"])
+                     "#{?@boss_pane,#{@boss_pane},-}", "#{window_linked_sessions}"])
 
 
 def min_age():
@@ -94,9 +95,10 @@ def _panes(tmux, session):
     out = []
     for line in raw.splitlines():
         f = line.split("\t")
-        if len(f) == 7 and f[0].startswith("%") and f[1].isdigit():
+        if len(f) == 8 and f[0].startswith("%") and f[1].isdigit():
             out.append({"id": f[0], "pid": int(f[1]), "cmd": f[2], "dead": f[3] == "1",
-                        "session": f[4], "role": "" if f[5] == "-" else f[5], "owner": "" if f[6] == "-" else f[6]})
+                        "session": f[4], "role": "" if f[5] == "-" else f[5], "owner": "" if f[6] == "-" else f[6],
+                        "linked": f[7]})
     return out
 
 
@@ -109,7 +111,7 @@ def _bare(panes, own_pane, proc, age_floor):
     for p in panes:
         if p["id"] == own_pane or count[p["id"]] != 1 or p["dead"] or p["role"]:
             continue
-        if p["owner"] and p["owner"] != own_pane:      # another boss's pane, whatever it runs now
+        if p["owner"] or p["linked"] != "1":           # a claimed worker's pane, or a window shared with another session
             continue
         if p["cmd"] not in SHELLS or p["pid"] <= 1:
             continue
@@ -136,7 +138,7 @@ def sweep(tmux, own_pane, proc=None, age_floor=None):
             return killed
         for p in _bare(panes, own_pane, proc, age_floor):
             again = _panes(tmux, session)                      # a second look, right before the kill
-            if again is None or p["id"] not in [q["id"] for q in _bare(again, own_pane, proc, age_floor)]:
+            if again is None or not _bare([q for q in again if q["id"] == p["id"]], own_pane, proc, age_floor):
                 continue
             if tmux.run(["kill-pane", "-t", p["id"]]) is not None:
                 killed.append((p["id"], session, "bare shell, no child process, no worker role"))
