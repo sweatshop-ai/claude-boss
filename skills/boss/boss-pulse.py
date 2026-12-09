@@ -57,6 +57,7 @@ import memfloor  # noqa: E402
 import objective  # noqa: E402
 import park  # noqa: E402
 import policy  # noqa: E402
+import pane_sweep  # noqa: E402
 import pulse  # noqa: E402
 import registry  # noqa: E402
 import silence_log  # noqa: E402
@@ -506,6 +507,24 @@ def commit(sid, now, fired, blocks=None, read=()):
 
 # ------------------------------------------------------------------ main
 
+def sweep_panes(sid, track):
+    """Kill the bare-shell panes of this boss's own tmux session (pane_sweep.py has the rules).
+
+    One pulse-log line per kill. Never raises: the hook goes on whatever happens here.
+    """
+    try:
+        # TMUX_PANE alone is not trusted: a test run, or a nested shell, inherits it. The boss's own
+        # live registry record must name that pane, or nothing is swept.
+        own = os.environ.get("TMUX_PANE", "")
+        rec = registry.by_sid(sid, boss_store.config_dir())
+        if not own or not rec or not registry.is_live(rec) or fleet.pane_of(rec) != own:
+            return
+        for pane, session, reason in pane_sweep.sweep(pane_sweep.Tmux(), own):
+            silence_log.record(sid, track, "pane-killed", pane=pane, session=session, reason=reason)
+    except Exception:
+        pass
+
+
 def main():
     if sys.argv[1:2] == ["why"]:
         if len(sys.argv) != 3:
@@ -528,6 +547,8 @@ def main():
     def held(gate, **details):
         silence_log.record(sid, track, gate, **details)
         return 0
+
+    sweep_panes(sid, track)                       # every Stop, whatever the gates below say
 
     if payload.get("stop_hook_active"):
         return held("stop-hook-active")           # never stack on another block
