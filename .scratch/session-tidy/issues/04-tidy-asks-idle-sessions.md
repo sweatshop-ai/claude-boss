@@ -21,11 +21,11 @@ its answer is recorded here when it resolves.
 
 **Claimed by:** Signe 2026-12-09 16:41
 
-**Status:** in-progress
+**Status:** done
 
-- [ ] Idle sessions get the five-line question; busy ones get nothing
-- [ ] Each running boss is asked for its workers; workers it names are added to the table
-- [ ] After 5 minutes a silent session shows "no answer" with its outside checks
-- [ ] Project, What's next and When are filled from the replies; When is never blank
-- [ ] Claims about pushed and uncommitted work are checked against git; a mismatch shows in Status
-- [ ] Leftovers appear as rows on the owner and in the chat summary
+- [x] Idle sessions get the five-line question; busy ones get nothing (fixture tests `Plan` (tidy_merge.py plan; ~/.claude bbd5dac). Not yet run live on the fleet)
+- [x] Each running boss is asked for its workers; workers it names are added to the table (fixture tests `BossWorkers` and `Plan.test_idle_boss_is_asked_for_workers_others_are_not`)
+- [x] After 5 minutes a silent session shows "no answer" with its outside checks (fixture tests `NoAnswer` (both edges of the 5 minutes))
+- [x] Project, What's next and When are filled from the replies; When is never blank (fixture tests `Replies.test_reply_fills_project_next_and_when`, `test_when_is_never_blank`)
+- [x] Claims about pushed and uncommitted work are checked against git; a mismatch shows in Status (fixture tests `Claims` against temp git repos, git read at merge time)
+- [x] Leftovers appear as rows on the owner and in the chat summary (fixture tests `Leftovers` (owner_rows, chat_leftovers); where they go beyond chat stays with the owner's what-next wayfinder)
