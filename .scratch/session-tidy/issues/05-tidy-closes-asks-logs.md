@@ -31,9 +31,16 @@ Closed rows keep their open next step and say who carries it now (the owner, ano
 **Status:** in-progress
 
 - [ ] A finished, unowned, checked session is closed (tmux and background) and its row says closed
-- [ ] A running boss's workers are only retired by that boss
+  Waits for the owner-present live run. Fixture tests cover the decision, the guards and the row (`skills/tidy/test_tidy_close.py`, Closes, FreshChecks, FinalRows).
+- [x] A running boss's workers are only retired by that boss
+  `test_tidy_close.py` Boss: a worker of a running boss becomes a message to that boss, a busy boss keeps the worker, no close argv is built.
 - [ ] Bare-shell tmux sessions are killed; a pane with a running process is kept and reported
-- [ ] The /tidy session's own pane and sessions outside tmux are never closed
+  Waits for the owner-present live run. Fixtures: BareShellsAndOthers, and Guards (a pane or a background job running now keeps the session).
+- [x] The /tidy session's own pane and sessions outside tmux are never closed
+  `test_tidy_close.py` Self and BareShellsAndOthers, with `act --execute` refusing when /tidy is unidentified; the run reads the live sessions again before each close.
 - [ ] All questions for the owner come in one dialog at the end, each with a recommendation
-- [ ] Each run appends a block with resume ids to `~/.claude/pm/tidy-log.md`
-- [ ] Leftover worktrees or branches lead to the git housekeeping offer
+  Waits for the owner-present live run. `decide` builds the questions (recommended option first, at most 4 per dialog, the rest deferred and shown as kept); the dialog itself is the skill's step 9.
+- [x] Each run appends a block with resume ids to `~/.claude/pm/tidy-log.md`
+  `test_tidy_close.py` Log runs the CLI end to end against a temporary config directory: one block per run with `claude --resume <id>` lines; a dry run writes nothing.
+- [x] Leftover worktrees or branches lead to the git housekeeping offer
+  Step 12 of the skill; the plan-only run on the live survey reported the offer true.
