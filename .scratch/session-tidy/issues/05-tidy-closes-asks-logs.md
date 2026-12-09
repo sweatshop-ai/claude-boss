@@ -30,16 +30,18 @@ Closed rows keep their open next step and say who carries it now (the owner, ano
 
 **Status:** in-progress
 
-- [ ] A finished, unowned, checked session is closed (tmux and background) and its row says closed
-  Waits for the owner-present live run. Fixture tests cover the decision, the guards and the row (`skills/tidy/test_tidy_close.py`, Closes, FreshChecks, FinalRows).
+- [x] A finished, unowned, checked session is closed (background) and its row says closed
+  2026-12-09 owner-present run: 2 background sessions stopped through `claude stop`, rows "closed (stopped)", logged in `~/.claude/pm/tidy-log.md` (run 23:13). Both closed on the owner's answer (`--owner-close`); the run had no close without a question.
+- [ ] The same for tmux
+  Open: the 2026-12-09 run closed no tmux session. Fixture tests cover the decision, the guards and the row (`skills/tidy/test_tidy_close.py`, Closes, FreshChecks, FinalRows).
 - [x] A running boss's workers are only retired by that boss
   `test_tidy_close.py` Boss: a worker of a running boss becomes a message to that boss, a busy boss keeps the worker, no close argv is built.
 - [ ] Bare-shell tmux sessions are killed; a pane with a running process is kept and reported
-  Waits for the owner-present live run. Fixtures: BareShellsAndOthers, and Guards (a pane or a background job running now keeps the session).
+  Open: the 2026-12-09 run killed no bare-shell tmux session. Fixtures: BareShellsAndOthers, and Guards (a pane or a background job running now keeps the session).
 - [x] The /tidy session's own pane and sessions outside tmux are never closed
   `test_tidy_close.py` Self and BareShellsAndOthers, with `act --execute` refusing when /tidy is unidentified; the run reads the live sessions again before each close.
 - [ ] All questions for the owner come in one dialog at the end, each with a recommendation
-  Waits for the owner-present live run. `decide` builds the questions (recommended option first, at most 4 per dialog, the rest deferred and shown as kept); the dialog itself is the skill's step 9.
+  Open: on 2026-12-09 `/tidy` ran in a boss session, where `AskUserQuestion` is refused, so the questions went out as separate cards. `decide` builds the questions (recommended option first, at most 4 per dialog, the rest deferred and shown as kept); the dialog itself is the skill's step 9.
 - [x] Each run appends a block with resume ids to `~/.claude/pm/tidy-log.md`
   `test_tidy_close.py` Log runs the CLI end to end against a temporary config directory: one block per run with `claude --resume <id>` lines; a dry run writes nothing.
 - [x] Leftover worktrees or branches lead to the git housekeeping offer
