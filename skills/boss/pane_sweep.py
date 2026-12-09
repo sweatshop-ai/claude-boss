@@ -13,7 +13,7 @@ The safety rules are the whole point of this module, and every one is checked:
     nothing is swept at all;
   * a pane is killed only when it runs a bare shell (`pane_current_command` is a
     shell), the shell has no child process, the pane holds no `@worker_role`,
-    it is not a dead pane, and the shell is at least MIN_AGE_S old (a pane another
+    it is not stamped (`@boss_pane`) by another boss, it is not a dead pane, and the shell is at least MIN_AGE_S old (a pane another
     boss is still spawning is not touched);
   * a pane that tmux lists more than once is kept;
   * the pane is checked a second time right before its kill;
@@ -30,7 +30,8 @@ import time
 SHELLS = frozenset(("bash", "zsh", "sh", "dash", "fish", "ksh"))
 MIN_AGE_S = 60
 FORMAT = "\t".join(["#{pane_id}", "#{pane_pid}", "#{pane_current_command}", "#{pane_dead}",
-                     "#{session_id}", "#{?@worker_role,#{@worker_role},-}"])
+                     "#{session_id}", "#{?@worker_role,#{@worker_role},-}",
+                     "#{?@boss_pane,#{@boss_pane},-}"])
 
 
 def min_age():
@@ -93,9 +94,9 @@ def _panes(tmux, session):
     out = []
     for line in raw.splitlines():
         f = line.split("\t")
-        if len(f) == 6 and f[0].startswith("%") and f[1].isdigit():
+        if len(f) == 7 and f[0].startswith("%") and f[1].isdigit():
             out.append({"id": f[0], "pid": int(f[1]), "cmd": f[2], "dead": f[3] == "1",
-                        "session": f[4], "role": "" if f[5] == "-" else f[5]})
+                        "session": f[4], "role": "" if f[5] == "-" else f[5], "owner": "" if f[6] == "-" else f[6]})
     return out
 
 
@@ -107,6 +108,8 @@ def _bare(panes, own_pane, proc, age_floor):
     out = []
     for p in panes:
         if p["id"] == own_pane or count[p["id"]] != 1 or p["dead"] or p["role"]:
+            continue
+        if p["owner"] and p["owner"] != own_pane:      # another boss's pane, whatever it runs now
             continue
         if p["cmd"] not in SHELLS or p["pid"] <= 1:
             continue
