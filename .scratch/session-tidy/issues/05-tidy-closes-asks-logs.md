@@ -26,7 +26,9 @@ Closed rows keep their open next step and say who carries it now (the owner, ano
 
 **Blocked by:** 01: The boss kills the pane when it retires a worker; 04: /tidy asks idle sessions and fills in the table
 
-**Status:** ready-for-agent
+**Claimed by:** Signe 2026-12-09 16:51
+
+**Status:** in-progress
 
 - [ ] A finished, unowned, checked session is closed (tmux and background) and its row says closed
 - [ ] A running boss's workers are only retired by that boss

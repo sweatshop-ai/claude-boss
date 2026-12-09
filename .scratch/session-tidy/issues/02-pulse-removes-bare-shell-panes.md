@@ -8,7 +8,9 @@ pulse log. This cleans up panes a crash, a restore or an older retire left behin
 
 **Blocked by:** 01: The boss kills the pane when it retires a worker
 
-**Status:** ready-for-agent
+**Claimed by:** Ottilie 2026-12-09 16:51
+
+**Status:** in-progress
 
 - [ ] A bare-shell pane without a worker role in the boss's tmux session is killed on the next pulse
 - [ ] A pane with any child process, or with a worker role, is kept
