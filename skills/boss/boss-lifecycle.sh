@@ -15,7 +15,7 @@
 #   boss-lifecycle.sh attach <bg:jobId|name>   open a tmux window running `claude attach <jobId>`
 #   boss-lifecycle.sh who <from>               which ledger worker a message came from (its socket, sid or bg:<jobId>)
 #   boss-lifecycle.sh claim <pane-id> [name]
-#   boss-lifecycle.sh retire <pane-id> [--kill] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS [--stop-shells]]
+#   boss-lifecycle.sh retire <pane-id> [--keep] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS [--stop-shells]]
 #   boss-lifecycle.sh restart <pane-id> [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]
 #   boss-lifecycle.sh move <pane-id> <new-project-dir>
 #   boss-lifecycle.sh list [--mine]
@@ -68,6 +68,8 @@ EXPECT_LAST=""
 WAIT_IDLE=""
 BG=""
 PANE=""
+KEEP=""
+KILL=""
 BRIEF=""
 BRIEF_TEXT=""
 _args=()
@@ -81,6 +83,8 @@ for _a in "$@"; do
     printf '%s\n' "--concierge is gone: a question to the owner is a card, boss-ask (SKILL.md, Asking the owner by card)" >&2; exit 1
   elif [[ "$_a" == "--bg" ]]; then BG=1
   elif [[ "$_a" == "--pane" ]]; then PANE=1
+  elif [[ "$_a" == "--keep" ]]; then KEEP=1
+  elif [[ "$_a" == "--kill" ]]; then KILL=1
   elif [[ "$_a" == "--brief" ]]; then _want=BRIEF
   elif [[ "$_a" == "--model" ]]; then _want=MODEL
   elif [[ "$_a" == --model=* ]]; then MODEL="${_a#--model=}"
@@ -140,6 +144,12 @@ if [[ -n "$BG" && "${1:-}" != spawn ]]; then
 fi
 if [[ -n "$PANE" && "${1:-}" != spawn ]]; then
   printf '%s\n' "--pane only applies to spawn: restart and move keep the worker's own kind" >&2; exit 1
+fi
+if [[ -n "$KEEP" && "${1:-}" != retire ]]; then
+  printf '%s\n' "--keep only applies to retire: restart and move reuse the pane" >&2; exit 1
+fi
+if [[ -n "$KEEP" && -n "$KILL" ]]; then
+  printf '%s\n' "--keep and --kill contradict each other: retire kills the pane by default, --keep keeps it" >&2; exit 1
 fi
 if [[ -n "$BG" && -n "$PANE" ]]; then
   printf '%s\n' "--bg and --pane contradict each other: a background worker is the default, --pane asks for a pane" >&2; exit 1
@@ -885,9 +895,10 @@ cmd_bg_restart() {
 }
 
 cmd_retire() {
-  local target=${1:-} kill_flag=${2:-}
-  [[ -n "$target" ]] || die "usage: retire <pane-id> [--kill]"
-  if [[ "$target" == bg:* ]]; then          # --kill has no pane to kill
+  local target=${1:-} keep_pane=${2:-}   # restart and move pass "keep": they relaunch in this pane
+  [[ -n "$target" ]] || die "usage: retire <pane-id> [--keep]"
+  [[ -z "$KEEP" ]] || keep_pane=keep
+  if [[ "$target" == bg:* ]]; then          # no pane to kill
     cmd_bg_retire "${target#bg:}"
     printf 'retired %s\n' "$target"
     return
@@ -905,9 +916,9 @@ cmd_retire() {
     die "$pane is not running Claude, so it cannot be session $EXPECT_SESSION: not retiring"
   fi
 
-  if [[ "$kill_flag" == "--kill" ]]; then
+  if [[ "$keep_pane" != keep ]]; then
     tmux kill-pane -t "$pane"
-    printf 'killed %s\n' "$pane"
+    printf 'retired %s (pane killed)\n' "$pane"
   else
     tmux set-option -pu -t "$pane" @worker_role 2>/dev/null || true
     tmux set-option -pu -t "$pane" @worker_autocompact 2>/dev/null || true   # a ticket's window, not the pane's
@@ -925,7 +936,7 @@ cmd_restart() {
   dir=$(pane_prop "$pane" '#{pane_current_path}')
   local keep; keep=$(agent_name "$pane")
   AUTOCOMPACT=$(pane_prop "$pane" '#{@worker_autocompact}' 2>/dev/null || true)
-  cmd_retire "$pane" >/dev/null
+  cmd_retire "$pane" keep >/dev/null
   if [[ -n "$AUTOCOMPACT" ]]; then tmux set-option -p -t "$pane" @worker_autocompact "$AUTOCOMPACT"; fi
   local sid; sid=$(preassign_name "$keep")
   launch_claude "$pane" "$dir" "$sid"
@@ -949,7 +960,7 @@ cmd_move() {
   local pane; pane=$(resolve_pane "$target")
   local keep; keep=$(agent_name "$pane")
   AUTOCOMPACT=$(pane_prop "$pane" '#{@worker_autocompact}' 2>/dev/null || true)
-  cmd_retire "$pane" >/dev/null
+  cmd_retire "$pane" keep >/dev/null
   if [[ -n "$AUTOCOMPACT" ]]; then tmux set-option -p -t "$pane" @worker_autocompact "$AUTOCOMPACT"; fi
   local sid; sid=$(preassign_name "$keep")
   launch_claude "$pane" "$dir" "$sid"
@@ -989,5 +1000,5 @@ case "${1:-}" in
   attach)  shift; cmd_attach "$@" ;;
   who)     shift; cmd_who "$@" ;;
   ctx)     shift; python3 "$PANES_PY" "$@" ;;
-  *) die "usage: $(basename "$0") {spawn <dir> [name] [--pane | --bg] [--brief F] [--model M] [--autocompact S] | claim <pane> [name] | retire <pane|bg:job> [--kill] | restart <pane|bg:job> | attach <bg:job|name> | who <from> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
+  *) die "usage: $(basename "$0") {spawn <dir> [name] [--pane | --bg] [--brief F] [--model M] [--autocompact S] | claim <pane> [name] | retire <pane|bg:job> [--keep] | restart <pane|bg:job> | attach <bg:job|name> | who <from> | move <pane> <dir> | list [--mine] | ctx [pane]} [--force] [--require-idle [--expect-session S] [--expect-last U] [--wait-idle SECONDS] [--stop-shells]]" ;;
 esac

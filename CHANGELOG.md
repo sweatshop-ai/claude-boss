@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.10
+
+- **`retire` kills the pane by default; `--keep` keeps it (session-tidy 01, 2026-12-09).** Retiring a pane worker left a bare shell behind, which the owner then closed by hand. `boss-lifecycle.sh retire <pane>` now ends the Claude session and kills the pane; `retire <pane> --keep` ends the session and keeps the pane, as `retire` did before. `--kill` is still accepted and means the new default, so no caller breaks; `--keep` with `--kill` is refused, and `--keep` outside `retire` is refused. `restart` and `move` retire internally with the pane kept and relaunch Claude in it, as before. `--require-idle`, `--force` and the other-boss guard are untouched. `SKILL.md` and the usage line say so. Tests: `test_boss_lifecycle.py` (default kill, `--keep`, `--kill`, refusals, restart keeps the pane).
+
 ## 0.39.9
 
 - **`spawn` starts a background worker by default; `--pane` asks for a pane (headless-workers 34, 2026-12-02).** The owner decided on 2026-12-02, after the two fixes of the ticket 06 measurement (names not reissued, reported closes checked against main), to flip the default. `boss-lifecycle.sh spawn <dir>` now behaves as `spawn --bg` did; `--bg` still works and says the same. `spawn --pane <dir>` starts a pane worker as `spawn` did before, for work the owner wants to watch or steer. `--bg` with `--pane` is refused, `--pane` outside `spawn` is refused, and `--concierge` stays refused (it is not turned into a background spawn). `SKILL.md` (carrier table, lifecycle block) says so. Tests: `test_boss_lifecycle.py` (`Background`, the pane spawns now pass `--pane`), `test_skill_text.py` (`BackgroundWorkers`).
