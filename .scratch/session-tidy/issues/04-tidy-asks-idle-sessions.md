@@ -19,7 +19,9 @@ its answer is recorded here when it resolves.
 
 **Blocked by:** 03: /tidy survey: read-only report of all open sessions
 
-**Status:** ready-for-agent
+**Claimed by:** Signe 2026-12-09 16:41
+
+**Status:** in-progress
 
 - [ ] Idle sessions get the five-line question; busy ones get nothing
 - [ ] Each running boss is asked for its workers; workers it names are added to the table
