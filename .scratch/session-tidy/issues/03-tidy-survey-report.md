@@ -1,6 +1,6 @@
 # 03: /tidy survey: read-only report of all open sessions
 
-**What to build:** Thierry types `/tidy` and sees every open session on the laptop in one table,
+**What to build:** The owner types `/tidy` and sees every open session on the laptop in one table,
 with nothing asked and nothing closed. A personal skill in `~/.claude/skills/tidy/` (may move
 into claude-boss later) runs a script that prints JSON; the skill renders it.
 
@@ -9,9 +9,10 @@ terminal outside tmux, and tmux panes holding only an idle shell. Cloud sessions
 
 Outside checks per session: idle time (FleetView's Finished rule, 120 minutes, from
 `agentview/GLOSSARY.md`), working folder and worktree, branch, uncommitted files, commits ahead of
-origin, owning boss (from the pane's worker role or the boss trackers).
+origin, owning boss (from the pane's worker role; for a background worker, from its boss's
+ledger `pm/<track>.bg-workers`, see CONTEXT.md).
 
-The table, grouped by project (projects with something on Thierry first; within a project: kept,
+The table, grouped by project (projects with something on the owner first; within a project: kept,
 then question, then closed), with these columns:
 
 | Column | Contents |
