@@ -44,3 +44,7 @@ Closed rows keep their open next step and say who carries it now (the owner, ano
   `test_tidy_close.py` Log runs the CLI end to end against a temporary config directory: one block per run with `claude --resume <id>` lines; a dry run writes nothing.
 - [x] Leftover worktrees or branches lead to the git housekeeping offer
   Step 12 of the skill; the plan-only run on the live survey reported the offer true.
+
+## Notes
+
+- 2026-12-09, after the first live run: a worker of a running boss no longer reaches the owner as a question (it is kept and reported; the owner check now runs before the question), and every owner question leads with project and task and carries a preview (branch, task, last request and reply, owner, last activity, context size, files at stake, why it is asked, what each choice does); the skill prints a plan table before the dialog.
