@@ -13,7 +13,7 @@ the leading id of each item counts) or something outside the team
 lettered ids: `05a-slug.md` is ticket `05a`, distinct from `05`, and a lettered
 id sorts after its number (05, 05a, 05b, 06). A ticket is:
 
-  done      Status starts with the word done
+  done      Status starts with the word done or resolved (wayfinder's decision tickets)
   claimed   a Claimed by line is present and it is not done
   ready     every ticket it waits on is done, nothing external is open
   waiting   anything else

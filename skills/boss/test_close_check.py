@@ -106,6 +106,11 @@ class AgainstMain(unittest.TestCase):
         self.assertIn("Status is `in-progress`", out[0])
         self.assertNotIn("does not touch", out[0])
 
+    def test_a_resolved_decision_ticket_passes_like_done(self):
+        self.ticket(27, "resolved")
+        sha = self.push()
+        self.assertEqual(self.check("Ticket 27 done, pushed %s" % sha), [])
+
     def test_a_commit_that_is_not_on_origin_main_is_said(self):
         self.ticket(27, "done")
         self.push()

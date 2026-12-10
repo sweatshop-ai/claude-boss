@@ -2,7 +2,7 @@
 
 ## 0.40.1
 
-- **`resolved` counts as done in a ticket folder (2026-12-10).** Wayfinder writes `Status: resolved` on its decision tickets, and `frontier.py` `is_done()` took only `done`, so a boss handed a folder holding a resolved map read those tickets as READY and would dispatch them again (seen on one map: five decision tickets listed as ready). `is_done()` now takes `done` or `resolved` as the leading word, in any case; `unresolved` stays open. Test: `test_frontier.py` (`test_a_resolved_decision_ticket_is_done`).
+- **`resolved` counts as done in a ticket folder (2026-12-10).** Wayfinder writes `Status: resolved` on its decision tickets, and `frontier.py` `is_done()` took only `done`, so a boss handed a folder holding a resolved map read those tickets as READY and would dispatch them again (seen on one map: five decision tickets listed as ready). `is_done()` now takes `done` or `resolved` as the leading word, in any case; `unresolved` stays open. `close_check.py` takes `resolved` as done too, so a worker's close of a decision ticket is not refused. Tests: `test_close_check.py` (`test_a_resolved_decision_ticket_passes_like_done`), `test_frontier.py` (`test_a_resolved_decision_ticket_is_done`).
 
 ## 0.40.0
 
