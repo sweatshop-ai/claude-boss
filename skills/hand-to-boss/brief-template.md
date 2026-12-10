@@ -71,7 +71,7 @@ git -C {{repo holding the tickets}} commit -m "Claim <NN> for <worker>" -- <tick
 sets `**Status:** in-progress`, under a lock, in the shared ticket file. It
 refuses (exit 3, naming the claimant) a ticket that is already claimed, done or
 still blocked; then nothing is dispatched. A ticket may carry `**Claimed by:**`
-empty or with `none`, `nobody` or `-` (any case): all mean unclaimed. The commit names that one file by
+empty or with `none`, `nobody`, `unclaimed` or `-` (any case): all mean unclaimed. The commit names that one file by
 path, so it carries nothing else in a tree other sessions share, and no edit is
 left uncommitted. Both are coordination, not implementation: if the guard
 remarks on them, say so in one line and carry on.

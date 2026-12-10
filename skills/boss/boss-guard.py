@@ -268,6 +268,9 @@ def starts_teammate(ti):
 # (see `subagent-call`), so a write through one is still on record.
 READ_ONLY_AGENTS = {"Explore", "Plan"}
 
+# With no subagent_type Claude Code runs general-purpose, so an empty type is the same carrier.
+SOLO_AGENT_TYPES = {None, "", "general-purpose"}
+
 
 def is_read_only_subagent(ti):
     """True for an Explore or Plan subagent that is not a teammate. Any other type may write, and
@@ -280,7 +283,7 @@ def is_solo_subagent(ti):
     small ticket to a fresh context of its own, so the boss's context does not grow with the work.
     It may write, so the subagent's own calls are still logged (`subagent-call`); the call itself
     is not warned. A foreground call or any other type keeps the warning."""
-    return (ti.get("subagent_type") in (None, "", "general-purpose")
+    return (ti.get("subagent_type") in SOLO_AGENT_TYPES
             and bool(ti.get("run_in_background")) and not starts_teammate(ti))
 
 

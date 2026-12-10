@@ -409,7 +409,7 @@ class ReadOnlySubagent(GuardCase):
         self.assertEqual([l.get("kind") for l in self.log_lines()], ["subagent-call"] * 3)
         self.assertIn("Dispatch it to a worker", self.fire("touch g"))
 
-    def test_a_general_purpose_call_is_warned_as_before(self):
+    def test_a_foreground_general_purpose_call_is_warned(self):
         self.assertIn("Dispatch it to a worker",
                       self.spawn(subagent_type="general-purpose", run_in_background=False))
         self.assertNotIn("kind", self.log_lines()[0])
@@ -442,6 +442,9 @@ class SoloSubagent(GuardCase):
 
     def test_a_named_teammate_is_still_refused_as_a_teammate(self):
         self.assertIn("agent-teams teammate", self.spawn(name="helper"))
+
+    def test_a_foreground_call_with_no_type_is_still_warned(self):
+        self.assertIn("Dispatch it to a worker", self.spawn(subagent_type=None, run_in_background=False))
 
     def test_a_call_with_no_type_is_solo_too(self):
         # With no subagent_type Claude Code runs general-purpose, so the same rule applies.
