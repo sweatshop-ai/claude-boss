@@ -147,10 +147,17 @@ def _second_line(t, signs):
 
 
 def _open_external(t):
-    """What each open external blocker of a ticket says. A GitHub frontier cached by an
-    older frontier.py holds the bare text."""
-    return [e["what"] if isinstance(e, dict) else e
-            for e in t["external"] if not (isinstance(e, dict) and e["closed"])]
+    """(node key, text) of each open external blocker of a ticket: one node per id the
+    ticket file names, else per text. A GitHub frontier cached by an older frontier.py
+    holds the bare text."""
+    out = []
+    for e in t["external"]:
+        if not isinstance(e, dict):
+            out.append((e, e))
+        elif not e["closed"]:
+            made_up = "/x" in e["id"]          # `<ticket>/x<n>`, given by frontier.py
+            out.append((e["what"] if made_up else e["id"], e["what"]))
+    return out
 
 
 def diagram(out, signs=None):
@@ -166,17 +173,17 @@ def diagram(out, signs=None):
         word = _second_line(t, signs or {})
         lines.append('  t%s["%s · %s<br/>%s"]' % (t["num"], t["num"], _label(_cut(t["title"])), _label(word)))
         by_class[state if state in by_class else "waiting"].append("t" + t["num"])
-        for e in _open_external(t):
-            externals.setdefault(e, "x%d" % (len(externals) + 1))
-    for what, xid in externals.items():
+        for key, what in _open_external(t):
+            externals.setdefault(key, ("x%d" % (len(externals) + 1), what))
+    for xid, what in externals.values():
         lines.append('  %s["%s<br/>external"]' % (xid, _label(_cut(what, 60))))
         by_class["external"].append(xid)
     for t in tickets:
         for b in t["blocked_by"]:
             if b in nums:
                 lines.append("  t%s --> t%s" % (b, t["num"]))
-        for e in _open_external(t):
-            lines.append("  %s -.-> t%s" % (externals[e], t["num"]))
+        for key, _ in _open_external(t):
+            lines.append("  %s -.-> t%s" % (externals[key][0], t["num"]))
     # No linkStyle and no %%{init}%% line: the edges keep mermaid's own colour, and the block
     # carries only what the spec names (removed in 0.29.1 while chasing a page that would not load).
     for name, style in CLASSES:

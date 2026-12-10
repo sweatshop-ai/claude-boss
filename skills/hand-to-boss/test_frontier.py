@@ -364,6 +364,43 @@ class FrontierCase(unittest.TestCase):
         self.assertEqual(t["blocked_by"], ["01"])
         self.assertEqual([e["what"] for e in t["external"]], ["the change, outside this track, later"])
 
+    def blockers_of(self, blocked):
+        for n in ("01", "02"):
+            self.put("%s-t.md" % n, ticket(n, "T", "None"))
+        self.put("09-t.md", ticket("09", "T", blocked))
+        code, out, err = self.run_json()
+        return code, (self.by_num(out)["09"] if out else None), err
+
+    def test_prose_after_a_parenthesis_is_not_swallowed(self):
+        code, _, err = self.blockers_of("01 (merged) and owner sign-off (pending)")
+        self.assertEqual(code, 2, err)
+
+    def test_a_blocker_after_the_checklist_is_still_read(self):
+        code, t, err = self.blockers_of("\n- 01\n- [x] draft prepared\n- External: legal approval\n- 02")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((t["blocked_by"], [e["what"] for e in t["external"]]), (["01", "02"], ["legal approval"]))
+
+    def test_a_wrapped_blocked_by_line_is_reported(self):
+        code, _, err = self.blockers_of("None\nThe owner's 2FA login.")
+        self.assertEqual(code, 2)
+        self.assertIn("09-t.md:6", err)
+
+    def test_and_before_a_word_with_a_digit_stays_in_the_title(self):
+        code, t, err = self.blockers_of("02: support OAuth and 2FA")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(t["blocked_by"], ["02"])
+
+    def test_a_comma_before_a_number_stays_in_the_external_text(self):
+        code, t, err = self.blockers_of("External q3: owner: approve the order, 2 signatures required")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((t["blocked_by"], t["external"][0]["what"]),
+                         ([], "approve the order, 2 signatures required"))
+
+    def test_an_external_id_without_a_digit_keeps_id_and_party(self):
+        code, t, err = self.blockers_of("External legal: owner: sign the order")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((t["external"][0]["id"], t["external"][0]["party"]), ("legal", "owner"))
+
     # -- the tracker's open blocker lines point at a ticket or a q id
 
     def run_tracker(self, body):
@@ -381,6 +418,14 @@ class FrontierCase(unittest.TestCase):
             "- old line [ladder id=efgh cleared=2026-09-18T10:53+02:00 ask=\"x\"]\n- none\n"
             "  - a note under a line\nPlain text.\n\n## Pending\n\n- anything\n")
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_pr_number_or_an_empty_cleared_is_no_reference(self):
+        self.put("12-t.md", ticket("12", "T", "None"))
+        r = self.run_tracker("## Open blockers\n\n- PR #12 awaits review\n"
+                             "- ask again [ladder id=abcd cleared= ask=\"x\"]\n+ plus bullet\n")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        for line in (3, 4, 5):
+            self.assertIn("track.md:%d:" % line, r.stderr)
 
     def test_a_line_naming_neither_is_reported_under_every_heading(self):
         self.put("01-t.md", ticket("01", "T", "None"))
@@ -595,6 +640,20 @@ class GitHubFrontier(unittest.TestCase):
         self.assertEqual(t["12"]["claimed_by"], "Ada")
         self.assertEqual(t["13"]["open_blockers"], ["11", "12"])
         self.assertEqual(t["14"]["state"], "done")
+
+    def test_an_issue_marked_for_a_person_is_not_ready(self):
+        api = dict(issue(11, "API"), body="**Status:** ready-for-human\n")
+        self.repo([api, issue(12, "UI", labels=["ready-for-human"])], {})
+        code, out, err = self.run_json()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(([t["state"] for t in out["tickets"]], out["ready"]), (["for-human"] * 2, []))
+
+    def test_tracker_lines_name_issue_numbers_as_github_has_them(self):
+        self.repo([issue(7, "A"), issue(1000, "B")], {})
+        (self.dir / "track.md").write_text("## Open blockers\n\n- #7 owner\n- #1000 owner\n")
+        r = subprocess.run([sys.executable, str(FRONTIER), "--tracker", str(self.dir / "track.md"), self.SRC],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_an_open_blocker_outside_the_map_is_external(self):
         other = {"number": 99, "title": "Infra", "state": "open",

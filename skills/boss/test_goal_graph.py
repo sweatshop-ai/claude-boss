@@ -111,6 +111,17 @@ class Form(GoalCase):
         self.assertIn("0 waiting, 1 on a person", got)
 
 
+    def test_two_named_blockers_with_one_text_are_two_nodes(self):
+        base = {"title": "T", "state": "waiting", "claimed_by": "", "blocked_by": []}
+        def ext(i):
+            return [{"id": i, "party": None, "what": "sign the order", "closed": False}]
+        got = goal_graph.diagram({"tickets": [dict(base, num="01", external=ext("q1")),
+                                              dict(base, num="02", external=ext("q2")),
+                                              dict(base, num="03", external=ext("03/x1")),
+                                              dict(base, num="04", external=ext("04/x1"))]})
+        self.assertEqual(sum(1 for ln in got if ln.startswith('  x') and '["' in ln), 3)
+
+
 class Activity(GoalCase):
     def setUp(self):
         super().setUp()

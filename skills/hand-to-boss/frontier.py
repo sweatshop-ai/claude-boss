@@ -68,9 +68,12 @@ LEADING_ID = re.compile(r"^\s*#?(\d{1,3}[a-z]?)\b(?![.:/-]\d)")
 ID = re.compile(r"^(\d+)([a-z]?)$")
 NO_BLOCKER = re.compile(r"(?i)^(none|nothing)(\s*\([^()]*\)|\s*[-—–:]\s*(it )?can start immediately)?\s*\.?$")
 CHECKBOX = re.compile(r"^- \[[ xX]\]")
-INLINE_ID = re.compile(r"^#?\d{1,3}[a-z]?(\s*\(.*\))?(\s*(:|—|–|-\s).*|\s*\.)?$")
+INLINE_ID = re.compile(r"^#?\d{1,3}[a-z]?(\s*\((?:[^()]|\([^()]*\))*\))*(\s*(:|—|–|-\s).*|\s*\.)?$")
 EXTERNAL = re.compile(r"(?i)^external\b")
-NAMED_EXTERNAL = re.compile(r"(?i)^external\s+([\w.-]*\d[\w.-]*)\s*:\s*(?:([^:]{1,40}):\s+)?(.*)$")
+# `External <id>: <party>: <what>`; without a party the id needs a digit, or `External a call: x` would have one
+NAMED_EXTERNAL = re.compile(r"(?i)^external\s+(?:([\w.-]+)\s*:\s*([^:]{1,40}):\s+|([\w.-]*\d[\w.-]*)\s*:\s*)(.*)$")
+TWO_DIGIT_ID = re.compile(r"^#?\d{2,3}[a-z]?\b(?![.:/-]\d)")      # ticket ids are written 05, a count is not
+CONTINUATION_END = re.compile(r"^([-*+]\s|\*\*|#|<!--|\||```)")
 CLOSED = re.compile(r"(?i)\s*\(closed(\s+\d{4}-\d\d-\d\d)?\)\s*\.?$")
 
 
@@ -109,13 +112,14 @@ def split_inline(value):
         if not bare:
             continue
         if sep == "," and merged and EXTERNAL.match(merged[-1]) and not (
-                EXTERNAL.match(bare) or LEADING_ID.match(bare) or NO_BLOCKER.match(bare)):
+                EXTERNAL.match(bare) or INLINE_ID.match(bare) or TWO_DIGIT_ID.match(bare)
+                or NO_BLOCKER.match(bare)):
             merged[-1] += sep + part.rstrip()       # a comma inside the External item's text; `;` still separates
         else:
             merged.append(bare)
     items = []
     for part in merged:
-        items += [part] if EXTERNAL.match(part) else re.split(r"\s+and\s+(?=#?\d)(?![^()]*\))", part)
+        items += [part] if EXTERNAL.match(part) else re.split(r"\s+and\s+(?=#?\d{1,3}[a-z]?\s*(?:$|[(:.—–]|-\s))(?![^()]*\))", part)
     return items
 
 
@@ -144,11 +148,18 @@ def parse(path):
                 # commas and all, since a title may carry one
                 items = [(i + 1, s, True) for s in split_inline(val)]
                 j = i + 1
+                # a wrapped line belongs to the field and cannot be read: reported, never dropped
+                while j < len(lines) and lines[j].strip() and not CONTINUATION_END.match(lines[j].strip()):
+                    items.append((j + 1, lines[j].strip(), None))
+                    j += 1
+                checklist = False       # the acceptance checklist may follow the field
                 while j < len(lines) and (lines[j].strip().startswith("- ") or not lines[j].strip()):
-                    if items and CHECKBOX.match(lines[j].strip()):
-                        break       # the acceptance checklist under the field
                     if lines[j].strip().startswith("- "):
-                        items.append((j + 1, lines[j].strip()[2:].strip(), False))
+                        item = lines[j].strip()[2:].strip()
+                        if items and CHECKBOX.match(lines[j].strip()):
+                            checklist = True
+                        elif not checklist or EXTERNAL.match(item) or INLINE_ID.match(item):
+                            items.append((j + 1, item, False))
                     elif items and j + 1 < len(lines) and not lines[j + 1].strip().startswith("- "):
                         break
                     j += 1
@@ -182,7 +193,7 @@ def external(item, num, count):
     item = CLOSED.sub("", item)
     m = NAMED_EXTERNAL.match(item)
     if m:
-        return {"id": m.group(1), "party": m.group(2), "what": m.group(3), "closed": closed}
+        return {"id": m.group(1) or m.group(3), "party": m.group(2), "what": m.group(4), "closed": closed}
     return {"id": "%s/x%d" % (num, count), "party": None,
             "what": re.sub(r"(?i)^external\s*:?\s*", "", item), "closed": closed}
 
@@ -193,7 +204,9 @@ def split_blockers(items, num):
     internal, outside, unread = [], [], []
     for line, item, inline in items:
         item = item.strip()
-        if EXTERNAL.match(item):
+        if inline is None:
+            unread.append((line, item))
+        elif EXTERNAL.match(item):
             outside.append(external(item, num, len(outside) + 1))
         elif NO_BLOCKER.match(item):
             continue
@@ -273,6 +286,7 @@ def gh_ticket(repo, issue, blockers, members):
         if url not in members:
             ident = "/".join(url.split("/")[-4:-2]) + "#" + url.rsplit("/", 1)[-1]
             outside.append({"id": ident, "party": None, "what": url, "closed": b.get("state") != "open"})
+    labels = [l.get("name", "") for l in issue.get("labels") or []]
     fields = {}
     for line in (issue.get("body") or "").splitlines():
         m = FIELD.match(line.strip())
@@ -282,7 +296,8 @@ def gh_ticket(repo, issue, blockers, members):
             "path": issue_url(repo, issue), "title": issue.get("title", ""),
             "party": fields.get("party"), "person": fields.get("person"),
             "last_update": (issue.get("updated_at") or "")[:10] or None,
-            "status": "done" if issue.get("state") == "closed" else "open",
+            "status": "done" if issue.get("state") == "closed" else "ready-for-human" if (
+                "ready-for-human" in labels or status_word(fields.get("status")) == "ready-for-human") else "open",
             "claimed_by": claimed, "blocked_raw": [], "blocked_by": internal,
             "external": outside}
 
@@ -344,8 +359,9 @@ def claim_github(repo, parent, num, name):
     return 0
 
 
-BLOCKER_LINE = re.compile(r"^([-*]|\d+\.)\s+(.*)$")
-TICKET_REF = re.compile(r"(?:^(?:\[[^\]]*\]\s*)?#?|\btickets?\s+#?|\b[a-z][\w-]*/|#)(\d{1,3}[a-z]?)\b(?![.:/-]\d)")
+BLOCKER_LINE = re.compile(r"^([-*+]|\d+[.)])\s+(.*)$")
+TICKET_REF = re.compile(r"(?:^(?:\[[^\]]*\]\s*)?#?|\btickets?\s+#?|\b[a-z][\w-]*/|#)(\d{1,6}[a-z]?)\b(?![.:/-]\d)")
+PR_REF = re.compile(r"(?i)\b(?:PRs?|pull requests?)\s*#?\d+")
 
 
 def check_tracker(path, nums):
@@ -355,13 +371,19 @@ def check_tracker(path, nums):
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError) as e:
         return ["%s: %s" % (path, e)]
-    errors = []
+    errors, nums = [], {tid(n) for n in nums}      # GitHub numbers are not zero-padded
     for i in tracker.blocker_indices(lines):
         m = BLOCKER_LINE.match(lines[i])
-        if not m or " cleared=" in lines[i] or NO_BLOCKER.match(m.group(2)):
+        if not m or NO_BLOCKER.match(m.group(2)):
+            continue
+        try:
+            marker = tracker.scan_marker(lines[i])
+        except tracker.MarkerError:
+            marker = None
+        if marker and marker[1].get("cleared"):
             continue
         text = m.group(2).split("[ladder ")[0].replace("**", "")
-        if re.search(r"\bq\d+\b", text) or any(tid(n) in nums for n in TICKET_REF.findall(text)):
+        if re.search(r"\bq\d+\b", text) or any(tid(n) in nums for n in TICKET_REF.findall(PR_REF.sub("", text))):
             continue
         errors.append("%s:%d: names no ticket and no q id: %s" % (path, i + 1, text.strip()[:80]))
     return errors
@@ -584,7 +606,7 @@ def main(argv):
         tracker_file = args[at + 1]
         del args[at:at + 2]
     if len(args) != 1:
-        print("usage: frontier.py [--json] <issues-dir> | claim <issues-dir> <NN> <name>", file=sys.stderr)
+        print("usage: frontier.py [--json] [--tracker <track.md>] <issues-dir> | claim <issues-dir> <NN> <name>", file=sys.stderr)
         return 1
     tickets, errors = load(args[0], tracker_file)
     for e in errors:

@@ -119,6 +119,10 @@ class OpenBlockers(unittest.TestCase):
         self.assertEqual(tracker.open_blockers(TRACKER),
                          ["one", "two", 'three [ladder id=ab12 ask="x"]', "from the second section"])
 
+    def test_a_heading_inside_a_fence_is_no_section(self):
+        text = "## Open blockers\n- real\n\n## Notes\n```\n## Open blockers\n- example\n```\n"
+        self.assertEqual(tracker.open_blockers(text), ["real"])
+
     def test_range_matches_the_lines(self):
         lines = TRACKER.splitlines(keepends=True)
         lo, hi = tracker.blockers_range(lines)
