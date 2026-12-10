@@ -314,19 +314,24 @@ def blocker_indices(lines: list[str]) -> list[int]:
     """The line indices of every `## Open blockers` body, in file order: a tracker
     may carry more than one. blockers_range, the first, is where a new line goes.
     Headings and lines inside a code fence are examples, never blockers."""
-    plain = [ln.rstrip("\r\n") for ln in lines]
-    heads = _headings("\n".join(plain))
+    text = "\n".join(ln.rstrip("\r\n") for ln in lines)
+    masked = objective._masked(text, "\0").split("\n")
+    heads = _headings(text)
     out = []
     for n, (i, head) in enumerate(heads):
         if not BLOCKERS_RE.match(head):
             continue
-        fence = None
+        fence, held = None, []                 # `held`: lines of a fence not yet closed
         for k in range(i + 1, _bounds(lines, heads, n)):
-            m = FENCE_RE.match(plain[k])
-            if m:
-                fence = None if fence == m.group(1) else (fence or m.group(1))
-            elif fence is None:
-                out.append(k)
+            seen = masked[k].replace("\0", "")
+            if "\0" in masked[k] and not seen.strip():
+                continue                       # wholly inside a sheaf comment
+            fence, marker = _fence_step(fence, seen)
+            if marker and fence is None:
+                held = []
+            elif not marker:
+                (out if fence is None else held).append(k)
+        out.extend(held)
     return out
 
 
@@ -536,20 +541,35 @@ KEPT = {
     "Decisions in force": "codex_blocker.py, which records and reads choices there",
     "Pending": "the boss when it picks the next dispatch",
 }
-FENCE_RE = re.compile(r"^\s*(```|~~~)")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+
+
+def _fence_step(fence: "str | None", line: str) -> "tuple[str | None, bool]":
+    """(the fence open after `line`, whether `line` opened or closed one). A fence closes
+    only on its own character, at least as long, with nothing after it."""
+    m = FENCE_RE.match(line)
+    if not m:
+        return fence, False
+    mark, rest = m.groups()
+    if fence is None:
+        # ```a``` on one line is inline code, not an opener
+        return (None, False) if mark[0] == "`" and "`" in rest else (mark, True)
+    if mark[0] == fence[0] and len(mark) >= len(fence) and not rest.strip():
+        return None, True
+    return fence, False
 
 
 def _headings(text: str) -> list[tuple[int, str]]:
     """(line index, heading without sheaf comments) of each `## ` line outside a
-    sheaf comment and outside a fenced code block."""
-    out, fence = [], None
+    sheaf comment and outside a fenced code block. A fence nobody closes hides nothing."""
+    out, hidden, fence = [], [], None
     for i, ln in enumerate(objective._masked(text).split("\n")):
-        m = FENCE_RE.match(ln)
-        if m:
-            fence = None if fence == m.group(1) else (fence or m.group(1))
-        elif fence is None and NEXT_H2_RE.match(ln):
-            out.append((i, ln.rstrip()))
-    return out
+        fence, marker = _fence_step(fence, ln)
+        if marker and fence is None:
+            hidden = []
+        elif not marker and NEXT_H2_RE.match(ln):
+            (out if fence is None else hidden).append((i, ln.rstrip()))
+    return sorted(out + hidden)
 
 
 def _bounds(lines: list[str], heads: list[tuple[int, str]], n: int) -> int:

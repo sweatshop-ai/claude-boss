@@ -127,6 +127,17 @@ class OpenBlockers(unittest.TestCase):
         text = ("## Notes\n```\n## Open blockers\n- example\n```\n\n## Open blockers\n- real\n```\n- fake\n```\n")
         self.assertEqual(tracker.open_blockers(text), ["real"])
 
+    def test_a_fence_closes_only_on_its_own_length_and_hides_nothing_unclosed(self):
+        four = "## Open blockers\n````\n```\n````\n- real\n"
+        self.assertEqual(tracker.open_blockers(four), ["real"])
+        self.assertEqual(tracker.open_blockers("## Open blockers\n```\n- real\n"), ["real"])
+        self.assertEqual(tracker.open_blockers("## Open blockers\n```\n``` x\n- example\n```\n- real\n"), ["real"])
+
+    def test_a_sheaf_comment_is_no_blocker_and_opens_no_fence(self):
+        text = "## Open blockers\n<!-- sheaf-comment a\n- hidden\n```\n-->\n- real\n"
+        self.assertEqual(tracker.open_blockers(text), ["real"])
+
+    def test_range_matches_the_lines(self):
         lines = TRACKER.splitlines(keepends=True)
         lo, hi = tracker.blockers_range(lines)
         first = "".join(lines[lo:hi]).splitlines()

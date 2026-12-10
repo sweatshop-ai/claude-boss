@@ -129,6 +129,8 @@ class Form(GoalCase):
             dict(base, num="02", external=[{"id": "02/x1", "party": None, "what": "legal", "closed": False}])]})
         self.assertEqual(sum(1 for ln in got if ln.startswith('  x') and '["' in ln), 2)
 
+
+class Activity(GoalCase):
     def setUp(self):
         super().setUp()
         goal_graph._FEED.clear()

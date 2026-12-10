@@ -156,16 +156,17 @@ def parse(path):
                 while j < len(lines) and (lines[j].strip().startswith("- ") or not lines[j].strip()
                                           or lines[j][:1].isspace()):
                     if lines[j].strip() and not lines[j].strip().startswith("- "):
-                        if items and not checklist:        # a wrapped bullet: reported, the list goes on
+                        if FIELD.match(lines[j].strip()):
+                            break                          # an indented field: the outer loop reads it
+                        if not checklist:                  # a wrapped bullet: reported, the list goes on
                             items.append((j + 1, lines[j].strip(), None))
                     elif lines[j].strip():
                         item = lines[j].strip()[2:].strip()
                         if items and CHECKBOX.match(lines[j].strip()):
                             checklist = True
-                        elif not checklist or EXTERNAL.match(item) or INLINE_ID.match(item) or TWO_DIGIT_ID.match(item):
+                        elif not checklist or EXTERNAL.match(item) or INLINE_ID.match(item) or TWO_DIGIT_ID.match(item) \
+                                or item.startswith("#"):
                             items.append((j + 1, item, False))
-                    elif items and j + 1 < len(lines) and not lines[j + 1].strip().startswith("- "):
-                        break
                     j += 1
                 t["blocked_raw"] = items
                 i = j
@@ -365,7 +366,7 @@ def claim_github(repo, parent, num, name):
 
 BLOCKER_LINE = re.compile(r"^([-*+]|\d+[.)])\s+(.*)$")
 TICKET_REF = re.compile(r"(?:^(?:\[[^\]]*\]\s*)?#?|\btickets?\s+#?|\b[a-z][\w-]*/|#)(\d{1,6}[a-z]?)\b(?![.:/-]\d)")
-PR_REF = re.compile(r"(?i)https?://\S*/pull/\d+\S*|\b(?:PRs?|pull requests?)\s*#?\d+")
+PR_REF = re.compile(r"(?i)\[[^\]]*\]\([^)\s]*/pull/\d+[^)]*\)|https?://\S*/pull/\d+\S*|\b(?:PRs?|pull requests?)\s*#?\d+")
 
 
 def check_tracker(path, nums):
