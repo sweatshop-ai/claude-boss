@@ -103,7 +103,7 @@ def check(repo, source, found, fetch=False, deadline=None):
                 return None
             m = re.search(r"^\*\*Status:\*\*[ \t]*(\S*)", body, re.M)
             status = m.group(1).strip("`.,;*_").lower() if m else ""
-            if status != "done":
+            if status not in ("done", "resolved"):   # resolved: a wayfinder decision ticket, as frontier.py
                 why.append("Status is `%s`" % status)
             open_boxes = len(re.findall(r"^\s*[-*] \[ \]", body, re.M))
             if open_boxes:

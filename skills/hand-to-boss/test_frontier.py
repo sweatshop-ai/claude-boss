@@ -210,6 +210,17 @@ class FrontierCase(unittest.TestCase):
         self.assertEqual(t["03"]["state"], "done")
         self.assertEqual(out["ready"], ["02"])
 
+    def test_a_resolved_decision_ticket_is_done(self):
+        # wayfinder writes `Status: resolved` on its decision tickets
+        self.put("01-a.md", ticket("01", "A", "None", status="resolved"))
+        self.put("02-b.md", ticket("02", "B", "None", status="**Resolved** (decision)"))
+        self.put("03-c.md", ticket("03", "C", "\n- 01: A\n- 02: B"))
+        self.put("04-d.md", ticket("04", "D", "None", status="unresolved"))
+        code, out, _ = self.run_json()
+        t = self.by_num(out)
+        self.assertEqual((t["01"]["state"], t["02"]["state"]), ("done", "done"))
+        self.assertEqual(out["ready"], ["03", "04"])
+
     # -- the claim is written once, and a second claim is refused (review item 6)
 
     def claim(self, num, name):
