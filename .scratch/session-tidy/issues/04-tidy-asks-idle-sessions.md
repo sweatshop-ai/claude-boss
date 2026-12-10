@@ -38,3 +38,5 @@ its answer is recorded here when it resolves.
   - **Gmail draft only the owner sends:** a follow-up with `party: thierry`, `next: Send the draft to <who> in Gmail`, `links:` the `authuser=` link from `open-gmail-draft.py --print`.
   - **Paste:** stays in FleetView, nothing written; a step that goes with it is a follow-up naming the Paste's title.
   - **When:** a condition naming a work item becomes `blocked_by:`; a date goes into the step text; "no date" adds nothing.
+
+- 2026-12-10: `~/.claude/NEXT.md` is live as an explicit next_md source in work.toml (one-whats-next/13)
