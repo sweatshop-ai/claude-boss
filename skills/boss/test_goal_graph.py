@@ -99,6 +99,17 @@ class Form(GoalCase):
         self.assertIn("…", label)
         self.assertTrue(label.endswith("<br/>Farid"))
 
+    def test_external_objects_open_ones_drawn_and_people_counted(self):
+        ticket = {"num": "01", "title": "T", "state": "for-human", "claimed_by": "", "blocked_by": [],
+                  "external": [{"id": "q1", "party": None, "what": "an open one", "closed": False},
+                               {"id": "q2", "party": None, "what": "a shut one", "closed": True},
+                               "a cached bare string"]}
+        got = "\n".join(goal_graph.block({"tickets": [ticket]}, NOW))
+        self.assertIn("an open one", got)
+        self.assertIn("a cached bare string", got)
+        self.assertNotIn("a shut one", got)
+        self.assertIn("0 waiting, 1 on a person", got)
+
 
 class Activity(GoalCase):
     def setUp(self):

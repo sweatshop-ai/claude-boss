@@ -146,6 +146,13 @@ def _second_line(t, signs):
     return "%s %s" % (sign, t["state"]) if sign else t["state"]
 
 
+def _open_external(t):
+    """What each open external blocker of a ticket says. A GitHub frontier cached by an
+    older frontier.py holds the bare text."""
+    return [e["what"] if isinstance(e, dict) else e
+            for e in t["external"] if not (isinstance(e, dict) and e["closed"])]
+
+
 def diagram(out, signs=None):
     """The mermaid block for one `frontier.py --json` output, as lines. `signs` is
     `activity`'s answer."""
@@ -159,7 +166,7 @@ def diagram(out, signs=None):
         word = _second_line(t, signs or {})
         lines.append('  t%s["%s · %s<br/>%s"]' % (t["num"], t["num"], _label(_cut(t["title"])), _label(word)))
         by_class[state if state in by_class else "waiting"].append("t" + t["num"])
-        for e in t["external"]:
+        for e in _open_external(t):
             externals.setdefault(e, "x%d" % (len(externals) + 1))
     for what, xid in externals.items():
         lines.append('  %s["%s<br/>external"]' % (xid, _label(_cut(what, 60))))
@@ -168,7 +175,7 @@ def diagram(out, signs=None):
         for b in t["blocked_by"]:
             if b in nums:
                 lines.append("  t%s --> t%s" % (b, t["num"]))
-        for e in t["external"]:
+        for e in _open_external(t):
             lines.append("  %s -.-> t%s" % (externals[e], t["num"]))
     # No linkStyle and no %%{init}%% line: the edges keep mermaid's own colour, and the block
     # carries only what the spec names (removed in 0.29.1 while chasing a page that would not load).
@@ -183,8 +190,9 @@ def diagram(out, signs=None):
 
 def summary(out, now):
     count = lambda s: sum(1 for t in out["tickets"] if t["state"] == s)
-    return "%d tickets: %d done, %d in progress, %d ready, %d waiting · read %s" % (
-        len(out["tickets"]), count("done"), count("claimed"), count("ready"), count("waiting"),
+    human = ", %d on a person" % count("for-human") if count("for-human") else ""
+    return "%d tickets: %d done, %d in progress, %d ready, %d waiting%s · read %s" % (
+        len(out["tickets"]), count("done"), count("claimed"), count("ready"), count("waiting"), human,
         time.strftime("%H:%M", time.localtime(now)))
 
 

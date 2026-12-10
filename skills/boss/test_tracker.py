@@ -110,19 +110,20 @@ TRACKER = """# PM Tracker — t
 - d
 
 ## Open blockers
-- a second section is not read
+- from the second section
 """
 
 
 class OpenBlockers(unittest.TestCase):
-    def test_only_the_first_section_is_read(self):
+    def test_only_blockers_sections_are_read(self):
         self.assertEqual(tracker.open_blockers(TRACKER),
-                         ["one", "two", 'three [ladder id=ab12 ask="x"]'])
+                         ["one", "two", 'three [ladder id=ab12 ask="x"]', "from the second section"])
 
     def test_range_matches_the_lines(self):
         lines = TRACKER.splitlines(keepends=True)
         lo, hi = tracker.blockers_range(lines)
-        self.assertEqual("".join(lines[lo:hi]).splitlines(), tracker.blocker_lines(TRACKER))
+        first = "".join(lines[lo:hi]).splitlines()
+        self.assertEqual(tracker.blocker_lines(TRACKER)[:len(first)], first)
         self.assertEqual(lines[hi], "## Decisions in force\n")
 
     def test_no_section(self):
@@ -135,7 +136,7 @@ class OpenBlockers(unittest.TestCase):
     def test_insert_goes_before_the_trailing_blank(self):
         out = tracker.insert_in_section(TRACKER, tracker.BLOCKERS, "- four")
         self.assertIn('ask="x"]\n- four\n\n## Decisions in force', out)
-        self.assertEqual(tracker.open_blockers(out)[-1], "four")
+        self.assertEqual(tracker.open_blockers(out)[-2], "four")   # last of the first section
 
     def test_insert_creates_a_missing_section(self):
         out = tracker.insert_in_section("# T\n", tracker.BLOCKERS, "- two")
@@ -144,13 +145,18 @@ class OpenBlockers(unittest.TestCase):
     def test_the_lock_is_a_dot_sibling(self):
         self.assertEqual(tracker.lock_path(Path("/x/pm/demo.md")), Path("/x/pm/.demo.md.lock"))
 
+    def test_every_open_blockers_heading_is_read(self):
+        text = ("## Open blockers\n- one\n## Roster\n- not this\n## Open blockers (second list)\n- two\n"
+                "## Open blockers: third\n- three\n")
+        self.assertEqual(tracker.open_blockers(text), ["one", "two", "three"])
+        self.assertEqual(tracker.blockers_range(text.split("\n")), (1, 2))
+
+
 
 
 LINE = ('- ship it [ladder id=ab12 t0=2026-09-18T10:53+02:00 last=0 '
         'next=2026-09-18T10:58+02:00 pane=20:0.2 ask="put the u2 file on lab-0"]')
 WHEN = datetime(2026, 9, 18, 12, 7, 31, tzinfo=TZ)
-
-
 class SetAsk(unittest.TestCase):
     def test_only_the_ask_value_changes(self):
         out = tracker.set_ask(LINE, "Codex down; owner chose wait")

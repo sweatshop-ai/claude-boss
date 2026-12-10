@@ -24,8 +24,9 @@ what they wrote with this module, so the two cannot drift apart unnoticed.
     render_marker(id, t0, nxt)  the token scan_marker reads back
     marker_tag(id)              the text that finds one marker by id
     rewrite(raw, last, nxt)     last= and next= updated, the rest byte for byte
-    blockers_range(lines)       the Open blockers body, as line indices
-    blocker_lines(text)         the same, as lines
+    blockers_range(lines)       the first Open blockers body, as line indices
+    blocker_indices(lines)      the line indices of every Open blockers body
+    blocker_lines(text)         those lines
     open_blockers(text)         its bulleted entries
     insert_in_section(body, title, line)
     mark_cleared(raw, when)     the line with cleared= before ask=
@@ -309,11 +310,22 @@ def blockers_range(lines: list[str]) -> tuple[int, int]:
     return (start, len(lines)) if start is not None else (0, 0)
 
 
+def blocker_indices(lines: list[str]) -> list[int]:
+    """The line indices of every `## Open blockers` body, in file order: a tracker
+    may carry more than one. blockers_range, the first, is where a new line goes."""
+    out, inside = [], False
+    for i, line in enumerate(lines):
+        if NEXT_H2_RE.match(line):
+            inside = bool(BLOCKERS_RE.match(line))
+        elif inside:
+            out.append(i)
+    return out
+
+
 def blocker_lines(text: str) -> list[str]:
-    """The raw lines of the Open blockers body, without their line ends."""
+    """The raw lines of every Open blockers body, without their line ends."""
     lines = text.splitlines()
-    lo, hi = blockers_range(lines)
-    return lines[lo:hi]
+    return [lines[i] for i in blocker_indices(lines)]
 
 
 def open_blockers(text: str) -> list[str]:
