@@ -229,14 +229,14 @@ class FrontierCase(unittest.TestCase):
         return ticket(num, "T", "None").replace("**Status:**", extra + "\n\n**Status:**")
 
     def test_party_and_person_are_read_or_defaulted(self):
-        self.put("01-a.md", self.fields("01", "**Party:** thierry\n\n**Person:** Ann Example"))
+        self.put("01-a.md", self.fields("01", "**Party:** owner\n\n**Person:** Ann Example"))
         self.put("02-b.md", ticket("02", "B", "None"))
         self.put("03-c.md", ticket("03", "C", "None", status="in-progress", claimed="Mei 2026-09-29 10:00"))
         self.put("04-d.md", ticket("04", "D", "None", status="waiting"))
         code, out, err = self.run_json()
         self.assertEqual(code, 0, err)
         t = self.by_num(out)
-        self.assertEqual([t[n]["party"] for n in ("01", "02", "03", "04")], ["thierry", "agent", "agent", None])
+        self.assertEqual([t[n]["party"] for n in ("01", "02", "03", "04")], ["owner", "agent", "agent", None])
         self.assertEqual([t["01"]["person"], t["02"]["person"]], ["Ann Example", None])
 
     def test_a_human_ticket_is_not_ready_for_agents(self):
