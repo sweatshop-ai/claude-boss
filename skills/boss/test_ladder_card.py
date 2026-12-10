@@ -92,6 +92,11 @@ class LadderCardCase(unittest.TestCase):
         posts, _ = self._run()
         self.assertEqual(len(posts), 1)
 
+    def test_a_marker_under_a_second_heading_gets_its_rung(self):
+        (self.pm / "maple.md").write_text("## Open blockers\n\n## Roster\n\n## Open blockers (more)\n" + LINE)
+        posts, _ = self._run()
+        self.assertEqual(len(posts), 1)
+
     def test_cards_are_read_from_the_ladders_own_directory(self):
         other = self.cfg / "elsewhere"
         shutil.copytree(self.pm, other, ignore=shutil.ignore_patterns("questions"))

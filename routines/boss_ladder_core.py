@@ -58,7 +58,7 @@ from policy import STOP_MIN, next_rung, rung_for  # noqa: E402,F401
 # The marker, the Open blockers section and the lock live in skills/boss/tracker.py,
 # the objective's status in skills/boss/objective.py; boss-pulse reads both too.
 from objective import is_open  # noqa: E402
-from tracker import (PLACEHOLDER, MarkerError, blockers_range,  # noqa: E402,F401
+from tracker import (PLACEHOLDER, MarkerError, blocker_indices, blockers_range,  # noqa: E402,F401
                      lock_path, parse_ts, rewrite, scan_marker, validate)
 
 
@@ -165,7 +165,6 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
     stat = path.stat()
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
     changed = False
-    lo, hi = blockers_range(lines)
     # Cards the owner has answered and nobody has read: the blocker is decided, the boss's
     # `boss-ask --wait` only has not read it yet. boss-pulse posts nothing for these either.
     def answered_card(line: str) -> bool:
@@ -173,7 +172,7 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
         # while an earlier rung is posting, and BOSS_LADDER_PM may point away from the config dir.
         return any(st == "answered" and park.names_question(line, i)
                    for i, st in ask.cards(track, pm=PM_DIR).items())
-    for n in range(lo, hi):
+    for n in blocker_indices(lines):
         line = lines[n]
         try:
             found = scan_marker(line)
