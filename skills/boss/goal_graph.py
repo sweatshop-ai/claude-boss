@@ -153,10 +153,10 @@ def _open_external(t):
     out = []
     for e in t["external"]:
         if not isinstance(e, dict):
-            out.append((e, e))
+            out.append((("what", e), e))
         elif not e["closed"]:
             made_up = "/x" in e["id"]          # `<ticket>/x<n>`, given by frontier.py
-            out.append((e["what"] if made_up else e["id"], e["what"]))
+            out.append((("what", e["what"]) if made_up else ("id", e["id"]), e["what"]))
     return out
 
 

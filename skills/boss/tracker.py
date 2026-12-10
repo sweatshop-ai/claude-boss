@@ -313,13 +313,20 @@ def blockers_range(lines: list[str]) -> tuple[int, int]:
 def blocker_indices(lines: list[str]) -> list[int]:
     """The line indices of every `## Open blockers` body, in file order: a tracker
     may carry more than one. blockers_range, the first, is where a new line goes.
-    A later heading counts only outside a code fence and a sheaf comment."""
-    lo, hi = blockers_range(lines)
-    out = list(range(lo, hi))
-    heads = _headings("\n".join(ln.rstrip("\r\n") for ln in lines))
+    Headings and lines inside a code fence are examples, never blockers."""
+    plain = [ln.rstrip("\r\n") for ln in lines]
+    heads = _headings("\n".join(plain))
+    out = []
     for n, (i, head) in enumerate(heads):
-        if i >= hi and BLOCKERS_RE.match(head):
-            out.extend(range(i + 1, _bounds(lines, heads, n)))
+        if not BLOCKERS_RE.match(head):
+            continue
+        fence = None
+        for k in range(i + 1, _bounds(lines, heads, n)):
+            m = FENCE_RE.match(plain[k])
+            if m:
+                fence = None if fence == m.group(1) else (fence or m.group(1))
+            elif fence is None:
+                out.append(k)
     return out
 
 

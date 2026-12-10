@@ -380,7 +380,35 @@ class FrontierCase(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual((t["blocked_by"], [e["what"] for e in t["external"]]), (["01", "02"], ["legal approval"]))
 
-    def test_a_wrapped_blocked_by_line_is_reported(self):
+    def test_a_bullet_after_a_wrapped_bullet_is_still_read(self):
+        code, _, err = self.blockers_of("\n- 01\n  more words\n- External: legal approval")
+        self.assertEqual(code, 2)
+        self.assertIn("more words", err)
+
+    def test_a_numbered_bullet_after_the_checklist_is_still_read(self):
+        code, t, err = self.blockers_of("\n- 01\n- [x] done\n- 02 finish the rollout")
+        self.assertTrue(code == 2 or "02" in t["blocked_by"], err)
+
+    def test_a_wrapped_line_starting_with_a_hash_number_is_reported(self):
+        code, _, err = self.blockers_of("01\n#02")
+        self.assertEqual(code, 2, err)
+
+    def test_every_and_between_ids_splits(self):
+        code, t, err = self.blockers_of("01: deploy and 02 and 03")
+        self.assertTrue(code == 2 or t["blocked_by"] == ["01", "02", "03"], err)
+
+    def test_a_version_number_after_and_stays_in_the_title(self):
+        code, t, err = self.blockers_of("02: support versions 1.0 and 2.0")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(t["blocked_by"], ["02"])
+
+    def test_a_pr_url_is_no_ticket_reference(self):
+        self.put("12-t.md", ticket("12", "T", "None"))
+        self.put("track.md", "## Open blockers\n\n- PR https://example.test/o/r/pull/12 awaits review\n")
+        r = subprocess.run([sys.executable, str(FRONTIER), "--tracker", str(self.dir / "track.md"), str(self.dir)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stderr)
+
         code, _, err = self.blockers_of("None\nThe owner's 2FA login.")
         self.assertEqual(code, 2)
         self.assertIn("09-t.md:6", err)

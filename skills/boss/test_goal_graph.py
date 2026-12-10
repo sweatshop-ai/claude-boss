@@ -122,7 +122,13 @@ class Form(GoalCase):
         self.assertEqual(sum(1 for ln in got if ln.startswith('  x') and '["' in ln), 3)
 
 
-class Activity(GoalCase):
+    def test_an_id_and_a_text_that_spell_alike_stay_two_nodes(self):
+        base = {"title": "T", "state": "waiting", "claimed_by": "", "blocked_by": []}
+        got = goal_graph.diagram({"tickets": [
+            dict(base, num="01", external=[{"id": "legal", "party": None, "what": "sign", "closed": False}]),
+            dict(base, num="02", external=[{"id": "02/x1", "party": None, "what": "legal", "closed": False}])]})
+        self.assertEqual(sum(1 for ln in got if ln.startswith('  x') and '["' in ln), 2)
+
     def setUp(self):
         super().setUp()
         goal_graph._FEED.clear()

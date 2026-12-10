@@ -73,7 +73,7 @@ EXTERNAL = re.compile(r"(?i)^external\b")
 # `External <id>: <party>: <what>`; without a party the id needs a digit, or `External a call: x` would have one
 NAMED_EXTERNAL = re.compile(r"(?i)^external\s+(?:([\w.-]+)\s*:\s*([^:]{1,40}):\s+|([\w.-]*\d[\w.-]*)\s*:\s*)(.*)$")
 TWO_DIGIT_ID = re.compile(r"^#?\d{2,3}[a-z]?\b(?![.:/-]\d)")      # ticket ids are written 05, a count is not
-CONTINUATION_END = re.compile(r"^([-*+]\s|\*\*|#|<!--|\||```)")
+CONTINUATION_END = re.compile(r"^([-*+]\s|\*\*|#+(\s|$)|<!--|\||```)")
 CLOSED = re.compile(r"(?i)\s*\(closed(\s+\d{4}-\d\d-\d\d)?\)\s*\.?$")
 
 
@@ -119,7 +119,7 @@ def split_inline(value):
             merged.append(bare)
     items = []
     for part in merged:
-        items += [part] if EXTERNAL.match(part) else re.split(r"\s+and\s+(?=#?\d{1,3}[a-z]?\s*(?:$|[(:.—–]|-\s))(?![^()]*\))", part)
+        items += [part] if EXTERNAL.match(part) else re.split(r"\s+and\s+(?=#?\d{1,3}[a-z]?\s*(?:$|[(:—–&]|\.(?!\d)|-\s|and\b))(?![^()]*\))", part)
     return items
 
 
@@ -153,12 +153,16 @@ def parse(path):
                     items.append((j + 1, lines[j].strip(), None))
                     j += 1
                 checklist = False       # the acceptance checklist may follow the field
-                while j < len(lines) and (lines[j].strip().startswith("- ") or not lines[j].strip()):
-                    if lines[j].strip().startswith("- "):
+                while j < len(lines) and (lines[j].strip().startswith("- ") or not lines[j].strip()
+                                          or lines[j][:1].isspace()):
+                    if lines[j].strip() and not lines[j].strip().startswith("- "):
+                        if items and not checklist:        # a wrapped bullet: reported, the list goes on
+                            items.append((j + 1, lines[j].strip(), None))
+                    elif lines[j].strip():
                         item = lines[j].strip()[2:].strip()
                         if items and CHECKBOX.match(lines[j].strip()):
                             checklist = True
-                        elif not checklist or EXTERNAL.match(item) or INLINE_ID.match(item):
+                        elif not checklist or EXTERNAL.match(item) or INLINE_ID.match(item) or TWO_DIGIT_ID.match(item):
                             items.append((j + 1, item, False))
                     elif items and j + 1 < len(lines) and not lines[j + 1].strip().startswith("- "):
                         break
@@ -361,7 +365,7 @@ def claim_github(repo, parent, num, name):
 
 BLOCKER_LINE = re.compile(r"^([-*+]|\d+[.)])\s+(.*)$")
 TICKET_REF = re.compile(r"(?:^(?:\[[^\]]*\]\s*)?#?|\btickets?\s+#?|\b[a-z][\w-]*/|#)(\d{1,6}[a-z]?)\b(?![.:/-]\d)")
-PR_REF = re.compile(r"(?i)\b(?:PRs?|pull requests?)\s*#?\d+")
+PR_REF = re.compile(r"(?i)https?://\S*/pull/\d+\S*|\b(?:PRs?|pull requests?)\s*#?\d+")
 
 
 def check_tracker(path, nums):

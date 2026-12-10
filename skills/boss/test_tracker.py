@@ -123,7 +123,10 @@ class OpenBlockers(unittest.TestCase):
         text = "## Open blockers\n- real\n\n## Notes\n```\n## Open blockers\n- example\n```\n"
         self.assertEqual(tracker.open_blockers(text), ["real"])
 
-    def test_range_matches_the_lines(self):
+    def test_fenced_examples_are_never_blockers(self):
+        text = ("## Notes\n```\n## Open blockers\n- example\n```\n\n## Open blockers\n- real\n```\n- fake\n```\n")
+        self.assertEqual(tracker.open_blockers(text), ["real"])
+
         lines = TRACKER.splitlines(keepends=True)
         lo, hi = tracker.blockers_range(lines)
         first = "".join(lines[lo:hi]).splitlines()
