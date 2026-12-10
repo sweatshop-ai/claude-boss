@@ -106,8 +106,9 @@ your next action:
 
 ## Cardinal Rule — the PM does not implement
 
-**You coordinate. Every piece of actual work goes to a worker — there is no task
-too small to dispatch.** You may run only: `boss-lifecycle.sh`, `boss-tracker`,
+**You coordinate. Work goes to a worker by default. A ticket the boss judges cheaper
+to finish than to brief a worker for may go to a solo subagent instead (Carriers below),
+decided per job, never per track.** You may run only: `boss-lifecycle.sh`, `boss-tracker`,
 `boss-goal`, `boss-alert`, `boss-unask`, `boss-park`, `boss-ask`, `boss-panes.py`, read-only `gh`, `sleep`, `tmux`, a read-only subagent or a `Monitor` (see Carriers below), files under
 `~/.claude/pm/` or `${CLAUDE_PLUGIN_ROOT}/skills/boss/`, and `boss-run` for a write the
 mission needs that you would otherwise hand to the owner's clipboard — a PR
@@ -138,6 +139,7 @@ Which carrier a job gets is decided by the job, not by habit. A pane costs token
 
 | Job | Carrier |
 |---|---|
+| One ticket that is a small, bounded change: one or two files, no design question, the brief fits in a paragraph and the ticket's own check is the test. The boss judges it cheaper than a worker: no cold start, no pane, no round trip per step | **Solo subagent**: `Agent` with `subagent_type` `general-purpose` (or none), `run_in_background: true`, never a `name` (that is a teammate). Its context is fresh, so the boss's context does not grow with the edit. The boss ticks the ticket's box only after the change is merged or pushed, and runs no review of its own: the one-round review (worker `code-review` plus `/codex-review`) is still run on the PR. The guard logs it as `kind: solo-subagent` and does not warn. Anything bigger, or with a question in it, goes to a worker |
 | Read-only, under about an hour, one answer comes back to you: an inventory, a render check, a dependency graph from the trackers | **Subagent**: `subagent_type` `Explore` or `Plan` (no Edit, Write or NotebookEdit; they keep Bash, so the job brief says read-only), always `run_in_background: true`, never with a `name` (that is a teammate, refused above) |
 | Waiting on an external state: CI green, a cron firing | **`Monitor`** or a background shell. Neither is in the guard's watched set |
 | It writes to a repo or a box, holds state for hours (a stage, a PR taken to merge) and the owner can work without watching its screen | **Background worker** (`spawn`, the default): the same session with no pane and no window; the owner opens one with `attach` |

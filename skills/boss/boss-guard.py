@@ -275,6 +275,15 @@ def is_read_only_subagent(ti):
     return ti.get("subagent_type") in READ_ONLY_AGENTS and not starts_teammate(ti)
 
 
+def is_solo_subagent(ti):
+    """True for a background general-purpose subagent that is not a teammate: the boss handing one
+    small ticket to a fresh context of its own, so the boss's context does not grow with the work.
+    It may write, so the subagent's own calls are still logged (`subagent-call`); the call itself
+    is not warned. A foreground call or any other type keeps the warning."""
+    return (ti.get("subagent_type") in (None, "", "general-purpose")
+            and bool(ti.get("run_in_background")) and not starts_teammate(ti))
+
+
 def ordinal(n):
     if 10 <= n % 100 <= 20:
         suffix = "th"
@@ -475,7 +484,8 @@ def main():
     # A subagent's own calls arrive with the boss's session_id plus an agent_id. The warning would reach the
     # subagent, not the boss, and each call would spend the boss's count.
     kind = ("subagent-call" if payload.get("agent_id")
-            else "read-only-subagent" if tool == "Agent" and is_read_only_subagent(ti) else None)
+            else "read-only-subagent" if tool == "Agent" and is_read_only_subagent(ti)
+            else "solo-subagent" if tool == "Agent" and is_solo_subagent(ti) else None)
     try:
         boss_store.markers_dir().mkdir(parents=True, exist_ok=True)
         with (boss_store.pm_dir() / "boss-guard.log").open("a", encoding="utf-8") as fh:
