@@ -88,11 +88,11 @@ class FrontierCase(unittest.TestCase):
         self.assertEqual(self.by_num(out)["01"]["claimed_by"], "Mei 2026-09-29 10:00")
 
     def test_placeholder_claimant_counts_as_unclaimed(self):
-        for i, word in enumerate(["none", "None", "NOBODY", "nobody", "-", ""], 1):
+        for i, word in enumerate(["none", "None", "NOBODY", "nobody", "unclaimed", "Unclaimed", "-", ""], 1):
             self.put("%02d-t.md" % i, ticket("%02d" % i, "T", "None", claimed=word or None) if word
                      else ticket("%02d" % i, "T", "None").replace("**Status:**", "**Claimed by:**\n\n**Status:**"))
         code, out, _ = self.run_json()
-        self.assertEqual(out["ready"], ["01", "02", "03", "04", "05", "06"])
+        self.assertEqual(out["ready"], ["%02d" % i for i in range(1, 9)])
         for t in out["tickets"]:
             self.assertEqual(t["state"], "ready")
             self.assertEqual(t["claimed_by"], "")

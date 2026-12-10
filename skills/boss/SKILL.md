@@ -1,6 +1,6 @@
 ---
 name: boss
-description: Use on "be the boss", "you're /boss", "dispatch this", worker status or task-board report, wrap-up — coordinate worker sessions, delegate all work.
+description: Use on "be the boss", "you're /boss", "dispatch this", worker status or task-board report, wrap-up — coordinate worker sessions, delegate work, finish a small ticket through a solo subagent.
 user_invocable: true
 argument-hint: "status | dispatch <task> [worker] | report | monitor | wrap-up"
 ---
@@ -106,9 +106,10 @@ your next action:
 
 ## Cardinal Rule — the PM does not implement
 
-**You coordinate. Every piece of actual work goes to a worker — there is no task
-too small to dispatch.** You may run only: `boss-lifecycle.sh`, `boss-tracker`,
-`boss-goal`, `boss-alert`, `boss-unask`, `boss-park`, `boss-ask`, `boss-panes.py`, read-only `gh`, `sleep`, `tmux`, a read-only subagent or a `Monitor` (see Carriers below), files under
+**You coordinate. Work goes to a worker by default. A ticket the boss judges cheaper
+to finish than to brief a worker for may go to a solo subagent instead (Carriers below),
+decided per job, never per track.** You may run only: `boss-lifecycle.sh`, `boss-tracker`,
+`boss-goal`, `boss-alert`, `boss-unask`, `boss-park`, `boss-ask`, `boss-panes.py`, read-only `gh`, `sleep`, `tmux`, a read-only subagent, a solo subagent or a `Monitor` (see Carriers below), files under
 `~/.claude/pm/` or `${CLAUDE_PLUGIN_ROOT}/skills/boss/`, and `boss-run` for a write the
 mission needs that you would otherwise hand to the owner's clipboard — a PR
 comment, a PR creation, a file outside `pm/`, a dev restart. `boss-run` asks
@@ -138,6 +139,7 @@ Which carrier a job gets is decided by the job, not by habit. A pane costs token
 
 | Job | Carrier |
 |---|---|
+| One ticket that is a small, bounded change: one or two files, no design question, the brief fits in a paragraph and the ticket's own check is the test. The boss judges it cheaper than a worker: no cold start, no pane, no round trip per step | **Solo subagent**: `Agent` with `subagent_type` `general-purpose` (or none), `run_in_background: true`, `isolation: "worktree"` (it branches and commits, and must not move a checkout other sessions share), never a `name` (that is a teammate). Its context is fresh, so the boss's context does not grow with the edit. The change ends at an open PR; the solo subagent does not review its own work. The one-round review (worker `code-review` plus `/codex-review`) is a worker's round, dispatched by the boss as for any ticket, so no solo PR merges unreviewed. The ticket is done only once the PR has merged, and its claim stays until then. Before the subagent starts, the boss claims the ticket under a solo name: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/hand-to-boss/frontier.py claim <issues-dir> <NN> solo-<name>`. A claimed ticket is not READY, so the pulse asks for no worker for it. When the subagent reports, the boss dispatches the review round. On failure the boss deletes the whole `Claimed by` line so the pulse sees the ticket again; on a `gh:` source it removes the `worker:solo-<name>` label instead. Delete the line rather than writing a word in it: only `none`, `nobody`, `unclaimed` and `-` read as unclaimed, and any other word reads as a claim. The guard logs it as `kind: solo-subagent` and does not warn. Only on a track with a ticket graph (`## Tickets`): a NEXT.md item has no claim, so the pulse would still ask for a worker for it. Anything bigger, or with a question in it, goes to a worker |
 | Read-only, under about an hour, one answer comes back to you: an inventory, a render check, a dependency graph from the trackers | **Subagent**: `subagent_type` `Explore` or `Plan` (no Edit, Write or NotebookEdit; they keep Bash, so the job brief says read-only), always `run_in_background: true`, never with a `name` (that is a teammate, refused above) |
 | Waiting on an external state: CI green, a cron firing | **`Monitor`** or a background shell. Neither is in the guard's watched set |
 | It writes to a repo or a box, holds state for hours (a stage, a PR taken to merge) and the owner can work without watching its screen | **Background worker** (`spawn`, the default): the same session with no pane and no window; the owner opens one with `attach` |

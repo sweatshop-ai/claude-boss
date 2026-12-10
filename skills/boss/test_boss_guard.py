@@ -409,12 +409,55 @@ class ReadOnlySubagent(GuardCase):
         self.assertEqual([l.get("kind") for l in self.log_lines()], ["subagent-call"] * 3)
         self.assertIn("Dispatch it to a worker", self.fire("touch g"))
 
-    def test_a_general_purpose_call_is_warned_as_before(self):
-        self.assertIn("Dispatch it to a worker", self.spawn(subagent_type="general-purpose"))
+    def test_a_foreground_general_purpose_call_is_warned(self):
+        self.assertIn("Dispatch it to a worker",
+                      self.spawn(subagent_type="general-purpose", run_in_background=False))
         self.assertNotIn("kind", self.log_lines()[0])
 
-    def test_a_call_with_no_type_is_warned_as_before(self):
-        self.assertIn("Dispatch it to a worker", self.spawn())
+
+class SoloSubagent(GuardCase):
+    """A background general-purpose subagent is the boss doing one small ticket in a fresh context:
+    not warned, logged as solo-subagent, and it spends none of the warning budget."""
+
+    def spawn(self, **extra):
+        ti = {"description": "solo ticket 14", "prompt": "make the change in ticket 14",
+              "run_in_background": True, "subagent_type": "general-purpose"}
+        ti.update(extra)
+        return self.fire(tool="Agent", tool_input=ti)
+
+    def test_a_background_general_purpose_call_is_not_warned(self):
+        self.assertEqual(self.spawn(), "")
+
+    def test_it_is_logged_as_solo(self):
+        self.spawn()
+        self.assertEqual([(l["tool"], l.get("kind")) for l in self.log_lines()],
+                         [("Agent", "solo-subagent")])
+
+    def test_it_spends_none_of_the_warning_budget(self):
+        self.spawn()
+        self.assertIn("Dispatch it to a worker", self.fire("touch f"))
+
+    def test_a_foreground_call_is_still_warned(self):
+        self.assertIn("Dispatch it to a worker", self.spawn(run_in_background=False))
+
+    def test_a_named_teammate_is_still_refused_as_a_teammate(self):
+        self.assertIn("agent-teams teammate", self.spawn(name="helper"))
+
+    def test_a_call_that_leaves_out_run_in_background_is_solo(self):
+        ti = {"description": "solo ticket 14", "prompt": "make the change", "subagent_type": "general-purpose"}
+        self.assertEqual(self.fire(tool="Agent", tool_input=ti), "")
+        self.assertEqual(self.log_lines()[0].get("kind"), "solo-subagent")
+
+    def test_a_worktree_isolated_call_is_solo(self):
+        self.assertEqual(self.spawn(isolation="worktree"), "")
+
+    def test_a_foreground_call_with_no_type_is_still_warned(self):
+        self.assertIn("Dispatch it to a worker", self.spawn(subagent_type=None, run_in_background=False))
+
+    def test_a_call_with_no_type_is_solo_too(self):
+        # With no subagent_type Claude Code runs general-purpose, so the same rule applies.
+        self.assertEqual(self.spawn(subagent_type=None), "")
+        self.assertEqual(self.log_lines()[0].get("kind"), "solo-subagent")
 
     def test_a_named_explore_call_is_still_a_teammate(self):
         self.assertIn("agent-teams teammate", self.spawn(subagent_type="Explore", name="scout"))
@@ -454,10 +497,12 @@ class AgentTeams(GuardCase):
         self.spawn(name="reviewer")
         self.assertEqual([l["tool"] for l in self.log_lines()], ["Agent"])
 
-    def test_an_unnamed_agent_call_is_counted_like_the_rest(self):
-        self.assertIn("Dispatch it to a worker", self.spawn())
-        self.assertIn("2nd", self.spawn())
-        self.assertEqual(self.spawn(), "", "the 3rd ordinary call should be silent")
+    def test_an_unnamed_foreground_agent_call_is_counted_like_the_rest(self):
+        # An unnamed call that leaves run_in_background out is a solo subagent (see SoloSubagent).
+        fg = {"run_in_background": False}
+        self.assertIn("Dispatch it to a worker", self.spawn(**fg))
+        self.assertIn("2nd", self.spawn(**fg))
+        self.assertEqual(self.spawn(**fg), "", "the 3rd ordinary call should be silent")
 
     def test_a_named_fork_or_isolated_call_is_not_a_teammate(self):
         """The harness runs these as subagents even with a name."""

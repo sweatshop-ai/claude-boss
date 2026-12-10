@@ -268,11 +268,25 @@ def starts_teammate(ti):
 # (see `subagent-call`), so a write through one is still on record.
 READ_ONLY_AGENTS = {"Explore", "Plan"}
 
+# With no subagent_type Claude Code runs general-purpose, so an empty type is the same carrier.
+SOLO_AGENT_TYPES = {None, "", "general-purpose"}
+
 
 def is_read_only_subagent(ti):
     """True for an Explore or Plan subagent that is not a teammate. Any other type may write, and
     the guard cannot tell from the prompt whether it will."""
     return ti.get("subagent_type") in READ_ONLY_AGENTS and not starts_teammate(ti)
+
+
+def is_solo_subagent(ti):
+    """True for a background general-purpose subagent that is not a teammate: the boss handing one
+    small ticket to a fresh context of its own, so the boss's context does not grow with the work.
+    It may write, so the subagent's own calls are still logged (`subagent-call`); the call itself
+    is not warned. The harness runs a subagent in the background when the field is left out, so only
+    an explicit `run_in_background: false` is foreground. A foreground call or any other type keeps
+    the warning."""
+    return (ti.get("subagent_type") in SOLO_AGENT_TYPES
+            and ti.get("run_in_background") is not False and not starts_teammate(ti))
 
 
 def ordinal(n):
@@ -475,7 +489,8 @@ def main():
     # A subagent's own calls arrive with the boss's session_id plus an agent_id. The warning would reach the
     # subagent, not the boss, and each call would spend the boss's count.
     kind = ("subagent-call" if payload.get("agent_id")
-            else "read-only-subagent" if tool == "Agent" and is_read_only_subagent(ti) else None)
+            else "read-only-subagent" if tool == "Agent" and is_read_only_subagent(ti)
+            else "solo-subagent" if tool == "Agent" and is_solo_subagent(ti) else None)
     try:
         boss_store.markers_dir().mkdir(parents=True, exist_ok=True)
         with (boss_store.pm_dir() / "boss-guard.log").open("a", encoding="utf-8") as fh:
