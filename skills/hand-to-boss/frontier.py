@@ -110,9 +110,13 @@ def parse(path):
     return t
 
 
+# `resolved` is the Status wayfinder writes on a decision ticket: settled, nothing left to dispatch.
+DONE_WORDS = {"done", "resolved"}
+
+
 def is_done(status):
     word = re.match(r"[\W_]*([A-Za-z-]+)", status or "")
-    return bool(word) and word.group(1).lower() == "done"
+    return bool(word) and word.group(1).lower() in DONE_WORDS
 
 
 def split_blockers(items):
