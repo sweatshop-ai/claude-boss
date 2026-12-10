@@ -13,9 +13,22 @@ The audit's 38% is not this population (see ticket 03). Read the "after" over th
 - 03
 - External: time. At least 14 days of tracks after the merge, and 20 or more workers past 250k in that window; with fewer the two shares do not compare.
 
-**Claimed by:** nobody
+**Claimed by:** Otilia 2026-11-25
 
-**Status:** waiting
+**Status:** done (measured; the rule does not bite)
 
-- [ ] Same measure run on a window after the merge
-- [ ] Asked share and cost share above 250k written here beside the before
+- [x] Same measure run on a window after the merge
+- [x] Asked share and cost share above 250k written here beside the before
+
+**After** (Otilia, 2026-11-25 18:40, same command, 14 days, 7974 transcripts, 463 worker sessions):
+
+| Measure | Before (14 d to 11-05) | After (14 d to 11-25) |
+|---|---|---|
+| Past 250k | 32 of 371 (9%) | 32 of 463 (7%) |
+| Asked for a boundary after the crossing | 5 of 32 (16%) | 6 of 32 (19%) |
+| Never asked | 24 | 25 |
+| Of those asked, ended within 15 turns | 5 of 5 | 3 of 6 |
+| Turns left at the crossing, median | 30 | 40 |
+| Share of worker cost above 250k | 9% | 8% |
+
+The rule in "Session age" did not change behaviour: 25 of 32 workers past 250k were never asked. It depends on the boss reading `CTX-OVER` in the list row and writing the message, which it does about one time in five. 32 workers is above the 20 the comparison needs. Follow-up: make the ask mechanical (the pulse or `boss-panes` sends it), see the 2026-11-25 carrier audit.
