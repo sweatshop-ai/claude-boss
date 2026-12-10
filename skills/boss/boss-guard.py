@@ -282,9 +282,11 @@ def is_solo_subagent(ti):
     """True for a background general-purpose subagent that is not a teammate: the boss handing one
     small ticket to a fresh context of its own, so the boss's context does not grow with the work.
     It may write, so the subagent's own calls are still logged (`subagent-call`); the call itself
-    is not warned. A foreground call or any other type keeps the warning."""
+    is not warned. The harness runs a subagent in the background when the field is left out, so only
+    an explicit `run_in_background: false` is foreground. A foreground call or any other type keeps
+    the warning."""
     return (ti.get("subagent_type") in SOLO_AGENT_TYPES
-            and bool(ti.get("run_in_background")) and not starts_teammate(ti))
+            and ti.get("run_in_background") is not False and not starts_teammate(ti))
 
 
 def ordinal(n):

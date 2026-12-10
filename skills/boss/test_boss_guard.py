@@ -443,6 +443,14 @@ class SoloSubagent(GuardCase):
     def test_a_named_teammate_is_still_refused_as_a_teammate(self):
         self.assertIn("agent-teams teammate", self.spawn(name="helper"))
 
+    def test_a_call_that_leaves_out_run_in_background_is_solo(self):
+        ti = {"description": "solo ticket 14", "prompt": "make the change", "subagent_type": "general-purpose"}
+        self.assertEqual(self.fire(tool="Agent", tool_input=ti), "")
+        self.assertEqual(self.log_lines()[0].get("kind"), "solo-subagent")
+
+    def test_a_worktree_isolated_call_is_solo(self):
+        self.assertEqual(self.spawn(isolation="worktree"), "")
+
     def test_a_foreground_call_with_no_type_is_still_warned(self):
         self.assertIn("Dispatch it to a worker", self.spawn(subagent_type=None, run_in_background=False))
 
@@ -489,10 +497,12 @@ class AgentTeams(GuardCase):
         self.spawn(name="reviewer")
         self.assertEqual([l["tool"] for l in self.log_lines()], ["Agent"])
 
-    def test_an_unnamed_agent_call_is_counted_like_the_rest(self):
-        self.assertIn("Dispatch it to a worker", self.spawn())
-        self.assertIn("2nd", self.spawn())
-        self.assertEqual(self.spawn(), "", "the 3rd ordinary call should be silent")
+    def test_an_unnamed_foreground_agent_call_is_counted_like_the_rest(self):
+        # An unnamed call that leaves run_in_background out is a solo subagent (see SoloSubagent).
+        fg = {"run_in_background": False}
+        self.assertIn("Dispatch it to a worker", self.spawn(**fg))
+        self.assertIn("2nd", self.spawn(**fg))
+        self.assertEqual(self.spawn(**fg), "", "the 3rd ordinary call should be silent")
 
     def test_a_named_fork_or_isolated_call_is_not_a_teammate(self):
         """The harness runs these as subagents even with a name."""
