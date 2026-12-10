@@ -94,19 +94,28 @@ class BadInput(Exception):
 def split_inline(value):
     """The items of an inline Blocked by: split at `,` and `;` outside brackets, and
     at `and` before an id (never inside an External item, whose text is free)."""
-    parts, depth, buf = [], 0, ""
+    parts, seps, depth, buf = [], [""], 0, ""
     for c in value:
         depth += (c == "(") - (c == ")")
         if c in ",;" and depth <= 0:
             parts.append(buf)
+            seps.append(c)
             buf = ""
         else:
             buf += c
+    merged = []
+    for sep, part in zip(seps, parts + [buf]):
+        bare = re.sub(r"(?i)^and\s+", "", part.strip())
+        if not bare:
+            continue
+        if sep == "," and merged and EXTERNAL.match(merged[-1]) and not (
+                EXTERNAL.match(bare) or LEADING_ID.match(bare) or NO_BLOCKER.match(bare)):
+            merged[-1] += sep + part.rstrip()       # a comma inside the External item's text; `;` still separates
+        else:
+            merged.append(bare)
     items = []
-    for part in parts + [buf]:
-        part = re.sub(r"(?i)^and\s+", "", part.strip())
-        if part:
-            items += [part] if EXTERNAL.match(part) else re.split(r"\s+and\s+(?=#?\d)(?![^()]*\))", part)
+    for part in merged:
+        items += [part] if EXTERNAL.match(part) else re.split(r"\s+and\s+(?=#?\d)(?![^()]*\))", part)
     return items
 
 

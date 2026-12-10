@@ -355,6 +355,15 @@ class FrontierCase(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("01-a.md:6", err)
 
+    def test_a_comma_in_inline_external_text_stays_in_the_item(self):
+        self.put("01-a.md", ticket("01", "A", "None"))
+        self.put("02-b.md", ticket("02", "B", "External q6: owner: the change, outside this track, later, 01"))
+        code, out, err = self.run_json()
+        self.assertEqual(code, 0, err)
+        t = self.by_num(out)["02"]
+        self.assertEqual(t["blocked_by"], ["01"])
+        self.assertEqual([e["what"] for e in t["external"]], ["the change, outside this track, later"])
+
     # -- the tracker's open blocker lines point at a ticket or a q id
 
     def run_tracker(self, body):
