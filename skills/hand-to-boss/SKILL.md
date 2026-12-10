@@ -61,7 +61,8 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/hand-to-boss/frontier.py <issues-dir>
 ```
 
 Exit 0 prints the frontier. Exit 2 names what is wrong: no tickets, a ticket
-without Blocked by, a reference to a ticket that does not exist.
+without Blocked by, a reference to a ticket that does not exist, a Blocked by
+item that is no ticket id, `None` or `External <id>: <party>: <what>`.
 
 **No plan, no tickets, or exit 2: stop.** Tell the owner which is missing and
 point to `grill` to settle the plan and `to-tickets` to cut it. The graph is the

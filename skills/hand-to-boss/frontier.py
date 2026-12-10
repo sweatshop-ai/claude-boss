@@ -66,7 +66,8 @@ FIELD = re.compile(r"^\*\*([A-Za-z ]+):\*\*\s*(.*)$")
 TICKET_FILE = re.compile(r"^(\d{1,3}[a-z]?)-.*\.md$")
 LEADING_ID = re.compile(r"^\s*#?(\d{1,3}[a-z]?)\b(?![.:/-]\d)")
 ID = re.compile(r"^(\d+)([a-z]?)$")
-NO_BLOCKER = re.compile(r"(?i)^none(\s*\([^()]*\)|\s*[-—–:]\s*(it )?can start immediately)?\s*\.?$")
+NO_BLOCKER = re.compile(r"(?i)^(none|nothing)(\s*\([^()]*\)|\s*[-—–:]\s*(it )?can start immediately)?\s*\.?$")
+CHECKBOX = re.compile(r"^- \[[ xX]\]")
 INLINE_ID = re.compile(r"^#?\d{1,3}[a-z]?(\s*\(.*\))?(\s*(:|—|–|-\s).*|\s*\.)?$")
 EXTERNAL = re.compile(r"(?i)^external\b")
 NAMED_EXTERNAL = re.compile(r"(?i)^external\s+([\w.-]*\d[\w.-]*)\s*:\s*(?:([^:]{1,40}):\s+)?(.*)$")
@@ -135,6 +136,8 @@ def parse(path):
                 items = [(i + 1, s, True) for s in split_inline(val)]
                 j = i + 1
                 while j < len(lines) and (lines[j].strip().startswith("- ") or not lines[j].strip()):
+                    if items and CHECKBOX.match(lines[j].strip()):
+                        break       # the acceptance checklist under the field
                     if lines[j].strip().startswith("- "):
                         items.append((j + 1, lines[j].strip()[2:].strip(), False))
                     elif items and j + 1 < len(lines) and not lines[j + 1].strip().startswith("- "):

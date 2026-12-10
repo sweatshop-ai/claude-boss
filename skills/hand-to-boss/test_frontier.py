@@ -341,6 +341,20 @@ class FrontierCase(unittest.TestCase):
         self.assertEqual([t[n]["blocked_by"] for n in sorted(cases)],
                          [["01", "02"], ["01", "02"], ["01", "02", "03"], ["01"], ["02"], ["03"], [], ["01"]])
 
+    def test_a_checklist_after_the_field_is_not_a_blocker(self):
+        self.put("01-a.md", ticket("01", "A", "None (can start immediately)\n\n- [x] done\n- [ ] open"))
+        self.put("02-b.md", ticket("02", "B", "\n- 01\n\n- [ ] it works"))
+        self.put("03-c.md", ticket("03", "C", "nothing"))
+        code, out, err = self.run_json()
+        self.assertEqual(code, 0, err)
+        self.assertEqual([t["blocked_by"] for t in out["tickets"]], [[], ["01"], []])
+
+    def test_a_checklist_that_is_the_whole_field_is_reported(self):
+        self.put("01-a.md", ticket("01", "A", "\n- [ ] the sign-off"))
+        code, _, err = self.run_json()
+        self.assertEqual(code, 2)
+        self.assertIn("01-a.md:6", err)
+
     # -- the tracker's open blocker lines point at a ticket or a q id
 
     def run_tracker(self, body):

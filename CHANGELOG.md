@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`frontier.py --json` is a complete work source, and blocker prose it cannot read is reported.** Each ticket carries `party`, `person`, `path` and `last_update`; `External` blockers are objects (`id`, `party`, `what`, `closed`); a ticket for a person reads `for-human` and is not ready for agents; `--tracker <pm/track.md>` checks that every open blocker line names a ticket or a `q` id. An inline `Blocked by:` item that is no ticket id, `None` or `External` now exits 2 with file and line, where it was dropped before: a folder with such prose stops pulse hand-out and claim until it is fixed. A checklist under the field is not read as blockers.
+
 ## 0.40.1
 
 - **`resolved` counts as done in a ticket folder (2026-12-10).** Wayfinder writes `Status: resolved` on its decision tickets, and `frontier.py` `is_done()` took only `done`, so a boss handed a folder holding a resolved map read those tickets as READY and would dispatch them again (seen on one map: five decision tickets listed as ready). `is_done()` now takes `done` or `resolved` as the leading word, in any case; `unresolved` stays open. `close_check.py` takes `resolved` as done too, so a worker's close of a decision ticket is not refused. Tests: `test_close_check.py` (`test_a_resolved_decision_ticket_passes_like_done`), `test_frontier.py` (`test_a_resolved_decision_ticket_is_done`).
