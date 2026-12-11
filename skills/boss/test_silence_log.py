@@ -93,7 +93,7 @@ class Lines(PulseCase):
         self.assertEqual(sorted(str(p) for p in self.tmp.rglob("*")), before)
 
     def test_a_pulse_that_fires_writes_its_decision(self):
-        self.tracker(blockers="- pick the org")
+        self.tracker(blockers="- 01: pick the org")
         self.assertNotEqual(self.stop(), "")
         (line,) = self.log()
         fields = line.split("\t")

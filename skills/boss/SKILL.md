@@ -1013,6 +1013,12 @@ consent question too (its Paste is named in an option's description, never in th
 refuses an `ASK` or `AskUserQuestion` with a `$ ` command that names no Paste.
 How: `references/escalation.md`, Rules.
 
+**Write the ticket first, then the line.** A blocker on the owner is a work item: write a `.scratch`
+ticket in the effort for it, with `**Party:**` naming who holds it (a track with no ticket folder uses a card
+id instead). Then add one pointer line under `## Open blockers`, opening with that ticket number or `q` id and
+keeping the `[ladder …]` marker: `- 07: sign in to the registrar [ladder …]`. A line naming neither is a defect
+that the frontier, the ladder and the pulse report.
+
 **Ask by card, never in your own turn.** An open `AskUserQuestion` stops you; the guard refuses it
 (a `CONSENT:` question excepted) and names `boss-ask`. A card holds one question, so one decision is one card,
 the most urgent first. Open with your own name and your track in the question's first words
@@ -1072,7 +1078,7 @@ END_OF_QUESTION
 boss-ask <track> q7 --wait        # in the background (run_in_background), alone
 ```
 
-Write `q7` on the blocker's line under `## Open blockers` first: the pulse
+Write the ticket first (P12), then open its pointer line under `## Open blockers` with `q7`: the pulse
 then does not press that blocker. `--recommend` only when you do recommend; `--multi` when
 several options can be chosen; the owner can always type, or press "no answer". `--wait` run
 alone prints one line and exits: `ANSWER q7: <labels>. <typed text>` or `NO ANSWER q7: <why>`,
@@ -1307,8 +1313,9 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
    a boundary, write `handoff-<name>-<date>-<N>.md` in your cwd (`<N>` is the number of your `Task #<N>`;
    if that file already exists, tracked or not, never write over it: use the first free of `-b`, `-c`, `-d` and so on, after `<N>`, as in `handoff-Otilia-2026-12-02-30-b.md`), after committing and
    pushing, and after stopping every background task you started (`/tasks`, or
-   TaskStop). You will be restarted fresh after it."* A dispatch that continues a split task names the handoff to read
-   first. For a judgment task, add: *"Use a
+   TaskStop). The handoff names the id of the ticket or work item the next session takes (`<effort>/<NN>`),
+   never a next step of its own: the step is that ticket's title. You will be restarted fresh after it."* A
+   dispatch that continues a split task names that ticket and the handoff to read first. For a judgment task, add: *"Use a
    cheap subagent for the mechanical parts; keep for yourself only the steps where
    a plausible-looking wrong answer would pass."* Add too: *"If this ticket splits
    into parts that touch no shared files — competing hypotheses, independent

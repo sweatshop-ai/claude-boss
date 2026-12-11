@@ -69,8 +69,9 @@ def _owner(target, world):
 
 
 def names_question(line, id):
-    """Does this blocker line name the question id?"""
-    return bool(re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(id), line))
+    """Does this blocker line name the question id? Only its own text does: not the ladder marker or
+    what follows it, and not a URL or a file path."""
+    return bool(re.search(r"(?<![\w/.=?&-])%s(?![\w/-]|\.\w)" % re.escape(id), line.split("[ladder")[0]))
 
 
 def _pr_of(target, world):

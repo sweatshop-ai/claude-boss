@@ -78,7 +78,8 @@ record. The oldest is the pane's own session; the flag `shared-pane` and the lin
 under the row in `list` name the others.
 
 **Handoff**: the file a worker writes before a restart — branch, what was tried
-and rejected, live constraints, next step.
+and rejected, live constraints, and the id of the ticket or work item the next
+session takes.
 
 **Rung**: a point on the escalation ladder, in minutes since a blocker's T+0,
 at which the blocker is raised to the owner again.
@@ -87,7 +88,10 @@ at which the blocker is raised to the owner again.
 blockers section, the marker, the lock — live in `skills/boss/tracker.py`.
 
 **Open blocker**: a bulleted line under the tracker's first `## Open blockers`
-heading. Something is blocked on the owner.
+heading. A pointer to something blocked on the owner: it opens with the number of
+the `Party:` ticket written first, or names the `q` id of its card. A line naming
+neither is a defect (a `none`, cleared, STATE LINE or Codex-written line is no
+pointer).
 
 **Marker**: the `[ladder id=… t0=… last=… next=… ask="…"]` token on an open
 blocker. The ladder escalates that line from it, with no boss turn.

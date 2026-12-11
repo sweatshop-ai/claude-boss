@@ -97,7 +97,7 @@ FIELD = re.compile(r"^\*\*([A-Za-z ]+):\*\*\s*(.*)$")
 TICKET_FILE = re.compile(r"^(\d{1,3}[a-z]?)-.*\.md$")
 LEADING_ID = re.compile(r"^\s*#?(\d{1,3}[a-z]?)\b(?![.:/-]\d)")
 ID = re.compile(r"^(\d+)([a-z]?)$")
-NO_BLOCKER = re.compile(r"(?i)^(none|nothing)(\s*\([^()]*\)|\s*[-—–:]\s*(it )?can start immediately)?\s*\.?$")
+NO_BLOCKER = tracker.NO_BLOCKER
 CHECKBOX = re.compile(r"^- \[[ xX]\](\s|$)")
 HEADING = re.compile(r"^ {0,3}#{1,6}(\s|$)")
 INLINE_ID = re.compile(r"^#?\d{1,3}[a-z]?(\s*\((?:[^()]|\([^()]*\))*\))*(\s*(:|(—|–|-\s)(?!\s*#?\d)).*|\s*\.)?$")
@@ -402,28 +402,12 @@ def claim_github(repo, parent, num, name):
     print("https://github.com/%s/issues/%s" % (repo, num))
     return 0
 
-# The opening wrap-up gave this line before the state moved to the goal page.
-LADDER_TOKEN = re.compile(r"\[ladder[ \t\]]")     # as tracker.scan_marker finds it
-STATE_LINE = re.compile(r"^- STATE LINE \d{4}-\d\d-\d\d \d\d:\d\d \([^)]+\):")
-
-BLOCKER_BULLET = re.compile(r"^[-*] +(.*)$")
-# The reference opens the line: nothing is searched for further in, so a PR link, a URL
-# or a repository's name never counts as one.
-OPENING_REF = re.compile(r"^(?:\d{4}-\d\d-\d\d +)?(?:\*\*)?(?:\[(q\d+)\]|(q\d+)\b|(?:#|[Tt]icket #?)(\d+[a-z]?)\b(?![.:/-]\d)"
-                         r"|(\d+[a-z]?)(?=:(?!\d))|(?<=\*\*)(\d+[a-z]?)(?=\*\*))")
-# What codex_blocker.py and boss_recheck.py write. Their own tests run their output through
-# check_tracker, so a writer and this reader cannot drift apart unnoticed.
-WRITTEN = re.compile(r"^Codex (?:down:|NO-GO on merged [^\s#]+#\d+ \(round \d+\)) .*\[ladder id=(?:cd|fx)[0-9a-f]+ ")
+# The shapes of an Open-blockers line, which the ladder and the pulse read too.
+BLOCKER_BULLET, OPENING_REF = tracker.BLOCKER_BULLET, tracker.OPENING_REF
+WRITTEN, STATE_LINE, LADDER_TOKEN = tracker.WRITTEN, tracker.STATE_LINE, tracker.LADDER_TOKEN
+cleared = tracker.cleared
 HIDING = re.compile(r"<!--|-->|```|~~~")
 MISSPELLED = re.compile(r"(?i)^#{1,6}\s*open\s+blockers")
-
-
-def cleared(line):
-    try:
-        marker = tracker.scan_marker(line)
-    except tracker.MarkerError:
-        return False
-    return bool(marker and marker[1].get("cleared"))
 
 
 def check_tracker(path, nums):

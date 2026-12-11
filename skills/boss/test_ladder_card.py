@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 CORE = HERE.parent.parent / "routines" / "boss_ladder_core.py"
 TZ = timezone(timedelta(hours=2))
-LINE = ('- needs a choice, card q1 [ladder id=due1 t0=2026-09-18T10:00+02:00 last=0 '
+LINE = ('- q1: needs a choice [ladder id=due1 t0=2026-09-18T10:00+02:00 last=0 '
         'next=2026-09-18T10:05+02:00 ask="answer card q1"]\n')
 
 
@@ -128,7 +128,7 @@ class LadderCardCase(unittest.TestCase):
         self.assertEqual(posts, [])
 
     def test_a_card_answered_while_an_earlier_rung_posts_gets_none(self):
-        two = ('- first [ladder id=aaa1 t0=2026-09-18T10:00+02:00 last=0 '
+        two = ('- 01: first [ladder id=aaa1 t0=2026-09-18T10:00+02:00 last=0 '
                'next=2026-09-18T10:05+02:00 ask="first"]\n' + LINE)
         (self.pm / "maple.md").write_text("## Open blockers\n" + two)
         (self.qdir / "q1.json").write_text("{}")

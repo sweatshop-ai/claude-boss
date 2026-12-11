@@ -22,6 +22,15 @@ import park  # noqa: E402
 NOW = 1_800_000_000
 
 
+class NamesQuestion(unittest.TestCase):
+    def test_only_the_lines_own_text_names_a_card(self):
+        for line in ("- q3: pick the org", "- 07: pick the org (q3).", "- [q3] 07: pick"):
+            self.assertTrue(park.names_question(line, "q3"), line)
+        for line in ('- sign in [ladder id=ab12 ask="x"] (q3)', "- q3/release.md needs review",
+                     "- see https://example.test/?ref=q3", "- read q3.md"):
+            self.assertFalse(park.names_question(line, "q3"), line)
+
+
 class Parse(unittest.TestCase):
     def test_the_three_local_events_parse(self):
         self.assertEqual(park.parse_event("ticket:12"), ("ticket", "12"))
