@@ -6,8 +6,6 @@
 
 Fix to decide: treat an empty value, `none`, `nobody` and `-` (any case) as unclaimed, in `parse` or in `classify`; then say which words the ticket template may use. Not fixed in the PR that found it.
 
-**Blocked by:** None (can start immediately)
-
 **Decision (2026-11-05, Anton):** `frontier` ignores Status on purpose; a ticket saying waiting with nothing blocking it contradicts itself. Tickets 27 and 28 were fixed as data (their time conditions are now External blockers), not with a Status rule in classify.
 
 **Claimed by:**
@@ -22,3 +20,5 @@ Not built (class c, left on purpose, no ticket):
 - `**Claimed by :**` with a space before the colon survives `claim` (parse strips the key, `claim` does not).
 - `claim` replaces the first Status line while `parse` reads the last.
 - `claim` rewrites fields inside a code fence (same on main).
+
+**Blocked by:** None (can start immediately)
