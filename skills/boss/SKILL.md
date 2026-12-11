@@ -537,7 +537,7 @@ boss-goal status <track> open|paused|met "<note>"
 | **Tickets** | optional: the ticket graph this track works, a folder (`/abs/path/issues`) or `gh:owner/repo#N`; when set, its frontier replaces Next |
 | **Priority** | `Priority: Now`, `Next` or `Later` under the status line, for the effort as a whole; `Next` unless the owner says otherwise |
 | **State** | `## State`: where the effort stands. Wrap-up overwrites it (Phase E); `set` keeps it |
-| **Next, in priority order** | what an idle worker gets, without anyone being asked. Ids only, one per line (`<effort>/<NN>`, or an issue number): the ticket holds the text. On a track without a ticket graph, mark each item a worker is on with `(→ Name)`: the pulse counts the items without a mark as unassigned, tells idle workers to take them, asks for one more worker per item left over, and names a mark whose worker no longer exists (that item counts as unassigned too). With a ticket graph the marks are ignored |
+| **Next, in priority order** | what an idle worker gets, without anyone being asked. Ids only, as a numbered list (`1. <effort>/<NN>`; an issue number without `#`, `1. 39`): the ticket holds the text. On a track without a ticket graph, mark each item a worker is on with `(→ Name)`: the pulse counts the items without a mark as unassigned, tells idle workers to take them, asks for one more worker per item left over, and names a mark whose worker no longer exists (that item counts as unassigned too). With a ticket graph the marks are ignored |
 
 **Write it at session start from what the owner asked for.** They give an outcome in
 a sentence; deriving the fields is your job.
@@ -1514,7 +1514,8 @@ closing**, and the closing after both the state and the objective status.
 4. **Write the state, before anything is closed.** `boss-goal state <track>`, text on stdin:
    it overwrites `## State` on the goal page, so what the last boss wrote goes. Write nothing
    under `## Open blockers` for it. It opens with `<YYYY-MM-DD HH:MM> (<your name>)`, holds no
-   `## ` heading, stays short (the goal page is capped at 4 KB) and names every open item:
+   `## ` heading, stays short (the goal page is capped at 4 KB) and names every open item
+   (delete the wrap-up bullet an older boss left under `## Open blockers`):
    - an owner question still unanswered, as its card id: the next boss runs `boss-ask <track> <id> --wait`
      on it, never asks it again under a new id;
    - each open PR and what it waits on;

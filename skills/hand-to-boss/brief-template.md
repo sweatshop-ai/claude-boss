@@ -44,8 +44,8 @@ done`), so FleetView can show each line's state; the ones still waiting are list
 with who holds them. Give it a `## Tickets` section holding
 `{{issues dir}}`, one line: the pulse then reads the frontier itself and hands you
 every ready ticket each time a worker goes idle. Set `Priority: {{priority}}` under the
-status line, put ticket ids only under `## Next, in priority order` (`{{feature}}/03`,
-one per line), and leave `## State` for your wrap-up.
+status line, put ticket ids only under `## Next, in priority order`, as a numbered
+list (`1. {{feature}}/03`), and leave `## State` for your wrap-up.
 
 ## Staffing
 

@@ -63,7 +63,7 @@ RESTORE_HEAD = (
     "- An open blocker's escalation ladder resumes from the T+0 recorded in "
     "the tracker.\n\n"
     "Read `{tracker}` before dispatching or answering about a ticket "
-    "(decisions in force, in flight, pending, provisional GO).\n"
+    "(decisions in force, in flight, provisional GO).\n"
     "Read `{goal}` before choosing the next ticket "
     "(ticket graph, next in priority order, constraints, deliverables).\n"
     "Read `## Contents` in `{skill}` when a section of the skill is not in "
@@ -152,7 +152,9 @@ def main():
             goal = (f"(no objective file for {track} — run `boss-goal init {track}` "
                     f"and fill it in before dispatching anything else)\n")
         else:
-            goal = inline_sections(goal, goal_path, GOAL_INLINE, objective.excerpt)
+            # `## State` is optional (an older page has none), so it is not named as missing.
+            names = GOAL_INLINE + (("State",) if objective.excerpt(goal, "State") else ())
+            goal = inline_sections(goal, goal_path, names, objective.excerpt)
 
         live = boss_store.read_tracker(track)
         if live is None:

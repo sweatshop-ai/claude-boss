@@ -204,6 +204,20 @@ class Tools(unittest.TestCase):
         self.assertIn("Priority: Later", text)
         self.assertEqual(objective.section(text, "State"), "new")
 
+    def test_set_does_not_take_a_fenced_example_for_the_pages_own_fields(self):
+        self.ok("boss-goal", "init", "demo")
+        goal = self.cfg / "pm" / "demo.goal.md"
+        self.ok("boss-goal", "state", "demo", stdin="the real state\n")
+        self.ok("boss-goal", "set", "demo", stdin="## Outcome\n```\nPriority: Later\n## State\nan example\n```\n")
+        text = goal.read_text()
+        self.assertIn("\nPriority: Next\n", text)
+        self.assertTrue(text.endswith("```\n\n## State\nthe real state\n"), text)
+
+    def test_a_state_with_a_tab_heading_is_refused(self):
+        self.ok("boss-goal", "init", "demo")
+        out = self.run_tool("boss-goal", "state", "demo", stdin="done\n##\tNotes\n")
+        self.assertNotEqual(out.returncode, 0)
+
     def test_a_track_created_and_wrapped_up_passes_the_tracker_check(self):
         issues = self.cfg / "issues"
         issues.mkdir()

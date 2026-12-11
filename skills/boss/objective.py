@@ -225,11 +225,13 @@ def _reglue(old_lines, body: str) -> str:
 
 def _carried(text: str, body: str) -> str:
     """`body` with what only `text` has of the `Priority:` line and `## State`."""
-    lines, new = text.split("\n"), body.split("\n")
-    priority = next((ln for ln, seen in zip(lines, _masked(text).split("\n")) if PRIORITY_RE.match(seen)), None)
-    if priority and not any(map(PRIORITY_RE.match, _masked(body).split("\n"))):
+    lines = text.split("\n")
+    old, new = _unfenced(lines), _unfenced(body.split("\n"))
+    priority = next((ln for ln, seen in zip(lines, _masked("\n".join(old)).split("\n"))
+                     if PRIORITY_RE.match(seen)), None)
+    if priority and not any(map(PRIORITY_RE.match, _masked("\n".join(new)).split("\n"))):
         body = "\n%s\n\n%s" % (priority, body.lstrip("\n"))
-    span = _section_span(lines, STATE)
+    span = _section_span(old, STATE)
     if span and _section_span(new, STATE) is None:
         state = "\n".join(lines[span[0] - 1:span[1]]).rstrip("\n")
         body = "%s\n\n%s" % (body.rstrip("\n"), state)
@@ -274,6 +276,21 @@ def excerpt(text: str, title: str):
         return None
     end = next((i for i in range(at + 1, len(seen)) if re.match(r"^##\s", seen[i])), len(seen))
     return "\n".join(lines[at:end]) + ("\n" if end < len(lines) else "")
+
+
+def _unfenced(lines) -> list:
+    """`lines` with fenced code blanked, so an example is not read as the page's own."""
+    out, fence = [], ""
+    for ln in lines:
+        m = re.match(r"\s*(`{3,}|~{3,})", ln)
+        if not fence:
+            fence = m.group(1) if m else ""
+            out.append("" if m else ln)
+        else:
+            if m and m.group(1).startswith(fence) and not ln.strip().strip(fence[0]):
+                fence = ""
+            out.append("")
+    return out
 
 
 def _section_span(lines, title):
@@ -370,7 +387,7 @@ def _set_section(text: str, title: str, body: str) -> str:
     it stay. A file without the section gets it at the end. The sheaf comments of
     the lines it replaces stay at the end of the section."""
     lines = text.split("\n")
-    span = _section_span(lines, title)
+    span = _section_span(_unfenced(lines), title)
     new = body.rstrip("\n").split("\n")
     if span is None:
         return text.rstrip("\n") + "\n\n## %s\n%s\n" % (title, "\n".join(new))
@@ -395,7 +412,7 @@ def set_next(text: str, body: str) -> str:
 def set_state(text: str, body: str) -> str:
     """`## State` is rewritten whole, so it cannot hold a `## ` line of its own: the
     next rewrite would stop there and leave the rest behind."""
-    if any(ln.startswith("## ") for ln in _masked(body).split("\n")):
+    if any(re.match(r"##\s", ln) for ln in _masked(body).split("\n")):
         raise ValueError("the state cannot hold a `## ` heading")
     return _set_section(text, STATE, body)
 

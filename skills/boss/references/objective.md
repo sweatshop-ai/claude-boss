@@ -37,9 +37,9 @@ and write memories without seeing the first user's.
 - the lab-0 deploy: the owner's explicit go, per the runbook
 
 ## Next, in priority order
-1. #39
-2. acme/acme-voice#6
-3. acme/compute-node#8
+1. 39
+2. 43
+3. 35
 
 ## State
 ```

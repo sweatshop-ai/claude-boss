@@ -158,6 +158,14 @@ class CompactRestore(unittest.TestCase):
         self.assertLess(ctx.index("## Roster"), ctx.index("## Open blockers"))
         self.assertIn(section("## Open blockers", 100), ctx)
 
+    def test_the_wrap_up_state_on_the_goal_page_is_restored(self):
+        goal = document("Objective", [("## Outcome", 200), ("## Done when", 300),
+                                      ("## Pause when", 100), ("## State", 120)])
+        self.install("delta", goal, document("PM Tracker", [("## Roster", 80)]))
+        ctx = self.restore()
+        self.assertIn(section("## State", 120), ctx)
+        self.assertNotIn("pending", ctx.split("--- delta.goal.md")[0])
+
     def test_a_heading_that_only_shares_a_prefix_is_not_matched(self):
         goal = document("Objective", [("## Outcomes archive", 200), ("## Outcome_old", 120),
                                       ("## Outcome", 150)])
