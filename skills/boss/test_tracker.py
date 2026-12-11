@@ -169,6 +169,24 @@ class OpenBlockers(unittest.TestCase):
             self.assertEqual(live.read_text(), text)
             self.assertFalse(archive.exists())
 
+    def test_a_commented_kept_heading_behind_a_stray_fence_is_refused(self):
+        text = "## Log\n```\n- pasted\n<!-- sheaf-comment a\n## Open blockers\n-->\n- q2 real\n"
+        with tempfile.TemporaryDirectory() as d:
+            live = Path(d) / "t.md"
+            live.write_text(text)
+            got = tracker.move_section(live, Path(d) / "a.md", "Log", time.monotonic() + 5)
+            self.assertTrue(got.startswith("kept:"), got)
+            self.assertEqual(live.read_text(), text)
+
+    def test_a_quoted_kept_heading_moves_with_its_closed_fence(self):
+        text = "## Log\n```\n## Roster\n```\n- old\n"
+        with tempfile.TemporaryDirectory() as d:
+            live = Path(d) / "t.md"
+            live.write_text(text)
+            got = tracker.move_section(live, Path(d) / "a.md", "Log", time.monotonic() + 5)
+            self.assertTrue(got.startswith("done"), got)
+            self.assertEqual(live.read_text(), "## Log\n")
+
     def test_a_commented_heading_does_not_lose_the_next_section(self):
         text = "## Notes\n<!-- sheaf-comment\n-->\n## Open blockers\n- real\n## Roster\n- Mei\n"
         self.assertEqual(tracker.open_blockers(text), ["real"])

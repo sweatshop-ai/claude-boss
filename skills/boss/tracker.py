@@ -656,8 +656,12 @@ def move_section(path: Path, archive: Path, title: str, deadline: float) -> str:
         if reader:
             seen["state"] = "kept: read by " + reader
             return None
-        # A stray fence can pair with a later one and hide a kept heading from `heads`.
-        inside = next((r for r in map(kept_by, masked[start:stop]) if r), None)
+        # A stray fence can pair with a later one and hide a kept heading from `heads`, a
+        # comment too. It leaves one fence open: then any kept heading line holds the move.
+        fence = None
+        for ln in masked:
+            fence = _fence_step(fence, ln)[0]
+        inside = fence is not None and next((r for r in map(kept_by, lines[start:stop]) if r), None)
         if inside:
             seen["state"] = "kept: the section holds a heading read by %s; check its code fences" % inside
             return None
