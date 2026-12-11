@@ -568,7 +568,9 @@ class FrontierCase(unittest.TestCase):
         for other in ("- STATE LINE: waiting on the client", "- STATE 2026-11-20 no open PR",
                       "- the STATE LINE 2026-11-20", "- state line 2026-11-20 x", "STATE LINE 2026-11-20 x",
                       "- STATE LINE 2026-11-20 waiting on the client", "- STATE LINE 2026-11-20 12:18 (Mei) go",
-                      "- STATE LINE 2026-11-20 (Mei): go"):
+                      "- STATE LINE 2026-11-20 (Mei): go",
+                      "* STATE LINE 2026-11-20 12:18 (Mei): go", "-   STATE LINE 2026-11-20 12:18 (Mei): go",
+                      '- STATE LINE 2026-11-20 12:18 (Mei): [ladder id=abcd ask="go"]'):
             r = self.run_tracker("## Open blockers\n\n%s\n" % other)
             self.assertEqual(r.returncode, 2, other)
 

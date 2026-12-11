@@ -403,7 +403,7 @@ def claim_github(repo, parent, num, name):
     return 0
 
 # The boss skill's wrap-up step gives this opening.
-STATE_LINE = re.compile(r"^STATE LINE \d{4}-\d\d-\d\d \d\d:\d\d \([^)]+\):")
+STATE_LINE = re.compile(r"^- STATE LINE \d{4}-\d\d-\d\d \d\d:\d\d \([^)]+\):")
 
 BLOCKER_BULLET = re.compile(r"^[-*] +(.*)$")
 # The reference opens the line: nothing is searched for further in, so a PR link, a URL
@@ -453,7 +453,7 @@ def check_tracker(path, nums):
         elif m:
             ref = OPENING_REF.match(m.group(1))
             num = ref and (ref.group(3) or ref.group(4) or ref.group(5))
-            ok = cleared(line) or bool(WRITTEN.match(m.group(1))) or bool(STATE_LINE.match(m.group(1))) or bool(ref) and (not num or tid(num) in nums)
+            ok = cleared(line) or bool(WRITTEN.match(m.group(1))) or (bool(STATE_LINE.match(line)) and "[ladder" not in line) or bool(ref) and (not num or tid(num) in nums)
         else:
             ok = False
         under = ok and (under if line[0] in " \t" else bool(m))
