@@ -119,6 +119,11 @@ class OpenBlockers(unittest.TestCase):
         self.assertEqual(tracker.open_blockers(TRACKER),
                          ["one", "two", 'three [ladder id=ab12 ask="x"]', "from the second section"])
 
+    def test_no_heading_is_read_inside_a_fence_nobody_closes(self):
+        text = "## Open blockers\n```\n## Example\n- q2 real\n"
+        self.assertIn("- q2 real", tracker.blocker_lines(text))
+        self.assertEqual([h for _, h in tracker._headings(text)], ["## Open blockers"])
+
     def test_no_fence_or_comment_hides_a_blocker(self):
         # An example shows up as a blocker rather than a blocker being taken for an example.
         for hide in ("```\n<!-- sheaf-comment\n```", "<!-- sheaf-comment a\n## Roster\n-->",

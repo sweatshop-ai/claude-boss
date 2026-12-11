@@ -37,6 +37,8 @@ Under a tracker's `## Open blockers` heading (with --tracker), only these:
                         <ref> is `q6`, `[q6]`, `#12`, `ticket 12`, `12:` or
                         `**12**`; every number must be a ticket
   `- ... [ladder ... cleared=...]`, `- none`
+  `- Codex down: ...`,  the marked lines codex_blocker.py and
+  `- Codex NO-GO on merged ...`   boss_recheck.py write
   indented lines        under such a bullet
 
 No code fence and no comment anywhere in the section.
@@ -102,7 +104,7 @@ EXTERNAL = re.compile(r"(?i)^external\b")
 # `External <id>: <party>: <what>`; without a party the id needs a digit, or `External a call: x` would have one
 NAMED_EXTERNAL = re.compile(r"(?i)^external\s+(?:([\w.-]+)\s*:\s*([^:]{1,40}):\s+|([\w.-]*\d[\w.-]*)\s*:\s*)(.*)$")
 TWO_DIGIT_ID = re.compile(r"^#?\d{2,3}[a-z]?\b(?![.:/-]\d)")      # ticket ids are written 05, a count is not
-CLOSED = re.compile(r"(?i)\s*\(closed(\s+\d{4}-\d\d-\d\d)?\)\s*\.?$")
+CLOSED = re.compile(r"(?i)\s*\(closed\s+\d{4}-\d\d-\d\d\)\s*\.?$")
 
 
 def tid(raw):
@@ -405,6 +407,9 @@ BLOCKER_BULLET = re.compile(r"^[-*] +(.*)$")
 # or a repository's name never counts as one.
 OPENING_REF = re.compile(r"^(?:\d{4}-\d\d-\d\d +)?(?:\*\*)?(?:\[(q\d+)\]|(q\d+)\b|(?:#|[Tt]icket #?)(\d+[a-z]?)\b(?![.:/-]\d)"
                          r"|(\d+[a-z]?)(?=:(?!\d))|(?<=\*\*)(\d+[a-z]?)(?=\*\*))")
+# What codex_blocker.py and boss_recheck.py write. Their own tests run their output through
+# check_tracker, so a writer and this reader cannot drift apart unnoticed.
+WRITTEN = re.compile(r"^Codex (?:down:|NO-GO on merged [^\s#]+#\d+ \(round \d+\)) .*\[ladder id=(?:cd|fx)[0-9a-f]+ ")
 HIDING = re.compile(r"<!--|-->|```|~~~")
 MISSPELLED = re.compile(r"(?i)^#{1,6}\s*open\s+blockers")
 
@@ -445,7 +450,7 @@ def check_tracker(path, nums):
         elif m:
             ref = OPENING_REF.match(m.group(1))
             num = ref and (ref.group(3) or ref.group(4) or ref.group(5))
-            ok = cleared(line) or bool(ref) and (not num or tid(num) in nums)
+            ok = cleared(line) or bool(WRITTEN.match(m.group(1))) or bool(ref) and (not num or tid(num) in nums)
         else:
             ok = False
         under = ok and (under if line[0] in " \t" else bool(m))

@@ -558,15 +558,14 @@ def _fence_step(fence: "str | None", line: str) -> "tuple[str | None, bool]":
 
 def _headings(text: str) -> list[tuple[int, str]]:
     """(line index, heading without sheaf comments) of each `## ` line outside a
-    sheaf comment and outside a fenced code block. A fence nobody closes hides nothing."""
-    out, hidden, fence = [], [], None
+    sheaf comment and outside a fenced code block. A fence nobody closes runs to the end:
+    no heading is read inside it, so no section starts or ends there."""
+    out, fence = [], None
     for i, ln in enumerate(objective._masked(text).split("\n")):
         fence, marker = _fence_step(fence, ln)
-        if marker and fence is None:
-            hidden = []
-        elif not marker and NEXT_H2_RE.match(ln):
-            (out if fence is None else hidden).append((i, ln.rstrip()))
-    return sorted(out + hidden)
+        if not marker and fence is None and NEXT_H2_RE.match(ln):
+            out.append((i, ln.rstrip()))
+    return out
 
 
 def _bounds(lines: list[str], heads: list[tuple[int, str]], n: int) -> int:

@@ -74,7 +74,8 @@ The shapes are a closed list (`frontier.py`'s docstring is the same list):
   `(closed YYYY-MM-DD)`. Inline, items are separated by `,`, `;` or `and`.
 - **Under `## Open blockers`** (checked with `--tracker`): blank lines, bullets
   that open with `q6`, `#12`, `ticket 12`, `12:` or `**12**` (a date may come
-  first), cleared ladder lines, `- none`, and indented lines under them. No code
+  first), cleared ladder lines, the `Codex down` and `Codex NO-GO on merged` lines
+  the tools write, `- none`, and indented lines under them. No code
   fence and no comment.
 
 **No plan, no tickets, or exit 2: stop.** Tell the owner which is missing and

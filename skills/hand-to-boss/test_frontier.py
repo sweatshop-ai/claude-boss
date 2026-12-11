@@ -280,6 +280,12 @@ class FrontierCase(unittest.TestCase):
 
     # -- external blockers are objects
 
+    def test_an_external_closed_without_a_date_stays_open(self):
+        self.put("01-a.md", ticket("01", "A", "\n- External: reopen the account (closed)"))
+        code, out, err = self.run_json()
+        self.assertEqual(code, 0, err)
+        self.assertEqual([e["closed"] for e in self.by_num(out)["01"]["external"]], [False])
+
     def test_external_blockers_have_an_id_a_party_and_a_closed_state(self):
         self.put("01-a.md", ticket("01", "A", "\n- External: a signed order (client-a)\n"
                                    "- External q7: client-b: the access list"))
