@@ -475,5 +475,35 @@ class CommandLine(unittest.TestCase):
         self.assertFalse((self.dir / "nope.goal.md").exists())
 
 
+class FencesAndComments(unittest.TestCase):
+    """What counts as a heading is the same for every reader and writer."""
+
+    def test_a_state_with_an_unclosed_fence_is_refused(self):
+        for write in (objective.set_state, objective.set_next):
+            with self.subTest(write=write.__name__), self.assertRaises(ValueError):
+                write("## State\nold\n\n## Done when\n- [ ] a\n", "```\nlog\n")
+
+    def test_an_unclosed_fence_on_a_page_hides_no_heading(self):
+        page = "## State\n```\nold\n\n## Done when\n- [ ] a\n"
+        self.assertIn("## Done when\n- [ ] a", objective.set_state(page, "new"))
+
+    def test_a_fence_marker_inside_a_comment_opens_no_fence(self):
+        page = ("## State\n<!-- sheaf-comment id=c1\n```\n-->\nold\n\n"
+                "## Done when\n- [ ] a\n```\nx\n```\n")
+        self.assertIn("## Done when\n- [ ] a", objective.set_state(page, "new"))
+
+    def test_a_fenced_example_is_not_read_as_a_section(self):
+        page = ("## Outcome\n```\n## Next, in priority order\n1. demo/99\n## State\nexample\n```\n\n"
+                "## Next, in priority order\n1. demo/01\n\n## State\nreal\n")
+        self.assertEqual(objective.next_items(page), ["1. demo/01"])
+        self.assertEqual(objective.section(page, "State"), "real")
+        self.assertEqual(objective.excerpt(page, "State"), "## State\nreal\n")
+
+    def test_prose_that_opens_with_priority_is_not_the_priority(self):
+        page = "# Objective — demo\n_Status: OPEN_\nPriority: Now\n## Outcome\nx\n"
+        body = "## Outcome\nPriority: resolve the outstanding issue\n"
+        self.assertIn("\nPriority: Now\n", objective.with_body(page, body))
+
+
 if __name__ == "__main__":
     unittest.main()

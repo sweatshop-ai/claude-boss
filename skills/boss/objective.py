@@ -54,7 +54,7 @@ STATUS_RE = re.compile(r"^_Status:\s*(.+?)_\s*$")
 HEADING = "# Objective — "
 NEXT = "Next, in priority order"
 STATE = "State"
-PRIORITY_RE = re.compile(r"^_?\**Priority:")
+PRIORITY_RE = re.compile(r"^_?\**Priority:\**\s*(?:Now|Next|Later)[\s*_.]*$", re.I)
 
 
 def status(text: str) -> str:
@@ -226,13 +226,11 @@ def _reglue(old_lines, body: str) -> str:
 def _carried(text: str, body: str) -> str:
     """`body` with what only `text` has of the `Priority:` line and `## State`."""
     lines = text.split("\n")
-    old, new = _unfenced(lines), _unfenced(body.split("\n"))
-    priority = next((ln for ln, seen in zip(lines, _masked("\n".join(old)).split("\n"))
-                     if PRIORITY_RE.match(seen)), None)
-    if priority and not any(map(PRIORITY_RE.match, _masked("\n".join(new)).split("\n"))):
+    priority = next((ln for ln, seen in zip(lines, _seen(text)) if PRIORITY_RE.match(seen)), None)
+    if priority and not any(map(PRIORITY_RE.match, _seen(body))):
         body = "\n%s\n\n%s" % (priority, body.lstrip("\n"))
-    span = _section_span(old, STATE)
-    if span and _section_span(new, STATE) is None:
+    span = _section_span(lines, STATE)
+    if span and _section_span(body.split("\n"), STATE) is None:
         state = "\n".join(lines[span[0] - 1:span[1]]).rstrip("\n")
         body = "%s\n\n%s" % (body.rstrip("\n"), state)
     return body
@@ -259,17 +257,17 @@ def with_body(text: str, body: str) -> str:
 
 def section(text: str, title: str) -> str:
     """The body of `## <title>`, up to the next `## `, stripped."""
-    m = re.search(r"^##\s+%s\s*%s\s*$(.*?)(?=^##\s|\Z)" % (re.escape(title), HEAD_TAIL),
-                  _masked(text), re.M | re.S)
-    return m.group(1).strip() if m else ""
+    span = _section_span(text.split("\n"), title)
+    return "\n".join(_masked(text).split("\n")[slice(*span)]).strip() if span else ""
 
 
 def excerpt(text: str, title: str):
     """`## <title>` with its body as written, up to the next `## `, or None.
 
     The heading matches on its prefix up to a word boundary (`## Done when<!-- … -->`,
-    `## Pause when (owner)`); a `## ` line inside a sheaf comment is not a heading."""
-    lines, seen = text.split("\n"), _masked(text).split("\n")
+    `## Pause when (owner)`); a `## ` line inside a sheaf comment or a code fence
+    is not a heading."""
+    lines, seen = text.split("\n"), _seen(text)
     head = re.compile(r"^##\s+%s\b" % re.escape(title))
     at = next((i for i, ln in enumerate(seen) if head.match(ln)), None)
     if at is None:
@@ -278,25 +276,34 @@ def excerpt(text: str, title: str):
     return "\n".join(lines[at:end]) + ("\n" if end < len(lines) else "")
 
 
-def _unfenced(lines) -> list:
-    """`lines` with fenced code blanked, so an example is not read as the page's own."""
-    out, fence = [], ""
-    for ln in lines:
+def _unfenced(lines) -> tuple:
+    """(`lines` with fenced code blanked, where a fence that never closes opens or
+    None). Such a fence blanks nothing: it must not hide the headings after it."""
+    out, fence, opened = [], "", None
+    for i, ln in enumerate(lines):
         m = re.match(r"\s*(`{3,}|~{3,})", ln)
         if not fence:
-            fence = m.group(1) if m else ""
+            fence, opened = (m.group(1), i) if m else ("", None)
             out.append("" if m else ln)
         else:
             if m and m.group(1).startswith(fence) and not ln.strip().strip(fence[0]):
-                fence = ""
+                fence, opened = "", None
             out.append("")
-    return out
+    if opened is not None:
+        out[opened:] = lines[opened:]
+    return out, opened
+
+
+def _seen(text: str) -> list:
+    """The lines of `text` as its headings are looked for: sheaf comments first
+    (a fence marker in a thread opens nothing), then code fences, blanked."""
+    return _unfenced(_masked(text).split("\n"))[0]
 
 
 def _section_span(lines, title):
     """(first, end) line indices of `## <title>`'s body, or None."""
     head = re.compile(r"^##\s+%s\s*%s\s*$" % (re.escape(title), HEAD_TAIL))
-    seen = _masked("\n".join(lines)).split("\n")
+    seen = _seen("\n".join(lines))
     at = next((i for i, ln in enumerate(seen) if head.match(ln)), None)
     if at is None:
         return None
@@ -387,7 +394,9 @@ def _set_section(text: str, title: str, body: str) -> str:
     it stay. A file without the section gets it at the end. The sheaf comments of
     the lines it replaces stay at the end of the section."""
     lines = text.split("\n")
-    span = _section_span(_unfenced(lines), title)
+    if _unfenced(_masked(body).split("\n"))[1] is not None:
+        raise ValueError("a code fence opens and never closes")
+    span = _section_span(lines, title)
     new = body.rstrip("\n").split("\n")
     if span is None:
         return text.rstrip("\n") + "\n\n## %s\n%s\n" % (title, "\n".join(new))
@@ -412,7 +421,7 @@ def set_next(text: str, body: str) -> str:
 def set_state(text: str, body: str) -> str:
     """`## State` is rewritten whole, so it cannot hold a `## ` line of its own: the
     next rewrite would stop there and leave the rest behind."""
-    if any(re.match(r"##\s", ln) for ln in _masked(body).split("\n")):
+    if any(re.match(r"##\s", ln) for ln in _seen(body)):
         raise ValueError("the state cannot hold a `## ` heading")
     return _set_section(text, STATE, body)
 
