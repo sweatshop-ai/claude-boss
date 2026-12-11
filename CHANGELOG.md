@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A ladder marker under a second `## Open blockers` heading is no longer silent.** The ladder still acts on the first section only; it reports an open marker found under a later heading once, through the malformed-marker alert, and never rewrites it. Test: `test_ladder_card.py`.
 - **`frontier.py --json` is a complete work source, and blocker prose it cannot read is reported.** Each ticket carries `party`, `person`, `path` and `last_update`; `External` blockers are objects (`id`, `party`, `what`, `closed`); a ticket for a person reads `for-human` and is not ready for agents; `--tracker <pm/track.md>` checks every line under `## Open blockers`. Both the `Blocked by` field and that section are now a closed list of shapes (`frontier.py` docstring, hand-to-boss skill): any other line, among them prose, a code fence, a comment or a wrapped line, exits 2 with file and line, where it was dropped before. A folder with such a line stops pulse hand-out and claim until it is fixed. An issue marked `ready-for-human` reads `for-human` on a `gh:` source too. Pulse reads every `## Open blockers` section, not only the first, and no fence or comment hides a line in one; the goal graph counts tickets on a person and draws one node per named blocker. Tests: `test_frontier.py`, `test_tracker.py`, `test_goal_graph.py`.
 
 ## 0.40.1
