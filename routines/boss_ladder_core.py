@@ -640,7 +640,8 @@ def selftest() -> int:
         said = [p for p in (sub / "posts.log").read_text().splitlines() if "names no ticket" in p]
         check("unnamed said once", len(said), 1)
         check("unnamed names its line", "unnamed.md:2" in said[0] if said else None, True)
-        check("unnamed still escalates", "id=nn01" in nn.read_text() and "last=15" in nn.read_text(), True)
+        check("unnamed still escalates",
+              ["last=15" in ln for ln in nn.read_text().splitlines() if "id=nn01" in ln], [True])
 
         # --- prose outside ## Open blockers is not a marker
         # This is the 14:59 failure: a roster row documenting the format parsed

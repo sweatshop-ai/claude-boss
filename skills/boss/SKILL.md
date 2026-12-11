@@ -1078,7 +1078,7 @@ END_OF_QUESTION
 boss-ask <track> q7 --wait        # in the background (run_in_background), alone
 ```
 
-Write the ticket first (P12), then `q7` on its pointer line under `## Open blockers`: the pulse
+Write the ticket first (P12), then open its pointer line under `## Open blockers` with `q7`: the pulse
 then does not press that blocker. `--recommend` only when you do recommend; `--multi` when
 several options can be chosen; the owner can always type, or press "no answer". `--wait` run
 alone prints one line and exits: `ANSWER q7: <labels>. <typed text>` or `NO ANSWER q7: <why>`,

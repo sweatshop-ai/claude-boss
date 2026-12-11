@@ -357,7 +357,7 @@ STATE_LINE = re.compile(r"^- STATE LINE \d{4}-\d\d-\d\d \d\d:\d\d \([^)]+\):")
 BLOCKER_BULLET = re.compile(r"^[-*] +(.*)$")
 # The reference opens the line: nothing is searched for further in, so a PR link, a URL
 # or a repository's name never counts as one.
-OPENING_REF = re.compile(r"^(?:\d{4}-\d\d-\d\d +)?(?:\*\*)?(?:\[(q\d+)\]|(q\d+)\b|(?:#|[Tt]icket #?)(\d+[a-z]?)\b(?![.:/-]\d)"
+OPENING_REF = re.compile(r"^(?:\d{4}-\d\d-\d\d +)?(?:\*\*)?(?:\[(q\d{1,6})\]|(q\d{1,6})\b|(?:#|[Tt]icket #?)(\d+[a-z]?)\b(?![.:/-]\d)"
                          r"|(\d+[a-z]?)(?=:(?!\d))|(?<=\*\*)(\d+[a-z]?)(?=\*\*))")
 # What codex_blocker.py and boss_recheck.py write. Their own tests run their output through
 # check_tracker, so a writer and this reader cannot drift apart unnoticed.
@@ -372,11 +372,6 @@ def cleared(line):
     return bool(marker and marker[1].get("cleared"))
 
 
-# A card id anywhere on the line names it, as park.names_question reads it; a ticket only where
-# frontier.py reads one, at the start.
-CARD_ID = re.compile(r"(?<![\w/.-])q\d+(?![\w/-]|\.\w)")
-
-
 def is_unnamed(line: str) -> bool:
     """Is this line an Open-blockers entry that names neither a ticket nor a question id? An entry
     points at the work item it escalates; `none`, a cleared line, the boss's STATE LINE and the
@@ -386,8 +381,7 @@ def is_unnamed(line: str) -> bool:
     if not m:
         return False
     entry = m.group(1)
-    return not (NO_BLOCKER.match(entry) or OPENING_REF.match(entry) or CARD_ID.search(entry.split(TOKEN)[0])
-                or WRITTEN.match(entry) or cleared(line)
+    return not (NO_BLOCKER.match(entry) or OPENING_REF.match(entry) or WRITTEN.match(entry) or cleared(line)
                 or (STATE_LINE.match(line) and not LADDER_TOKEN.search(line)))
 
 

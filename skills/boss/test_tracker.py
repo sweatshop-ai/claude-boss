@@ -818,14 +818,16 @@ class UnnamedBlockers(unittest.TestCase):
     def unnamed(self, *lines):
         return tracker.unnamed_blockers("## Open blockers\n%s\n\n## Log\n- prose\n" % "\n".join(lines))
 
-    def test_a_q_inside_a_url_or_path_is_no_card(self):
-        for line in ("- see https://example.test/o/q3/pull/12", "- read docs/q3.md"):
-            self.assertEqual(tracker.unnamed_blockers("## Open blockers\n" + line + "\n"), [line])
+    def test_a_card_id_names_a_line_only_where_frontier_reads_one(self):
+        for line in ("- the org name q3", "- see https://example.test/?ref=q3",
+                     '- sign in <!-- note quote="q3" -->', "- q1234567: sign in",
+                     '- sign in [ladder id=ab12 ask="sign in"] (q3)'):
+            self.assertTrue(tracker.is_unnamed(line), line)
 
     def test_a_ticket_or_a_card_id_names_the_line(self):
         for line in ("- 07: sign in to the registrar", "- #7 sign in", "- ticket 7 sign in",
                      "- q3 which plan", "- [q3] 2026-01-02 10:00: which plan", "- **07** sign in",
-                     "- 2026-01-02 07: sign in", "- the org name q3"):
+                     "- 2026-01-02 07: sign in"):
             self.assertEqual(self.unnamed(line), [], line)
 
     def test_a_line_naming_neither_is_returned(self):

@@ -296,7 +296,7 @@ class Frontier(PulseCase):
 
     def test_a_park_on_the_owner_wakes_when_the_blocker_is_cleared(self):
         self.graph_one_done_one_open()
-        self.tracker(blockers="- the org name q7")
+        self.tracker(blockers="- q7: the org name")
         self.park("Ada", "owner:q7")
         self.card("q7")
         self.assertEqual(self.pulse_with_team([("Ada", "w:1.0")], 2), "")

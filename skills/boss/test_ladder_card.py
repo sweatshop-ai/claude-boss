@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 CORE = HERE.parent.parent / "routines" / "boss_ladder_core.py"
 TZ = timezone(timedelta(hours=2))
-LINE = ('- needs a choice, card q1 [ladder id=due1 t0=2026-09-18T10:00+02:00 last=0 '
+LINE = ('- q1: needs a choice [ladder id=due1 t0=2026-09-18T10:00+02:00 last=0 '
         'next=2026-09-18T10:05+02:00 ask="answer card q1"]\n')
 
 
