@@ -61,8 +61,21 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/hand-to-boss/frontier.py <issues-dir>
 ```
 
 Exit 0 prints the frontier. Exit 2 names what is wrong: no tickets, a ticket
-without Blocked by, a reference to a ticket that does not exist, a Blocked by
-item that is no ticket id, `None` or `External <id>: <party>: <what>`.
+without Blocked by, a reference to a ticket that does not exist, or a line
+outside the accepted shapes.
+
+The shapes are a closed list (`frontier.py`'s docstring is the same list):
+
+- **The Blocked by field** runs from `**Blocked by:**` to the next `**Field:**`
+  line, `#` heading or end of file. Only blank lines, `- <item>` bullets before
+  any checklist, and an acceptance checklist `- [ ]` with its indented lines.
+- **An item** is `None`, `<id>` (with `(note)`s, or `:` / a dash and a title),
+  `External: <what>` or `External <id>: <party>: <what>`, closed by a trailing
+  `(closed YYYY-MM-DD)`. Inline, items are separated by `,`, `;` or `and`.
+- **Under `## Open blockers`** (checked with `--tracker`): blank lines, bullets
+  that open with `q6`, `#12`, `ticket 12`, `12:` or `**12**` (a date may come
+  first), cleared ladder lines, `- none`, and indented lines under them. No code
+  fence and no comment.
 
 **No plan, no tickets, or exit 2: stop.** Tell the owner which is missing and
 point to `grill` to settle the plan and `to-tickets` to cut it. The graph is the

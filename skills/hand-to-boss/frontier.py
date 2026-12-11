@@ -6,12 +6,41 @@ per ticket, first line `# NN: title`, a `**Blocked by:**` field (inline, or a
 bullet list under it), a `**Status:**` line and, once the boss has handed it
 out, a `**Claimed by:**` line.
 
-A blocker is either another ticket (`- 03: title`, or `03, 05` inline; only
-the leading id of each item counts) or something outside the team
-(`- External: who does what`, or `- External <id>: <party>: <what>`; a trailing
-`(closed YYYY-MM-DD)` closes it). Anything else in the field is an error, never
-dropped: inline, only ids (each alone, with a `(note)` or a `: title`), `None`
-and `External` items; in a bullet list, items that start with one of those.
+A blocker is either another ticket or something outside the team.
+
+Accepted shapes. Any other line is reported with its number and the exit is 2:
+a line read wrongly or passed over would make a blocked ticket read as ready.
+
+The `**Blocked by:**` field is its own line and every line after it up to the
+next `**Field:**` line, the next `#` heading or the end of the file. A file has
+one. Inline, its value is a list of items separated by `,`, `;` or `and`. Under
+it, only these:
+
+  blank
+  `- <item>`            at the left margin, before any checklist
+  `- [ ] ...`           an acceptance checklist, and indented lines under it
+
+An item is one of:
+
+  `None` / `Nothing`    alone, with a `(note)`, or `- can start immediately`
+  `<id>`                `05`, `#5`, `05a`, then nothing, a `.`, `(note)`s, or
+                        `:` / a dash and a title (after a dash, not a digit)
+  `External: <what>`    or `External <id>: <party>: <what>`; a trailing
+                        `(closed YYYY-MM-DD)` closes it
+
+An empty field is an error: write `None`.
+
+Under a tracker's `## Open blockers` heading (with --tracker), only these:
+
+  blank
+  `- <ref> ...`         or `*`, at the left margin, after an optional date.
+                        <ref> is `q6`, `[q6]`, `#12`, `ticket 12`, `12:` or
+                        `**12**`; every number must be a ticket
+  `- ... [ladder ... cleared=...]`, `- none`
+  indented lines        under such a bullet
+
+No code fence and no comment anywhere in the section.
+
 `**Party:**` and `**Person:**` say who holds a ticket; without a Party it is
 `agent` when the Status is ready-for-agent or it is claimed. Ids are compared in one form, at least two digits
 (`1`, `01` and `001` are the same ticket). A ticket split into parts has
@@ -40,10 +69,9 @@ Usage:
 
 Exit 2 when the input is not a ticket graph: no ticket files, a file that is
 not UTF-8, a ticket with no Blocked by field, a reference to a ticket that
-does not exist, a ticket that blocks itself, a cycle, Blocked by prose it cannot
-read, or (with --tracker) an open blocker line naming neither a ticket nor a `q`
-id. A boss started on a
-broken graph works the wrong frontier, or waits for ever.
+does not exist, a ticket that blocks itself, a cycle, or a line outside the
+accepted shapes. A boss started on a broken graph works the wrong frontier, or
+waits for ever.
 
 `claim` exits 3 when the ticket is not ready: already claimed (the claimant is
 named), done, or still blocked. It writes only that one file, under a lock,
@@ -67,13 +95,13 @@ TICKET_FILE = re.compile(r"^(\d{1,3}[a-z]?)-.*\.md$")
 LEADING_ID = re.compile(r"^\s*#?(\d{1,3}[a-z]?)\b(?![.:/-]\d)")
 ID = re.compile(r"^(\d+)([a-z]?)$")
 NO_BLOCKER = re.compile(r"(?i)^(none|nothing)(\s*\([^()]*\)|\s*[-—–:]\s*(it )?can start immediately)?\s*\.?$")
-CHECKBOX = re.compile(r"^- \[[ xX]\]")
-INLINE_ID = re.compile(r"^#?\d{1,3}[a-z]?(\s*\((?:[^()]|\([^()]*\))*\))*(\s*(:|—|–|-\s).*|\s*\.)?$")
+CHECKBOX = re.compile(r"^- \[[ xX]\](\s|$)")
+HEADING = re.compile(r"^ {0,3}#{1,6}(\s|$)")
+INLINE_ID = re.compile(r"^#?\d{1,3}[a-z]?(\s*\((?:[^()]|\([^()]*\))*\))*(\s*(:|(—|–|-\s)(?!\s*#?\d)).*|\s*\.)?$")
 EXTERNAL = re.compile(r"(?i)^external\b")
 # `External <id>: <party>: <what>`; without a party the id needs a digit, or `External a call: x` would have one
 NAMED_EXTERNAL = re.compile(r"(?i)^external\s+(?:([\w.-]+)\s*:\s*([^:]{1,40}):\s+|([\w.-]*\d[\w.-]*)\s*:\s*)(.*)$")
 TWO_DIGIT_ID = re.compile(r"^#?\d{2,3}[a-z]?\b(?![.:/-]\d)")      # ticket ids are written 05, a count is not
-CONTINUATION_END = re.compile(r"^([-*+]\s|\*\*|#+(\s|$)|<!--|\||```)")
 CLOSED = re.compile(r"(?i)\s*\(closed(\s+\d{4}-\d\d-\d\d)?\)\s*\.?$")
 
 
@@ -128,6 +156,35 @@ def status_word(status):
     return word.group(1).lower() if word else ""
 
 
+def read_blocked(lines, at, value):
+    """((line, item, inline) triples, index of the first line after the field) for the
+    field on `lines[at]`. The shapes are the module docstring's; `inline` None is a line
+    outside them."""
+    if value.count("(") != value.count(")"):      # which commas separate would be a guess
+        items = [(at + 1, value, None)]
+    else:
+        items = [(at + 1, s, True) for s in split_inline(value)]
+    checklist, j = False, at + 1
+    while j < len(lines):
+        line, text = lines[j], lines[j].strip()
+        if FIELD.match(text):
+            break
+        if not text or checklist and line[0] in " \t":
+            pass
+        elif HEADING.match(line):
+            break
+        elif CHECKBOX.match(line):
+            if not items:                           # a checklist is no blocker list
+                items.append((j + 1, text, None))
+            checklist = True
+        elif line.startswith("- ") and not checklist:
+            items.append((j + 1, text[2:].strip(), False))
+        else:
+            items.append((j + 1, text, None))
+        j += 1
+    return items or [(at + 1, "(empty: write None)", None)], j
+
+
 def parse(path):
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -144,31 +201,10 @@ def parse(path):
         if m:
             key, val = m.group(1).strip().lower(), m.group(2).strip()
             if key == "blocked by":
-                # inline items are comma-separated; bullet items are one each,
-                # commas and all, since a title may carry one
-                items = [(i + 1, s, True) for s in split_inline(val)]
-                j = i + 1
-                # a wrapped line belongs to the field and cannot be read: reported, never dropped
-                while j < len(lines) and lines[j].strip() and not CONTINUATION_END.match(lines[j].strip()):
-                    items.append((j + 1, lines[j].strip(), None))
-                    j += 1
-                checklist = False       # the acceptance checklist may follow the field
-                while j < len(lines) and (lines[j].strip().startswith("- ") or not lines[j].strip()
-                                          or lines[j][:1].isspace()):
-                    if lines[j].strip() and not lines[j].strip().startswith("- "):
-                        if FIELD.match(lines[j].strip()):
-                            break                          # an indented field: the outer loop reads it
-                        if not checklist:                  # a wrapped bullet: reported, the list goes on
-                            items.append((j + 1, lines[j].strip(), None))
-                    elif lines[j].strip():
-                        item = lines[j].strip()[2:].strip()
-                        if items and CHECKBOX.match(lines[j].strip()):
-                            checklist = True
-                        elif not checklist or EXTERNAL.match(item) or INLINE_ID.match(item) or TWO_DIGIT_ID.match(item) \
-                                or item.startswith("#"):
-                            items.append((j + 1, item, False))
-                    j += 1
-                t["blocked_raw"] = items
+                items, j = read_blocked(lines, i, val)
+                if t["blocked_raw"] is not None:
+                    items.append((i + 1, "a second Blocked by field", None))
+                t["blocked_raw"] = (t["blocked_raw"] or []) + items
                 i = j
                 continue
             if key == "status":
@@ -219,7 +255,7 @@ def split_blockers(items, num):
             m = LEADING_ID.match(item)
             if m:
                 internal.append(tid(m.group(1)))
-            if not m or inline and not INLINE_ID.match(item):
+            if not m or not INLINE_ID.match(item):
                 unread.append((line, item))
     return internal, outside, unread
 
@@ -364,33 +400,58 @@ def claim_github(repo, parent, num, name):
     return 0
 
 
-BLOCKER_LINE = re.compile(r"^([-*+]|\d+[.)])\s+(.*)$")
-TICKET_REF = re.compile(r"(?:^(?:\[[^\]]*\]\s*)?#?|\btickets?\s+#?|\b[a-z][\w-]*/|#)(\d{1,6}[a-z]?)\b(?![.:/-]\d)")
-PR_REF = re.compile(r"(?i)\[[^\]]*\]\([^)\s]*/pull/\d+[^)]*\)|https?://\S*/pull/\d+\S*|\b(?:PRs?|pull requests?)\s*#?\d+")
+BLOCKER_BULLET = re.compile(r"^[-*] +(.*)$")
+# The reference opens the line: nothing is searched for further in, so a PR link, a URL
+# or a repository's name never counts as one.
+OPENING_REF = re.compile(r"^(?:\d{4}-\d\d-\d\d +)?(?:\*\*)?(?:\[(q\d+)\]|(q\d+)\b|(?:#|[Tt]icket #?)(\d+[a-z]?)\b(?![.:/-]\d)"
+                         r"|(\d+[a-z]?)(?=:(?!\d))|(?<=\*\*)(\d+[a-z]?)(?=\*\*))")
+HIDING = re.compile(r"<!--|-->|```|~~~")
+MISSPELLED = re.compile(r"(?i)^#{1,6}\s*open\s+blockers")
+
+
+def cleared(line):
+    try:
+        marker = tracker.scan_marker(line)
+    except tracker.MarkerError:
+        return False
+    return bool(marker and marker[1].get("cleared"))
 
 
 def check_tracker(path, nums):
-    """An error for every open `## Open blockers` line that names neither a ticket
-    of this graph nor a `q` id. Every such section counts."""
+    """An error for every line under an `## Open blockers` heading that has not one of the
+    accepted shapes, or names a ticket this graph has not. Every such section counts."""
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError) as e:
         return ["%s: %s" % (path, e)]
-    errors, nums = [], {tid(n) for n in nums}      # GitHub numbers are not zero-padded
+    nums = {tid(n) for n in nums}      # GitHub numbers are not zero-padded
+    errors = ["%s:%d: write the heading `## Open blockers`" % (path, i + 1)
+              for i, l in enumerate(lines) if MISSPELLED.match(l) and not tracker.BLOCKERS_RE.match(l)]
+    under, previous = False, None
     for i in tracker.blocker_indices(lines):
-        m = BLOCKER_LINE.match(lines[i])
-        if not m or NO_BLOCKER.match(m.group(2)):
+        line = lines[i]
+        if previous is None or i != previous + 1:
+            under = False
+        previous = i
+        if not line.strip():
             continue
-        try:
-            marker = tracker.scan_marker(lines[i])
-        except tracker.MarkerError:
-            marker = None
-        if marker and marker[1].get("cleared"):
-            continue
-        text = m.group(2).split("[ladder ")[0].replace("**", "")
-        if re.search(r"\bq\d+\b", text) or any(tid(n) in nums for n in TICKET_REF.findall(PR_REF.sub("", text))):
-            continue
-        errors.append("%s:%d: names no ticket and no q id: %s" % (path, i + 1, text.strip()[:80]))
+        m = BLOCKER_BULLET.match(line)
+        if HIDING.search(line):
+            ok = False
+        elif line[0] in " \t":
+            ok = under
+        elif NO_BLOCKER.match(m.group(1) if m else line):
+            ok = True
+        elif m:
+            ref = OPENING_REF.match(m.group(1))
+            num = ref and (ref.group(3) or ref.group(4) or ref.group(5))
+            ok = cleared(line) or bool(ref) and (not num or tid(num) in nums)
+        else:
+            ok = False
+        under = ok and (under if line[0] in " \t" else bool(m))
+        if not ok:
+            errors.append("%s:%d: not an open blocker line (`- <q id or ticket> ...`): %s"
+                          % (path, i + 1, line.strip()[:80]))
     return errors
 
 
@@ -427,7 +488,7 @@ def load_tickets(folder):
             t["blocked_by"], t["external"] = [], []
             continue
         t["blocked_by"], t["external"], unread = split_blockers(t["blocked_raw"], t["num"])
-        errors += ["%s:%d: cannot read the Blocked by item %r (ticket id, None or External)"
+        errors += ["%s:%d: cannot read the Blocked by line %r (ticket id, None or External; see frontier.py)"
                    % (t["file"], line, item[:80]) for line, item in unread]
         for n in t["blocked_by"]:
             if n == t["num"]:

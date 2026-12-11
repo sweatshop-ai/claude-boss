@@ -3,7 +3,8 @@
 
   pm/<track>.md        the tracker. Its `## Open blockers` section holds one
                        line per thing blocked on the owner; a line the ladder
-                       escalates carries a marker.
+                       escalates carries a marker. The accepted line shapes are
+                       listed once, in hand-to-boss/frontier.py's docstring.
 
 The objective, pm/<track>.goal.md, has its own module: objective.py.
 
@@ -313,25 +314,21 @@ def blockers_range(lines: list[str]) -> tuple[int, int]:
 def blocker_indices(lines: list[str]) -> list[int]:
     """The line indices of every `## Open blockers` body, in file order: a tracker
     may carry more than one. blockers_range, the first, is where a new line goes.
-    Headings and lines inside a code fence are examples, never blockers."""
-    text = "\n".join(ln.rstrip("\r\n") for ln in lines)
-    masked = objective._masked(text, "\0").split("\n")
-    heads = _headings(text)
-    out = []
-    for n, (i, head) in enumerate(heads):
-        if not BLOCKERS_RE.match(head):
-            continue
-        fence, held = None, []                 # `held`: lines of a fence not yet closed
-        for k in range(i + 1, _bounds(lines, heads, n)):
-            seen = masked[k].replace("\0", "")
-            if "\0" in masked[k] and not seen.strip():
-                continue                       # wholly inside a sheaf comment
-            fence, marker = _fence_step(fence, seen)
-            if marker and fence is None:
-                held = []
-            elif not marker:
-                (out if fence is None else held).append(k)
-        out.extend(held)
+
+    Nothing hides a line: a code fence or a sheaf comment in a body is part of it, and an
+    example of the heading is read like the heading. A section ends only at a `## ` line
+    that is a heading, outside every comment and fence. So a doubt shows a line too many,
+    never a blocker too few. `frontier.py --tracker` says which lines have an accepted shape."""
+    lines = [ln.rstrip("\r\n") for ln in lines]
+    heads = {i for i, _ in _headings("\n".join(lines))}
+    out, inside = [], False
+    for i, line in enumerate(lines):
+        if BLOCKERS_RE.match(line):
+            inside = True
+        elif inside and i in heads:
+            inside = False
+        elif inside:
+            out.append(i)
     return out
 
 

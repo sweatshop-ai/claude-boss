@@ -375,10 +375,49 @@ class FrontierCase(unittest.TestCase):
         code, _, err = self.blockers_of("01 (merged) and owner sign-off (pending)")
         self.assertEqual(code, 2, err)
 
-    def test_a_blocker_after_the_checklist_is_still_read(self):
-        code, t, err = self.blockers_of("\n- 01\n- [x] draft prepared\n- External: legal approval\n- 02")
+    def assert_unread(self, blocked, *lines):
+        """The ticket body's `lines` (file line numbers) are reported and the folder exits 2."""
+        code, _, err = self.blockers_of(blocked)
+        self.assertEqual(code, 2, "%r was read: %s" % (blocked, err))
+        for line in lines:
+            self.assertIn("09-t.md:%d:" % line, err, blocked)
+
+    def test_a_blocker_after_the_checklist_is_reported(self):
+        self.assert_unread("\n- 01\n- [x] draft prepared\n- External: legal approval\n- 02", 8, 9)
+        for tail in ("- #2 finish the rollout", "- 2a finish the rollout", "- 02 finish the rollout",
+                     "**x** and 02", "* 02", "1. 02"):
+            self.assert_unread("\n- 01\n- [x] done\n" + tail, 8)
+
+    def test_indented_lines_under_a_checklist_item_are_part_of_it(self):
+        code, t, err = self.blockers_of("\n- 01\n- [ ] tell the channels\n  - #engineering\n\n  and more")
         self.assertEqual(code, 0, err)
-        self.assertEqual((t["blocked_by"], [e["what"] for e in t["external"]]), (["01", "02"], ["legal approval"]))
+        self.assertEqual(t["blocked_by"], ["01"])
+
+    def test_a_fence_comment_quote_or_table_in_the_field_is_reported(self):
+        for hide in ("```", "~~~", "<!-- sheaf-comment quote=\"q1\"", "> 02", "| 02 |", "-->"):
+            self.assert_unread("\n- 01\n\n%s\n- 02" % hide, 8)
+
+    def test_prose_after_the_field_is_reported(self):
+        self.assert_unread("01\n\nAlso waits on the legal sign-off.", 7)
+        self.assert_unread("\n- 01\n\nNote: also these:\n\n- External: legal approval", 8)
+
+    def test_an_indented_heading_ends_the_field(self):
+        code, t, err = self.blockers_of("None\n\n  ## Acceptance criteria\n\n- anything")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(t["blocked_by"], [])
+
+    def test_a_second_blocked_by_field_is_reported(self):
+        self.assert_unread("01\n\n**Blocked by:** None", 7)
+
+    def test_an_empty_field_is_reported(self):
+        self.assert_unread("\n", 5)
+
+    def test_words_after_the_id_are_reported(self):
+        for item in ("- 01 plus legal approval", "- 01 - 02", "- 01 \u2013 02", "- 01 & 02"):
+            self.assert_unread("\n" + item, 6)
+        self.assert_unread("01 (see, 02", 5)
+        self.assert_unread("01: a (x, 02", 5)
+        self.assert_unread("01) , 02", 5)
 
     def test_a_bullet_after_a_wrapped_bullet_is_still_read(self):
         code, _, err = self.blockers_of("\n- 01\n  more words\n- External: legal approval")
@@ -397,20 +436,12 @@ class FrontierCase(unittest.TestCase):
         code, t, err = self.blockers_of("\n- 01\n\n\n- 02")
         self.assertEqual(t["blocked_by"], ["01", "02"], err)
 
-    def test_a_hash_number_bullet_after_the_checklist_is_read(self):
-        code, t, err = self.blockers_of("\n- 01\n- [x] done\n- #2 finish the rollout")
-        self.assertTrue(code == 2 or "02" in t["blocked_by"], err)
-
     def test_a_markdown_link_to_a_pr_is_no_ticket_reference(self):
         self.put("12-t.md", ticket("12", "T", "None"))
         self.put("track.md", "## Open blockers\n\n- PR [#12](https://example.test/o/r/pull/12) awaits review\n")
         r = subprocess.run([sys.executable, str(FRONTIER), "--tracker", str(self.dir / "track.md"), str(self.dir)],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 2, r.stderr)
-
-    def test_a_numbered_bullet_after_the_checklist_is_still_read(self):
-        code, t, err = self.blockers_of("\n- 01\n- [x] done\n- 02 finish the rollout")
-        self.assertTrue(code == 2 or "02" in t["blocked_by"], err)
 
     def test_a_wrapped_line_starting_with_a_hash_number_is_reported(self):
         code, _, err = self.blockers_of("01\n#02")
@@ -466,12 +497,38 @@ class FrontierCase(unittest.TestCase):
         for n in ("01", "02", "07"):
             self.put("%s-t.md" % n, ticket(n, "T", "None"))
         r = self.run_tracker(
-            "## Open blockers\n\n- 01 owner: ask client-a\n- [q6] 2026-11-25 17:45: access\n"
-            "- q20 owner go (ticket 01)\n- 07 waits on 01\n- the release for feature/02\n"
+            "## Open blockers\n\n- 01: ask client-a\n- [q6] 2026-11-25 17:45: access\n"
+            "- 2026-12-11 q20 owner go\n* #7 waits on 01\n- ticket 02 waits\n"
             "- **02** go [ladder id=abcd t0=2026-09-18T10:53+02:00 last=0 next=2026-09-18T10:58+02:00 ask=\"go\"]\n"
             "- old line [ladder id=efgh cleared=2026-09-18T10:53+02:00 ask=\"x\"]\n- none\n"
-            "  - a note under a line\nPlain text.\n\n## Pending\n\n- anything\n")
+            "  - a note under a line\n\n  and its second paragraph\n\n## Pending\n\nPlain text.\n")
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_reference_that_does_not_open_the_line_is_not_one(self):
+        self.put("12-t.md", ticket("12", "T", "None"))
+        for line in ("- PR [dependabot[bot] #12](https://example.test/a/r/pull/12)",
+                     "- [PR #12](https://example.test/a/r/pull/12)",
+                     "- see https://github.com/acme/q3/pull/12",
+                     "- approval <!-- sheaf-comment quote=\"q17\" -->",
+                     "- q3 go <!-- sheaf-comment -->",
+                     "- the release for feature/12", "- 12 signatures required",
+                     "Plain text.", "  indented with no bullet above", "### q3", "```", "| q3 |"):
+            r = self.run_tracker("## Open blockers\n\n%s\n" % line)
+            self.assertEqual(r.returncode, 2, line)
+            self.assertIn("track.md:3:", r.stderr, line)
+
+    def test_nothing_under_the_heading_is_hidden(self):
+        self.put("01-t.md", ticket("01", "T", "None"))
+        for hide in ("```\n<!-- sheaf-comment\n```", "<!-- sheaf-comment\n## Roster\n-->", "````\n```\n````"):
+            r = self.run_tracker("## Open blockers\n\n%s\n- ask the owner\n<!-- sheaf-comment b -->\n" % hide)
+            self.assertIn("ask the owner", r.stderr, hide)
+
+    def test_a_misspelled_blockers_heading_is_reported(self):
+        self.put("01-t.md", ticket("01", "T", "None"))
+        for head in ("## Open Blockers", "### Open blockers"):
+            r = self.run_tracker("%s\n\n- ask the owner\n" % head)
+            self.assertEqual(r.returncode, 2, head)
+            self.assertIn("track.md:1:", r.stderr)
 
     def test_a_pr_number_or_an_empty_cleared_is_no_reference(self):
         self.put("12-t.md", ticket("12", "T", "None"))
@@ -485,7 +542,7 @@ class FrontierCase(unittest.TestCase):
         self.put("01-t.md", ticket("01", "T", "None"))
         r = self.run_tracker(
             "## Open blockers\n\n- STATE AT WRAP-UP 2026-11-20 12:18: no open PR\n\n"
-            "## Roster\n\n- Mei\n\n## Open blockers (second)\n\n- 01 go\n- ask client-a (99)\n"
+            "## Roster\n\n- Mei\n\n## Open blockers (second)\n\n- 01: go\n- ask client-a (99)\n"
             "- PR #500 waits for the owner\n")
         self.assertEqual(r.returncode, 2)
         self.assertIn("track.md:3:", r.stderr)

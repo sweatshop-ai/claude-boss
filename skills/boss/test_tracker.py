@@ -119,22 +119,15 @@ class OpenBlockers(unittest.TestCase):
         self.assertEqual(tracker.open_blockers(TRACKER),
                          ["one", "two", 'three [ladder id=ab12 ask="x"]', "from the second section"])
 
-    def test_a_heading_inside_a_fence_is_no_section(self):
-        text = "## Open blockers\n- real\n\n## Notes\n```\n## Open blockers\n- example\n```\n"
-        self.assertEqual(tracker.open_blockers(text), ["real"])
+    def test_no_fence_or_comment_hides_a_blocker(self):
+        # An example shows up as a blocker rather than a blocker being taken for an example.
+        for hide in ("```\n<!-- sheaf-comment\n```", "<!-- sheaf-comment a\n## Roster\n-->",
+                     "```\n## Roster\n```", "````\n```\n````", "```"):
+            text = "## Open blockers\n%s\n- real\n<!-- sheaf-comment b -->\n" % hide
+            self.assertIn("real", tracker.open_blockers(text), hide)
 
-    def test_fenced_examples_are_never_blockers(self):
-        text = ("## Notes\n```\n## Open blockers\n- example\n```\n\n## Open blockers\n- real\n```\n- fake\n```\n")
-        self.assertEqual(tracker.open_blockers(text), ["real"])
-
-    def test_a_fence_closes_only_on_its_own_length_and_hides_nothing_unclosed(self):
-        four = "## Open blockers\n````\n```\n````\n- real\n"
-        self.assertEqual(tracker.open_blockers(four), ["real"])
-        self.assertEqual(tracker.open_blockers("## Open blockers\n```\n- real\n"), ["real"])
-        self.assertEqual(tracker.open_blockers("## Open blockers\n```\n``` x\n- example\n```\n- real\n"), ["real"])
-
-    def test_a_sheaf_comment_is_no_blocker_and_opens_no_fence(self):
-        text = "## Open blockers\n<!-- sheaf-comment a\n- hidden\n```\n-->\n- real\n"
+    def test_a_commented_heading_does_not_lose_the_next_section(self):
+        text = "## Notes\n<!-- sheaf-comment\n-->\n## Open blockers\n- real\n## Roster\n- Mei\n"
         self.assertEqual(tracker.open_blockers(text), ["real"])
 
     def test_range_matches_the_lines(self):
