@@ -12,6 +12,8 @@ import tempfile
 import threading
 import time
 import unittest
+import io
+import contextlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -808,6 +810,40 @@ class BashTools(unittest.TestCase):
         lo, hi = tracker.blockers_range(lines)
         self.assertGreater(hi, 0)
         self.assertEqual([ln for ln in lines[lo:hi] if ln.strip()], [])
+
+
+class UnnamedBlockers(unittest.TestCase):
+    """An Open-blockers entry is a pointer: it names the ticket or the q id it escalates."""
+
+    def unnamed(self, *lines):
+        return tracker.unnamed_blockers("## Open blockers\n%s\n\n## Log\n- prose\n" % "\n".join(lines))
+
+    def test_a_ticket_or_a_card_id_names_the_line(self):
+        for line in ("- 07: sign in to the registrar", "- #7 sign in", "- ticket 7 sign in",
+                     "- q3 which plan", "- [q3] 2026-01-02 10:00: which plan", "- **07** sign in",
+                     "- 2026-01-02 07: sign in", "- the org name q3"):
+            self.assertEqual(self.unnamed(line), [], line)
+
+    def test_a_line_naming_neither_is_returned(self):
+        self.assertEqual(self.unnamed("- sign in to the registrar", "- see https://example.test/o/r/pull/12"),
+                         ["- sign in to the registrar", "- see https://example.test/o/r/pull/12"])
+
+    def test_the_lines_that_are_no_escalation_are_left_alone(self):
+        for line in ("- none", "- None (all met)", "- STATE LINE 2026-01-02 10:00 (Ada): q3 open",
+                     "- sign in [ladder id=a1 t0=2026-01-02T10:00+02:00 last=5 next=2026-01-02T10:15+02:00 "
+                     "cleared=2026-01-02T10:20+02:00 ask=\"x\"]",
+                     "  - a detail under an entry", ""):
+            self.assertEqual(self.unnamed(line), [], line)
+
+    def test_the_cli_lists_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "demo.md"
+            f.write_text("## Open blockers\n- sign in\n- 02: pay\n")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(tracker.main(["unnamed", str(f)]), 0)
+            self.assertIn("- sign in", out.getvalue())
+            self.assertNotIn("02: pay", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -71,7 +71,8 @@ task ends in a handoff and a restart** — the dispatch says so; do it even when
 task was small. On your own: **above ~150k of context or ~90k cost-units per turn**,
 at your next natural boundary — a commit, a passing test, a finished sub-step, not
 the middle of one — say so to the owner (or your boss) and propose a restart: write
-a short handoff (branch, what you tried and rejected, live constraints, next step),
+a short handoff (branch, what you tried and rejected, live constraints, and the id of the ticket or
+work item the next session takes, never a next step of your own),
 push your work, then let the session be recycled and a fresh one continue from the
 handoff. A task bigger than ~150k gets split this way rather than carried to its end;
 past ~250k the split is overdue — stop at the very next boundary, unless your PR is open and

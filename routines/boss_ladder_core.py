@@ -58,7 +58,7 @@ from policy import STOP_MIN, next_rung, rung_for  # noqa: E402,F401
 # The marker, the Open blockers section and the lock live in skills/boss/tracker.py,
 # the objective's status in skills/boss/objective.py; boss-pulse reads both too.
 from objective import is_open  # noqa: E402
-from tracker import (PLACEHOLDER, MarkerError, blocker_indices, blockers_range,  # noqa: E402,F401
+from tracker import (PLACEHOLDER, MarkerError, blocker_indices, blockers_range, is_unnamed,  # noqa: E402,F401
                      lock_path, parse_ts, rewrite, scan_marker, validate)
 
 
@@ -142,17 +142,12 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
 
     Raises Concurrent if the tracker changed under us between read and write.
     """
-    def report_malformed(n: int, line: str, reason: str) -> None:
+    def say_once(n: int, key: str, text: str, reason: str) -> None:
         # Said once to #claude-ops and then remembered, and the run still exits
         # 0. A unit that stays red hides the next failure (Lucas, 2026-09-18).
-        counts["malformed"] += 1
-        print(f"  {path.name}:{n + 1} MALFORMED, skipped: {reason}")
-        key = malformed_key(track, line)
         mal_seen.add(key)
         if key in state["malformed"]:
             return
-        text = (f"{track}: unreadable ladder marker at {path.name}:{n + 1} — "
-                f"{reason} — nothing is escalating from that line")
         if DRY_RUN:
             print(f"    would post: boss-alert 0 {text!r}")
             return
@@ -161,6 +156,13 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
                                        "where": f"{path.name}:{n + 1}",
                                        "reason": reason}
             save_state(state)
+
+    def report_malformed(n: int, line: str, reason: str) -> None:
+        counts["malformed"] += 1
+        print(f"  {path.name}:{n + 1} MALFORMED, skipped: {reason}")
+        say_once(n, malformed_key(track, line),
+                 f"{track}: unreadable ladder marker at {path.name}:{n + 1} — "
+                 f"{reason} — nothing is escalating from that line", reason)
 
     stat = path.stat()
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
@@ -186,6 +188,16 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
             pass
         report_malformed(n, lines[n], "it stands under a later `## Open blockers` heading, "
                                       "which the ladder does not read")
+    # An entry naming no ticket or q id is a defect of the line, not of its marker: said once,
+    # keyed on the text before the marker so a rung rewriting it says nothing again.
+    for n in blocker_indices(lines):
+        if not is_unnamed(lines[n]):
+            continue
+        text = lines[n].split("[ladder")[0].strip()
+        print(f"  {path.name}:{n + 1} names no ticket or q id")
+        say_once(n, f"{track}/unnamed/{hashlib.sha1(text.encode()).hexdigest()[:12]}",
+                 f"{track}: the open blocker at {path.name}:{n + 1} names no ticket or q id — "
+                 f"write the ticket and open the line with its id", "names no ticket or q id")
     for n in range(lo, hi):
         line = lines[n]
         try:
@@ -433,13 +445,13 @@ def selftest() -> int:
 
         due = _fixture(tmp, "duetrack", f'''# PM Tracker
 ## Open blockers
-- plain line, no marker at all
-- blocked on the owner [ladder id=due1 t0={t0} last=0 next=2026-09-18T10:05+02:00 pane=20:0.2 ask="put the u2 file on lab-0"]
-- held by hand [ladder id=notdue1 t0={t0} last=30 next=2026-09-19T11:00+02:00 ask="deferred by hand"]
-- done with [ladder id=clr1 t0={t0} last=5 next=2026-09-18T10:15+02:00 cleared=2026-09-18T10:20+02:00 ask="was blocked"]
+- 01: plain line, no marker at all
+- 01: blocked on the owner [ladder id=due1 t0={t0} last=0 next=2026-09-18T10:05+02:00 pane=20:0.2 ask="put the u2 file on lab-0"]
+- 01: held by hand [ladder id=notdue1 t0={t0} last=30 next=2026-09-19T11:00+02:00 ask="deferred by hand"]
+- 01: done with [ladder id=clr1 t0={t0} last=5 next=2026-09-18T10:15+02:00 cleared=2026-09-18T10:20+02:00 ask="was blocked"]
 ''')
         _fixture(tmp, "closedtrack", f'''## Open blockers
-- should never fire [ladder id=closed1 t0={t0} last=0 next=2026-09-18T10:05+02:00 ask="closed track"]
+- 01: should never fire [ladder id=closed1 t0={t0} last=0 next=2026-09-18T10:05+02:00 ask="closed track"]
 ''', status="DONE")
 
         # 10:20 -> elapsed 20 -> rung 15 is due for due1; nothing else moves.
@@ -485,7 +497,7 @@ def selftest() -> int:
         # ask= still the placeholder: hold under 30 min, say it once after.
         ph_t0 = "2026-09-18T14:00+02:00"
         ph = _fixture(tmp, "phtrack", f'''## Open blockers
-- x [ladder id=ph01 t0={ph_t0} last=0 next=2026-09-18T14:05+02:00 pane=20:0.9 ask="(boss names it)"]
+- 01: x [ladder id=ph01 t0={ph_t0} last=0 next=2026-09-18T14:05+02:00 pane=20:0.9 ask="(boss names it)"]
 ''')
         before_ph = len((tmp / "posts.log").read_text().splitlines())
         with contextlib.redirect_stdout(io.StringIO()):
@@ -515,7 +527,7 @@ def selftest() -> int:
         (tmp / "posts.log").unlink()
         fail_t0 = "2026-09-18T16:00+02:00"
         ft = _fixture(tmp, "failtrack", f'''## Open blockers
-- x [ladder id=fail1 t0={fail_t0} last=0 next=2026-09-18T16:05+02:00 ask="will not post"]
+- 01: x [ladder id=fail1 t0={fail_t0} last=0 next=2026-09-18T16:05+02:00 ask="will not post"]
 ''')
         with contextlib.redirect_stdout(io.StringIO()):
             run(datetime(2026, 9, 18, 16, 20, tzinfo=tz))
@@ -529,7 +541,7 @@ def selftest() -> int:
         BOSS_ALERT = str(_fake_alert(tmp))   # the previous block left the failing one
         conc_t0 = "2026-09-18T18:00+02:00"
         cf = _fixture(tmp, "conctrack", f'''## Open blockers
-- x [ladder id=conc1 t0={conc_t0} last=0 next=2026-09-18T18:05+02:00 ask="racy"]
+- 01: x [ladder id=conc1 t0={conc_t0} last=0 next=2026-09-18T18:05+02:00 ask="racy"]
 ''')
         real_post, fired = post, {"conc": 0}
 
@@ -540,7 +552,7 @@ def selftest() -> int:
                 return real_post(rung, text)
             fired["conc"] += 1
             if fired["conc"] == 1:
-                cf.write_text(cf.read_text() + "- a line someone else added\n")
+                cf.write_text(cf.read_text() + "- 01: a line someone else added\n")
             return real_post(rung, text)
 
         globals()["post"] = racy_post
@@ -573,7 +585,7 @@ def selftest() -> int:
         PM_DIR, STATE = sub, sub / "state.json"
         BOSS_ALERT = str(_fake_alert(sub))
         _fixture(sub, "oldtrack", '''## Open blockers
-- x [ladder id=old1 t0=2026-09-17T10:00+02:00 last=1320 next=2026-09-17T10:05+02:00 ask="ancient"]
+- 01: x [ladder id=old1 t0=2026-09-17T10:00+02:00 last=1320 next=2026-09-17T10:05+02:00 ask="ancient"]
 ''')
         for when in [(12, 0), (12, 5), (13, 0)]:
             with contextlib.redirect_stdout(io.StringIO()):
@@ -590,14 +602,14 @@ def selftest() -> int:
         PM_DIR, STATE = sub, sub / "state.json"
         BOSS_ALERT = str(_fake_alert(sub))
         vt = _fixture(sub, "vtrack", '''## Open blockers
-- x [ladder id=van1 t0=2026-09-18T10:00+02:00 last=0 next=2026-09-18T10:05+02:00 ask="going away"]
+- 01: x [ladder id=van1 t0=2026-09-18T10:00+02:00 last=0 next=2026-09-18T10:05+02:00 ask="going away"]
 ''')
         with contextlib.redirect_stdout(io.StringIO()):
             run(datetime(2026, 9, 18, 10, 20, tzinfo=tz))
         check("vanish fixture posted first", len((sub / "posts.log").read_text().splitlines()), 1)
         check("vanish fixture is in the journal",
               "vtrack/van1" in json.loads(STATE.read_text())["markers"], True)
-        vt.write_text("## Open blockers\n- x, the boss rewrote this line without the marker\n")
+        vt.write_text("## Open blockers\n- 01: x, the boss rewrote this line without the marker\n")
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             run(datetime(2026, 9, 18, 11, 0, tzinfo=tz))
@@ -611,6 +623,20 @@ def selftest() -> int:
             run(datetime(2026, 9, 18, 12, 0, tzinfo=tz))
         check("vanished stays quiet", "vanished from the tracker" in buf.getvalue(), False)
 
+        # --- a line naming no ticket or q id is said once, also after its marker moves
+        nn = _fixture(sub, "unnamed", f"""## Open blockers
+- sign in somewhere [ladder id=nn01 t0={t0} last=0 next=2026-09-18T10:05+02:00 ask="sign in"]
+- 07: pay [ladder id=ok01 t0={t0} last=0 next=2026-09-18T10:05+02:00 ask="pay"]
+""")
+        (sub / "posts.log").unlink(missing_ok=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            run(datetime(2026, 9, 18, 10, 6, tzinfo=tz))
+            run(datetime(2026, 9, 18, 10, 16, tzinfo=tz))
+        said = [p for p in (sub / "posts.log").read_text().splitlines() if "names no ticket" in p]
+        check("unnamed said once", len(said), 1)
+        check("unnamed names its line", "unnamed.md:2" in said[0] if said else None, True)
+        check("unnamed still escalates", "id=nn01" in nn.read_text() and "last=15" in nn.read_text(), True)
+
         # --- prose outside ## Open blockers is not a marker
         # This is the 14:59 failure: a roster row documenting the format parsed
         # as a malformed marker and the routine exited 1 on every tick.
@@ -622,7 +648,7 @@ def selftest() -> int:
 | Suraya | reads `[ladder id= t0= last= next= ask=]` markers |
 
 ## Open blockers
-- a real one [ladder id=real1 t0=2026-09-18T10:00+02:00 last=0 next=2026-09-18T10:05+02:00 ask="the only action"]
+- 01: a real one [ladder id=real1 t0=2026-09-18T10:00+02:00 last=0 next=2026-09-18T10:05+02:00 ask="the only action"]
 
 ## Notes
 - the format is `[ladder ...]`, written by the hook
@@ -637,15 +663,15 @@ def selftest() -> int:
         check("and it is the right one",
               "the only action" in (sub / "posts.log").read_text(), True)
         check("a tracker with no blockers section is inert",
-              blockers_range(["# T\n", "## Roster\n", "- x\n"]), (0, 0))
+              blockers_range(["# T\n", "## Roster\n", "- 01: x\n"]), (0, 0))
         # --- an unreadable marker: say it once, exit 0, forget it when it goes
         DRY_RUN = False
         sub = tmp / "mal"; sub.mkdir()
         PM_DIR, STATE = sub, sub / "state.json"
         BOSS_ALERT = str(_fake_alert(sub))
-        good = ('- fine [ladder id=ok01 t0=2026-09-18T10:00+02:00 last=1440 '
+        good = ('- 01: fine [ladder id=ok01 t0=2026-09-18T10:00+02:00 last=1440 '
                 'next=2026-09-19T10:00+02:00 ask="quiet"]')
-        bad = '- broken [ladder id=bad1 t0=nonsense last=0 next=2026-09-18T10:05+02:00 ask="x"]'
+        bad = '- 02: broken [ladder id=bad1 t0=nonsense last=0 next=2026-09-18T10:05+02:00 ask="x"]'
         mt = _fixture(sub, "maltrack", f"## Open blockers\n{good}\n{bad}\n")
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -679,7 +705,7 @@ def selftest() -> int:
 
         # A different breakage on the same line is its own report.
         mt.write_text(f"## Open blockers\n{good}\n"
-                      '- broken [ladder id=ZZ t0=2026-09-18T10:00+02:00 last=0 '
+                      '- 02: broken [ladder id=ZZ t0=2026-09-18T10:00+02:00 last=0 '
                       'next=2026-09-18T10:05+02:00 ask="x"]\n')
         with contextlib.redirect_stdout(io.StringIO()):
             run(datetime(2026, 9, 18, 14, 30, tzinfo=tz))

@@ -12,6 +12,7 @@ at most) and the fired marks (`fired`) to save once the text is out. The
 actions, in the order the boss is told to take them:
 
     ask             put the open blocker to the owner
+    name-blockers   an Open-blockers line names no ticket or q id: write the ticket, open the line with it
     fix-graph       the ticket graph is broken; nothing is dispatched from it
     fix-ledger      a ledger row of a background worker is refused for its job id
     wake            an idle worker's park is over or expired: dispatch, re-park or retire it
@@ -56,12 +57,13 @@ FRONTIER_PY = Path(__file__).resolve().parent.parent / "hand-to-boss" / "frontie
 # answered: ids of question cards the owner has answered and nobody has read.
 # refused: for each worker of the track's background-worker ledger refused for its job id, the tuple
 # of its ledger line numbers.
+# unnamed: the Open-blockers lines that name no ticket or q id.
 # nameless: a live worker has no name, so a NEXT mark on an absent name may be its own: kept, not gone.
 Facts = namedtuple(
     "Facts",
     "track idle size rungs fired blockers source ready broken outcome unmet next_items decided"
-    " parks workers cap cap_reason parked memshort answered refused nameless closes",
-    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", (), (), False, ()))
+    " parks workers cap cap_reason parked memshort answered refused nameless closes unnamed",
+    defaults=((), 0, (), {}, (), "", (), None, "", (), (), (), (), None, None, "", (), "", (), (), False, (), ()))
 # An idle worker's park that no longer holds: state `over` (its event happened) or `expired`.
 Woken = namedtuple("Woken", "worker event state minutes")
 # A blocker line whose rung has come due: key into `fired`, the rung, minutes
@@ -175,6 +177,7 @@ def decide(facts):
         spawn = spawn_next = 0
     if (not facts.idle and not facts.rungs and not facts.blockers and not facts.broken
             and not facts.parks and not facts.answered and not facts.refused and not facts.closes
+            and not facts.unnamed
             and spawn <= 0 and spawn_next <= 0 and not retire):
         return None                               # team busy, nothing overdue
     overdue = list(facts.rungs[:3])
@@ -186,6 +189,8 @@ def decide(facts):
         actions.append(Action("read-answer"))
     if facts.blockers:
         actions.append(Action("ask"))
+    if facts.unnamed:
+        actions.append(Action("name-blockers"))
     if facts.refused:
         actions.append(Action("fix-ledger"))
     if facts.closes:
@@ -243,6 +248,13 @@ def _read_answer(facts, action):
     return ("Read each answer with the `boss-ask` command above and act on it. An `ANSWER` closes its "
             "line under `## Open blockers` (a `Codex down` line stays until sync clears it); on `NO "
             "ANSWER` the line stays open. A card's answer is a choice, never consent.")
+
+
+def _name_blockers(facts, action):
+    return ("These Open-blockers lines name no ticket or `q` id: %s. For each, write the ticket first (a "
+            "`.scratch` ticket with `**Party:**` for who holds it), then open the line with its id and keep "
+            "its ladder marker. A line that is met is deleted." % "; ".join(
+                line[:80] for line in facts.unnamed[:policy.LIST_MAX]))
 
 
 def _check_close(facts, action):
@@ -362,7 +374,7 @@ SAY = {"read-answer": _read_answer, "ask": _ask, "fix-graph": _fix_graph, "fix-l
        "wake": _wake, "dispatch-ready": _dispatch_ready,
        "spawn": _spawn, "retire-parked": _retire_parked, "dispatch-next": _dispatch_next,
        "spawn-next": _spawn_next, "refill-next": _refill_next, "retire": _retire,
-       "run-rung": _run_rung, "check-close": _check_close}
+       "run-rung": _run_rung, "check-close": _check_close, "name-blockers": _name_blockers}
 
 
 def block_reason(facts, decision):

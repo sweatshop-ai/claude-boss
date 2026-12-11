@@ -348,6 +348,52 @@ def open_blockers(text: str) -> list[str]:
     return out
 
 
+# The shapes of an entry, shared with frontier.py, which also checks that the ticket exists.
+NO_BLOCKER = re.compile(r"(?i)^(none|nothing)(\s*\([^()]*\)|\s*[-—–:]\s*(it )?can start immediately)?\s*\.?$")
+
+LADDER_TOKEN = re.compile(r"\[ladder[ \t\]]")     # as tracker.scan_marker finds it
+STATE_LINE = re.compile(r"^- STATE LINE \d{4}-\d\d-\d\d \d\d:\d\d \([^)]+\):")
+
+BLOCKER_BULLET = re.compile(r"^[-*] +(.*)$")
+# The reference opens the line: nothing is searched for further in, so a PR link, a URL
+# or a repository's name never counts as one.
+OPENING_REF = re.compile(r"^(?:\d{4}-\d\d-\d\d +)?(?:\*\*)?(?:\[(q\d+)\]|(q\d+)\b|(?:#|[Tt]icket #?)(\d+[a-z]?)\b(?![.:/-]\d)"
+                         r"|(\d+[a-z]?)(?=:(?!\d))|(?<=\*\*)(\d+[a-z]?)(?=\*\*))")
+# What codex_blocker.py and boss_recheck.py write. Their own tests run their output through
+# check_tracker, so a writer and this reader cannot drift apart unnoticed.
+WRITTEN = re.compile(r"^Codex (?:down:|NO-GO on merged [^\s#]+#\d+ \(round \d+\)) .*\[ladder id=(?:cd|fx)[0-9a-f]+ ")
+def cleared(line):
+    try:
+        marker = scan_marker(line)
+    except MarkerError:
+        return False
+    return bool(marker and marker[1].get("cleared"))
+
+
+# A card id anywhere on the line names it, as park.names_question reads it; a ticket only where
+# frontier.py reads one, at the start.
+CARD_ID = re.compile(r"(?<![\w-])q\d+(?![\w-])")
+
+
+def is_unnamed(line: str) -> bool:
+    """Is this line an Open-blockers entry that names neither a ticket nor a question id? An entry
+    points at the work item it escalates; `none`, a cleared line, the boss's STATE LINE and the
+    lines the Codex writers make are no escalation."""
+    line = line.rstrip("\r\n")
+    m = BLOCKER_BULLET.match(line)
+    if not m:
+        return False
+    entry = m.group(1)
+    return not (NO_BLOCKER.match(entry) or OPENING_REF.match(entry) or CARD_ID.search(entry.split(TOKEN)[0])
+                or WRITTEN.match(entry) or cleared(line)
+                or (STATE_LINE.match(line) and not LADDER_TOKEN.search(line)))
+
+
+def unnamed_blockers(text: str) -> list[str]:
+    """Those entries, each up to its marker."""
+    return [line.split(TOKEN)[0].strip() for line in blocker_lines(text) if is_unnamed(line)]
+
+
 def title_re(title: str) -> "re.Pattern[str]":
     """`## <title>` at the start of a heading, ended by anything but a word
     character: `## Roster (2026-11-22)` and `## Log (older)` match, `## Outcome_old`
@@ -695,7 +741,7 @@ def largest(track: str, text: str, top: int = 3) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    """`move LIVE ARCHIVE TITLE` and `largest TRACK LIVE`, for bin/boss-tracker."""
+    """`move LIVE ARCHIVE TITLE`, `largest TRACK LIVE` and `unnamed LIVE`, for bin/boss-tracker."""
     if len(argv) == 4 and argv[0] == "move":
         got = move_section(Path(argv[1]), Path(argv[2]), argv[3], time.monotonic() + 10)
         print(got)
@@ -704,7 +750,13 @@ def main(argv: list[str]) -> int:
         print("largest sections:")
         print("\n".join(largest(argv[1], Path(argv[2]).read_text(encoding="utf-8"))))
         return 0
-    print("usage: tracker.py move LIVE ARCHIVE TITLE | largest TRACK LIVE", file=sys.stderr)
+    if len(argv) == 2 and argv[0] == "unnamed":
+        found = unnamed_blockers(Path(argv[1]).read_text(encoding="utf-8", errors="replace"))
+        if found:
+            print("Open blockers naming no ticket or q id (write the ticket first, then open the line with its id):")
+            print("\n".join("  " + line[:120] for line in found))
+        return 0
+    print("usage: tracker.py move LIVE ARCHIVE TITLE | largest TRACK LIVE | unnamed LIVE", file=sys.stderr)
     return 2
 
 

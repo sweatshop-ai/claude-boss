@@ -599,7 +599,8 @@ def main():
         next_items=objective.next_items(body), parks=woken, parked=parked,
         answered=answered,
         workers=None if names is None else tuple(names), cap=cap, cap_reason=cap_reason,
-        refused=refused, nameless=nameless, closes=closes)
+        refused=refused, nameless=nameless, closes=closes,
+        unnamed=tuple(tracker.unnamed_blockers(tracker_text or "")))
     if pulse.spawn_wanted(facts) > 0:
         facts = facts._replace(memshort=memory_short(sid))   # one meminfo read, only when a spawn may follow
     decision = pulse.decide(facts)

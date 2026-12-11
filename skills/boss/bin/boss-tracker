@@ -56,6 +56,7 @@ show)
   t=${2:-}; [[ -n "$t" ]] || die "usage: show <track>"
   f=$(live "$t"); [[ -f "$f" ]] || die "no such track: $t (boss-tracker list)"
   cat "$f"
+  python3 "$HERE/../tracker.py" unnamed "$f" >&2
   sz=$(stat -c%s "$f")
   if (( sz > CAP )); then
     { printf '\n<!-- %s is %s B, over the %s B cap. Move history out, one section at a time:\n' \
@@ -93,6 +94,7 @@ check)
   as=$( [[ -f "$a" ]] && stat -c%s "$a" || echo 0 )
   printf 'live    %8s B  %s\n' "$ls" "$f"
   printf 'archive %8s B  %s\n' "$as" "$a"
+  [[ -f "$f" ]] && python3 "$HERE/../tracker.py" unnamed "$f"
   if (( ls > CAP )); then
     printf 'OVER CAP by %s B — roughly %sk tokens read on every turn.\n' \
       "$((ls - CAP))" "$(( (ls - CAP) / 4000 ))"

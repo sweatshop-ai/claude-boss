@@ -32,7 +32,8 @@ External blockers — who holds each one, and what unblocks it:
 | {{NN}} | {{what}} | {{person or team}} | {{where and when, or "not yet"}} |
 
 An external blocker is a person, not a task: nobody on the team works around it.
-A blocker the owner holds goes into your tracker's Open blockers and up the
+A blocker the owner holds is first a ticket with `**Party:**` naming them, then one
+line under your tracker's Open blockers opening with its number, and up the
 escalation ladder.
 
 ## Objective
