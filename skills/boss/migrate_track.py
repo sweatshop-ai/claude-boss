@@ -25,13 +25,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "hand-to-boss"))
+sys.dont_write_bytecode = True  # a dry run leaves nothing behind
 import frontier  # noqa: E402  what an accepted blocker line is lives there
 import tracker  # noqa: E402
 
 STATUS = re.compile(r"^_?\**Status:\**[ \t]*([A-Za-z]+)")
 ANY_STATUS = re.compile(r"^[\W_]*Status(?![A-Za-z])", re.IGNORECASE)
 STATE_HEAD = re.compile(r"##\s+State\s*(<!--.*)?$")
-PRIORITY = re.compile(r"(?m)^_?\**Priority:")
+PRIORITY = re.compile(r"^_?\**Priority:")
 STATE_LINE = re.compile(r"^[-*] +\**STATE\b")
 DATE = re.compile(r"\d{4}-\d\d-\d\d")
 QID = re.compile(r"\bq\d+\b")
@@ -42,9 +43,31 @@ class Refused(Exception):
     pass
 
 
+def visible(lines):
+    """The lines with every line of a code fence or a comment blanked: an example is never an
+    entry, so all detection reads these. Output is built from the real lines."""
+    out, fence, comment = [], None, False
+    for line in lines:
+        was = fence
+        fence, boundary = tracker._fence_step(fence, line)
+        if was or fence or boundary:
+            out.append("")
+            continue
+        shown = "" if comment or line.lstrip().startswith("<!--") else line
+        bare = re.sub(r"`[^`]*`", "", line)
+        opened, closed = bare.rfind("<!--"), bare.rfind("-->")
+        if opened > closed:
+            comment = True
+            shown = shown[:max(shown.rfind("<!--"), 0)]  # so a second pass reads it the same
+        elif closed >= 0:
+            comment = False
+        out.append(shown)
+    return out
+
+
 def status_index(lines):
     """The first status line. It decides, also when it cannot be read."""
-    return next((i for i, line in enumerate(lines) if ANY_STATUS.match(line)), None)
+    return next((i for i, line in enumerate(visible(lines)) if ANY_STATUS.match(line)), None)
 
 
 def check_open(text, name):
@@ -57,30 +80,12 @@ def check_open(text, name):
         raise Refused(f"{name}: status is {found[1]}, not OPEN or PAUSED")
 
 
-def hidden(lines):
-    """Indices of the lines inside a code fence or a comment: examples, never entries."""
-    out, fence, comment = set(), None, False
-    for i, line in enumerate(lines):
-        was = fence
-        fence, boundary = tracker._fence_step(fence, line)
-        if was or fence or boundary:
-            out.add(i)
-            continue
-        if comment or line.lstrip().startswith("<!--"):
-            out.add(i)
-        opened, closed = line.rfind("<!--"), line.rfind("-->")
-        if opened > closed:
-            comment = True
-        elif closed >= 0:
-            comment = False
-    return out
-
-
 def state_block(lines):
     """(start, end) of the newest state line under `## Open blockers` and the indented lines
     under it, or None. Newest is the latest date on the line, then the later line. A block with
     a ladder marker anywhere in it stays: the ladder reads it where it is."""
-    inside, skip = set(tracker.blocker_indices(lines)), hidden(lines)
+    seen = visible(lines)
+    inside = set(tracker.blocker_indices(seen))
 
     def end_of(start):
         end = i = start + 1
@@ -90,8 +95,12 @@ def state_block(lines):
                 end = i
         return end
 
-    found = [i for i in sorted(inside - skip)
-             if STATE_LINE.match(lines[i]) and not any(map(tracker.has_marker, lines[i:end_of(i)]))]
+    def movable(start):
+        """No marker in it, and no fence or comment opening or closing in it."""
+        block = lines[start:end_of(start)]
+        return not any(map(tracker.has_marker, block)) and not any(map(frontier.HIDING.search, block))
+
+    found = [i for i in sorted(inside) if STATE_LINE.match(seen[i]) and movable(i)]
     if not found:
         return None
 
@@ -106,12 +115,16 @@ def state_block(lines):
 def lead_with_qid(line):
     """The blocker line with its q id first, or the line as it was."""
     bullet = frontier.BLOCKER_BULLET.match(line)
-    if not bullet or not tracker.has_marker(line):
+    try:
+        marker = tracker.scan_marker(line)
+    except tracker.MarkerError:
+        return line
+    if not bullet or not marker:
         return line
     rest = bullet[1]
     if frontier.OPENING_REF.match(rest) or frontier.WRITTEN.match(rest) or frontier.cleared(line):
         return line
-    ids = set(QID.findall(line))
+    ids = set(QID.findall(line.replace(marker[0], "")))
     if len(ids) != 1:
         return line
     return f"{line[:bullet.start(1)]}{ids.pop()} {rest}"
@@ -131,15 +144,16 @@ def drop_empty_pending(lines):
 
 def state_section(lines):
     """(head, end) of the goal page's `## State`, or None."""
+    seen = visible(lines)
     heads = [i for i, _ in tracker._headings("\n".join(lines))]
-    head = next((i for i in heads if STATE_HEAD.match(lines[i])), None)
+    head = next((i for i in heads if STATE_HEAD.match(seen[i])), None)
     if head is None:
         return None
     return head, next((h for h in heads if h > head), len(lines))
 
 
 def state_body(goal):
-    lines = goal.splitlines()
+    lines = visible(goal.splitlines())
     found = state_section(lines)
     return lines[found[0] + 1:found[1]] if found else []
 
@@ -161,15 +175,16 @@ def new_tracker(text, goal):
         if on_page(goal, found) or not any(map(STATE_LINE.match, state_body(goal))):
             state = found
             del lines[block[0]:block[1]]
-    for i in tracker.blocker_indices(lines):
-        lines[i] = lead_with_qid(lines[i])
+    for i in tracker.blocker_indices(visible(lines)):
+        if visible(lines)[i]:
+            lines[i] = lead_with_qid(lines[i])
     lines = drop_empty_pending(lines)
     return _join(lines, text), state
 
 
 def new_goal(text, state, today):
     lines = text.splitlines()
-    if not PRIORITY.search(text):
+    if not any(map(PRIORITY.match, visible(lines))):
         i = status_index(lines) + 1
         while i < len(lines) and lines[i].strip() and not lines[i].startswith("#"):
             i += 1
@@ -206,9 +221,13 @@ def read(path):
 def left_over(text):
     """What the new tracker still holds for a person to sort."""
     lines = text.splitlines()
-    out, under = [], False
-    for i in tracker.blocker_indices(lines):
-        line = lines[i]
+    seen = visible(lines)
+    out, under, previous = [], False, None
+    for i in tracker.blocker_indices(seen):
+        if previous != i - 1:
+            under = False
+        previous = i
+        line = seen[i]
         if not line.strip() or (under and line.startswith((" ", "\t"))):
             continue
         bullet = frontier.BLOCKER_BULLET.match(line)
@@ -250,12 +269,12 @@ def migrate(pm, name, dry_run, today):
     # The goal page first: the state line is on it before it leaves the tracker.
     _write(goal, lambda text: new_goal(text, state, today), old_goal)
     if old_track is not None and new_track != old_track:
-        def without_state(text):
-            if state and not on_page(read(goal), state):
+        def while_the_goal_page_is_locked(text):
+            if state and not on_page(text, state):
                 raise Refused(f"{goal.name}: changed while this ran; run it again")
-            return new_tracker(text, page)[0]
+            _write(track, lambda old: new_tracker(old, page)[0], old_track)
 
-        _write(track, without_state, old_track)
+        _locked(goal, while_the_goal_page_is_locked)
     return diff, notes
 
 
@@ -267,6 +286,11 @@ def _write(path, change, seen):
         new = change(text)
         return None if new == text else new
 
+    _locked(path, fn)
+
+
+def _locked(path, fn):
+    """`tracker.update`: the new text of `path`, or None, from `fn` while its lock is held."""
     result = tracker.update(path, fn, time.monotonic() + WAIT_SECONDS)
     if not result.startswith("done"):
         raise Refused(f"{path.name}: {result}")

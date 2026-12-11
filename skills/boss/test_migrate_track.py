@@ -202,3 +202,49 @@ def test_default_folder_follows_the_config_dir(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     assert m.main(["demo", "--dry-run"]) == 0
     assert str(tmp_path) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("hide", ["```\n{}\n```\n", "<!--\n{}\n-->\n"])
+def test_examples_never_count(tmp_path, hide):
+    goal = ("# x\n" + hide.format("_Status: OPEN_\nPriority: Now\n## State\n" + STATE)
+            + "_Status: OPEN_\n")
+    tracker = ("# demo\n\n" + hide.format("## Open blockers") + "\n## Notes\n\n- STATE 2026-02-01 note\n\n"
+               + f"## Open blockers\n\n{STATE}\n" + hide.format(f"- q4 x {MARKER}"))
+    pm = make(tmp_path, goal=goal, tracker=tracker)
+    run(pm)
+    page = (pm / "demo.goal.md").read_text()
+    assert page.endswith(f"## State\n\n{STATE}\n") and "_Status: OPEN_\n\nPriority: Next" in page
+    assert (pm / "demo.md").read_text() == tracker.replace(f"blockers\n\n{STATE}\n", "blockers\n\n")
+
+
+def test_a_commented_status_does_not_open_a_met_page(tmp_path):
+    pm = make(tmp_path, goal="# x\n<!--\n_Status: OPEN_\n-->\n_Status: MET_\n")
+    with pytest.raises(m.Refused):
+        run(pm)
+
+
+def test_a_state_line_with_a_comment_on_it_stays(tmp_path):
+    body = f"{STATE}<!-- sheaf-comment id=c1\nthe note\n-->\n"
+    pm = make(tmp_path, tracker=blockers(body))
+    _, notes = run(pm)
+    assert (pm / "demo.md").read_text() == blockers(body) and notes
+
+
+def test_the_marker_id_is_not_a_question(tmp_path):
+    line = f"- a choice {MARKER.replace('ab12cd', 'q123')}\n"
+    pm = make(tmp_path, tracker=blockers(line))
+    run(pm)
+    assert line in (pm / "demo.md").read_text()
+
+
+def test_each_blocker_section_is_reported_on_its_own(tmp_path):
+    pm = make(tmp_path, tracker=blockers("- q4 x\n## Open blockers\n  loose\n"))
+    assert len(run(pm)[1]) == 1
+
+
+def test_a_comment_over_several_lines_higher_on_the_page(tmp_path):
+    goal = GOAL + "\n- Updated<!-- sheaf-comment id=c1\nnote\n-->\n"
+    pm = make(tmp_path, goal=goal, tracker=blockers(f"{STATE}\n"))
+    run(pm)
+    assert STATE in (pm / "demo.goal.md").read_text()
+    assert STATE not in (pm / "demo.md").read_text()
