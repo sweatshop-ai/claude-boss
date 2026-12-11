@@ -526,6 +526,31 @@ class FencesAndComments(unittest.TestCase):
         body = "## Outcome\nPriority: Later\n"
         self.assertIn("\nPriority: Now\n", objective.with_body(page, body))
 
+    def test_a_state_or_next_list_holds_no_code_fence(self):
+        for write in (objective.set_state, objective.set_next):
+            with self.subTest(write=write.__name__), self.assertRaises(ValueError):
+                write("## State\nold\n", "```\n## Example\n```\n")
+
+    def test_a_delimiter_indented_four_spaces_closes_no_fence(self):
+        page = "## Done when\n```\n    ```\n- [ ] example\n```\n- [x] real\n"
+        self.assertEqual(objective.criteria(page), [(True, "real")])
+
+    def test_a_fenced_heading_with_a_comment_does_not_stop_set(self):
+        page = ("# Objective — demo\n_Status: OPEN_\n## Outcome\n```\n"
+                "## Demo <!-- sheaf-comment id=example -->\n```\n")
+        body = "## Outcome\n```\n## Demo <!-- sheaf-comment id=example -->\n```\n"
+        self.assertEqual(objective.with_body(page, body), page)
+        self.assertNotIn("## Demo <!--", objective.with_body(page, "## Demo\nreal\n"))
+
+    def test_only_the_graph_heading_itself_may_hold_the_priority(self):
+        page = "# Objective — demo\n_Status: OPEN_\nPriority: Now\n## Outcome\nx\n"
+        body = "## Ticket graph examples\nPriority: Later\n"
+        self.assertIn("\nPriority: Now\n", objective.with_body(page, body))
+
+    def test_a_priority_sample_on_the_old_page_is_not_promoted(self):
+        page = "# Objective — demo\n_Status: OPEN_\n## Outcome\nPriority: Later\n"
+        self.assertNotIn("Priority", objective.with_body(page, "## Outcome\ny\n"))
+
     def test_prose_that_opens_with_priority_is_not_the_priority(self):
         page = "# Objective — demo\n_Status: OPEN_\nPriority: Now\n## Outcome\nx\n"
         body = "## Outcome\nPriority: resolve the outstanding issue\n"

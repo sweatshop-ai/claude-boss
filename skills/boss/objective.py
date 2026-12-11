@@ -201,9 +201,9 @@ def _reglue(old_lines, body: str) -> str:
     same heading of `body`, byte for byte. A comment on a heading line that
     `body` does not have again, or has with another comment already glued to it,
     cannot stay where it was and is not moved elsewhere: a ValueError."""
-    new = body.split("\n")
-    for ln in old_lines:
-        if not HEADING_LINE_RE.match(ln) or not COMMENT_OPEN_RE.search(ln):
+    new, new_seen = body.split("\n"), _seen(body)
+    for ln, seen in zip(old_lines, _seen("\n".join(old_lines))):
+        if not HEADING_LINE_RE.match(seen) or not COMMENT_OPEN_RE.search(ln):
             continue
         try:
             blocks = comment_blocks(ln)
@@ -218,7 +218,7 @@ def _reglue(old_lines, body: str) -> str:
         rest = tail
         for b in blocks:
             rest = rest.replace(b, "", 1)
-        at = [i for i, b in enumerate(new) if b.rstrip() == text]
+        at = [i for i, b in enumerate(new) if b.rstrip() == text and new_seen[i].strip()]
         if rest.strip() or len(at) != 1:
             raise ValueError("a sheaf comment is glued to the heading %r, which the new body "
                              "does not have exactly once; keep that heading line (as `boss-goal "
@@ -227,23 +227,23 @@ def _reglue(old_lines, body: str) -> str:
     return "\n".join(new)
 
 
-def _has_priority(body: str) -> bool:
-    """Whether `body` has its own `Priority:`: above its first section, or under
+def _priority_line(text: str):
+    """The page's `Priority:` line, or None: above its first section, or under
     `## Ticket graph`, which is drawn above the header's line."""
-    section_ = ""
-    for ln in _seen(body):
-        if ln.startswith("## "):
-            section_ = ln
-        elif PRIORITY_RE.match(ln) and (not section_ or section_.startswith("## Ticket graph")):
-            return True
-    return False
+    heading = ""
+    for ln, seen in zip(text.split("\n"), _seen(text)):
+        if seen.startswith("## "):
+            heading = seen.rstrip()
+        elif PRIORITY_RE.match(seen) and heading in ("", "## Ticket graph"):
+            return ln
+    return None
 
 
 def _carried(text: str, body: str) -> str:
     """`body` with what only `text` has of the `Priority:` line and `## State`."""
     lines = text.split("\n")
-    priority = next((ln for ln, seen in zip(lines, _seen(text)) if PRIORITY_RE.match(seen)), None)
-    if priority and not _has_priority(body):
+    priority = _priority_line(text)
+    if priority and not _priority_line(body):
         body = "\n%s\n\n%s" % (priority, body.lstrip("\n"))
     span = _section_span(lines, STATE)
     if span and _section_span(body.split("\n"), STATE) is None:
@@ -293,7 +293,7 @@ def excerpt(text: str, title: str):
 
 
 # A line that opens a code fence; three backticks with another backtick after them are inline code.
-FENCE_RE = re.compile(r"^[ \t]*(`{3,}(?=[^`\n]*$)|~{3,})", re.M)
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}(?=[^`\n]*$)|~{3,})", re.M)
 
 
 def _scan(text: str) -> tuple:
@@ -307,7 +307,7 @@ def _scan(text: str) -> tuple:
             return "".join(out) + text[done:], unclosed, fences
         m = min(found, key=lambda m: m.start())
         if m.re is FENCE_RE:
-            close = re.compile(r"^[ \t]*%s{%d,}[ \t]*$" % (m.group(1)[0], len(m.group(1))), re.M)
+            close = re.compile(r"^ {0,3}%s{%d,}[ \t]*$" % (m.group(1)[0], len(m.group(1))), re.M)
             eol = text.find("\n", m.end())
             end = close.search(text, eol + 1) if eol >= 0 else None
             end = end.end() if end else None
@@ -424,8 +424,8 @@ def _set_section(text: str, title: str, body: str) -> str:
     it stay. A file without the section gets it at the end. The sheaf comments of
     the lines it replaces stay at the end of the section."""
     lines = text.split("\n")
-    if _scan(body)[1]:
-        raise ValueError("a code fence opens and never closes")
+    if any(FENCE_RE.match(ln) for ln in _masked(body).split("\n")):
+        raise ValueError("`## %s` cannot hold a code fence" % title)
     span = _section_span(lines, title)
     new = body.rstrip("\n").split("\n")
     if span is None:

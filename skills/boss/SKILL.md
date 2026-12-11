@@ -1514,7 +1514,7 @@ closing**, and the closing after both the state and the objective status.
 4. **Write the state, before anything is closed.** `boss-goal state <track>`, text on stdin:
    it overwrites `## State` on the goal page, so what the last boss wrote goes. Write nothing
    under `## Open blockers` for it. It opens with `<YYYY-MM-DD HH:MM> (<your name>)`, holds no
-   `## ` heading, stays short (the goal page is capped at 4 KB) and names every open item
+   `## ` heading or code fence, stays short (the goal page is capped at 4 KB) and names every open item
    (delete the wrap-up bullet an older boss left under `## Open blockers`):
    - an owner question still unanswered, as its card id: the next boss runs `boss-ask <track> <id> --wait`
      on it, never asks it again under a new id;
