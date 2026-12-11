@@ -559,7 +559,8 @@ def _fence_step(fence: "str | None", line: str) -> "tuple[str | None, bool]":
 def _headings(text: str) -> list[tuple[int, str]]:
     """(line index, heading without sheaf comments) of each `## ` line outside a
     sheaf comment and outside a fenced code block. A fence nobody closes runs to the end:
-    no heading is read inside it, so no section starts or ends there."""
+    no heading is read inside it, so no section starts or ends there (a move ends at
+    one all the same: `_span`)."""
     out, fence = [], None
     for i, ln in enumerate(objective._masked(text).split("\n")):
         fence, marker = _fence_step(fence, ln)
@@ -577,9 +578,10 @@ def _title(heading: str) -> str:
     return re.sub(r"^##\s+", "", heading).strip()
 
 
-def _span(lines: list[str], heads: list[tuple[int, str]], title: str):
+def _span(lines: list[str], seen: list[str], heads: list[tuple[int, str]], title: str):
     """(n, start, stop) for section `title`: its index in `heads`, then the body lines
-    to move, the trailing blank lines left in place. A heading equal to `title` wins;
+    to move, the trailing blank lines left in place. `seen` is `lines` with sheaf comments
+    blanked: fences and headings are read there, as `_headings` does. A heading equal to `title` wins;
     else the one heading that starts with it. "missing" or "ambiguous" otherwise."""
     pat = title_re(title)
     hits = [n for n, (_, h) in enumerate(heads) if pat.match(h)]
@@ -593,6 +595,15 @@ def _span(lines: list[str], heads: list[tuple[int, str]], title: str):
     n = hits[0]
     i = heads[n][0]
     stop = _bounds(lines, heads, n)
+    # No heading is read inside a fence nobody closes, so `stop` may lie past `## ` lines: the move
+    # ends at the first one, and the blockers behind a stray fence stay in the live file.
+    fence, opened = None, i
+    for j, ln in enumerate(seen[i + 1:stop], i + 1):
+        fence, marker = _fence_step(fence, ln)
+        if marker and fence is not None:
+            opened = j
+    if fence is not None:
+        stop = next((j for j in range(opened + 1, stop) if NEXT_H2_RE.match(seen[j])), stop)
     while stop > i + 1 and not lines[stop - 1].strip():
         stop -= 1
     return n, i + 1, stop
@@ -631,7 +642,8 @@ def move_section(path: Path, archive: Path, title: str, deadline: float) -> str:
     def fn(text: str) -> Optional[str]:
         lines = text.split("\n")
         heads = _headings(text)
-        found = _span(lines, heads, title)
+        masked = objective._masked(text).split("\n")
+        found = _span(lines, masked, heads, title)
         if found == "missing":
             seen["state"] = "missing: no `## %s` heading outside a sheaf comment or code block" % title
             return None
@@ -643,6 +655,15 @@ def move_section(path: Path, archive: Path, title: str, deadline: float) -> str:
         reader = kept_by(heading)
         if reader:
             seen["state"] = "kept: read by " + reader
+            return None
+        # A stray fence can pair with a later one and hide a kept heading from `heads`, a
+        # comment too. It leaves one fence open: then any kept heading line holds the move.
+        fence = None
+        for ln in masked:
+            fence = _fence_step(fence, ln)[0]
+        inside = fence is not None and next((r for r in map(kept_by, lines[start:stop]) if r), None)
+        if inside:
+            seen["state"] = "kept: the section holds a heading read by %s; check its code fences" % inside
             return None
         body = "\n".join(lines[start:stop])
         if not body.strip():

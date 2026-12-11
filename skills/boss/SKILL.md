@@ -1509,7 +1509,8 @@ before closing**, and the closing after both the state line and the objective.
    objective file under 4 KB with its Next list refreshed.
 4. **Write the state line, before anything is closed.** One bullet under `## Open blockers`
    in the live tracker, edited in place, with no `[ladder …]` marker (a marker starts the
-   escalation clock). It names every open item:
+   escalation clock). It opens exactly `- STATE LINE <YYYY-MM-DD HH:MM> (<your name>):`
+   (`frontier.py --tracker` reads no other form) and names every open item:
    - an owner question still unanswered, as its card id: the next boss runs `boss-ask <track> <id> --wait`
      on it, never asks it again under a new id;
    - each open PR and what it waits on;

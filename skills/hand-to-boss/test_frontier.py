@@ -9,6 +9,7 @@ ticket, a `**Blocked by:**` field either inline or as a bullet list, a
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -556,6 +557,31 @@ class FrontierCase(unittest.TestCase):
         self.assertIn("track.md:13:", r.stderr)
         self.assertNotIn("track.md:7:", r.stderr)
         self.assertNotIn("track.md:11:", r.stderr)
+
+    def test_the_wrap_up_state_line_the_boss_skill_writes_is_read(self):
+        skill = (FRONTIER.parent.parent / "boss" / "SKILL.md").read_text(encoding="utf-8")
+        form = re.search(r"`(- STATE LINE [^`]*)`", skill).group(1)
+        line = form.replace("<YYYY-MM-DD HH:MM>", "2026-11-20 12:18").replace("<your name>", "Mei")
+        self.put("01-t.md", ticket("01", "T", "None"))
+        r = self.run_tracker("## Open blockers\n\n%s\n" % line)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for other in ("- STATE LINE: waiting on the client", "- STATE 2026-11-20 no open PR",
+                      "- the STATE LINE 2026-11-20", "- state line 2026-11-20 x", "STATE LINE 2026-11-20 x",
+                      "- STATE LINE 2026-11-20 waiting on the client", "- STATE LINE 2026-11-20 12:18 (Mei) go",
+                      "- STATE LINE 2026-11-20 (Mei): go",
+                      "* STATE LINE 2026-11-20 12:18 (Mei): go", "-   STATE LINE 2026-11-20 12:18 (Mei): go",
+                      '- STATE LINE 2026-11-20 12:18 (Mei): [ladder id=abcd ask="go"]'):
+            r = self.run_tracker("## Open blockers\n\n%s\n" % other)
+            self.assertEqual(r.returncode, 2, other)
+
+    def test_the_state_line_takes_no_continuation_and_may_link_a_ladder_file(self):
+        self.put("01-t.md", ticket("01", "T", "None"))
+        state = "## Open blockers\n\n- STATE LINE 2026-11-20 12:18 (Mei): %s\n"
+        r = self.run_tracker(state % "see [ladder-fix](brief.md)")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.run_tracker(state % "all done" + '  [ladder id=abcd ask="go"]\n')
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("track.md:4:", r.stderr)
 
     # -- the claim is written once, and a second claim is refused (review item 6)
 

@@ -39,6 +39,7 @@ Under a tracker's `## Open blockers` heading (with --tracker), only these:
   `- ... [ladder ... cleared=...]`, `- none`
   `- Codex down: ...`,  the marked lines codex_blocker.py and
   `- Codex NO-GO on merged ...`   boss_recheck.py write
+  `- STATE LINE <date> <time> (<name>): ...`       the boss's wrap-up line, one line: nothing under it
   indented lines        under such a bullet
 
 No code fence and no comment anywhere in the section.
@@ -401,6 +402,9 @@ def claim_github(repo, parent, num, name):
     print("https://github.com/%s/issues/%s" % (repo, num))
     return 0
 
+# The boss skill's wrap-up step gives this opening.
+LADDER_TOKEN = re.compile(r"\[ladder[ \t\]]")     # as tracker.scan_marker finds it
+STATE_LINE = re.compile(r"^- STATE LINE \d{4}-\d\d-\d\d \d\d:\d\d \([^)]+\):")
 
 BLOCKER_BULLET = re.compile(r"^[-*] +(.*)$")
 # The reference opens the line: nothing is searched for further in, so a PR link, a URL
@@ -450,10 +454,10 @@ def check_tracker(path, nums):
         elif m:
             ref = OPENING_REF.match(m.group(1))
             num = ref and (ref.group(3) or ref.group(4) or ref.group(5))
-            ok = cleared(line) or bool(WRITTEN.match(m.group(1))) or bool(ref) and (not num or tid(num) in nums)
+            ok = cleared(line) or bool(WRITTEN.match(m.group(1))) or (bool(STATE_LINE.match(line)) and not LADDER_TOKEN.search(line)) or bool(ref) and (not num or tid(num) in nums)
         else:
             ok = False
-        under = ok and (under if line[0] in " \t" else bool(m))
+        under = ok and (under if line[0] in " \t" else bool(m) and not STATE_LINE.match(line))
         if not ok:
             errors.append("%s:%d: not an open blocker line (`- <q id or ticket> ...`): %s"
                           % (path, i + 1, line.strip()[:80]))
