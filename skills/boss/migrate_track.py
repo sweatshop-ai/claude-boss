@@ -15,6 +15,7 @@ Every line it leaves for a person is printed as `left: ...`.
 """
 import argparse
 import difflib
+import os
 import re
 import sys
 import time
@@ -28,6 +29,8 @@ import frontier  # noqa: E402  what an accepted blocker line is lives there
 import tracker  # noqa: E402
 
 STATUS = re.compile(r"^_?\**Status:\**[ \t]*([A-Za-z]+)")
+ANY_STATUS = re.compile(r"^[\W_]*Status(?![A-Za-z])", re.IGNORECASE)
+STATE_HEAD = re.compile(r"##\s+State\s*(<!--.*)?$")
 PRIORITY = re.compile(r"(?m)^_?\**Priority:")
 STATE_LINE = re.compile(r"^[-*] +\**STATE\b")
 DATE = re.compile(r"\d{4}-\d\d-\d\d")
@@ -40,28 +43,55 @@ class Refused(Exception):
 
 
 def status_index(lines):
-    for i, line in enumerate(lines):
-        if STATUS.match(line):
-            return i
-    return None
+    """The first status line. It decides, also when it cannot be read."""
+    return next((i for i, line in enumerate(lines) if ANY_STATUS.match(line)), None)
 
 
 def check_open(text, name):
     lines = text.splitlines()
     i = status_index(lines)
-    if i is None:
-        raise Refused(f"{name}: no Status line")
-    word = STATUS.match(lines[i])[1].upper()
-    if word not in ("OPEN", "PAUSED"):
-        raise Refused(f"{name}: status is {word}, not OPEN or PAUSED")
+    found = None if i is None else STATUS.match(lines[i])
+    if not found:
+        raise Refused(f"{name}: no readable Status line")
+    if found[1].upper() not in ("OPEN", "PAUSED"):
+        raise Refused(f"{name}: status is {found[1]}, not OPEN or PAUSED")
+
+
+def hidden(lines):
+    """Indices of the lines inside a code fence or a comment: examples, never entries."""
+    out, fence, comment = set(), None, False
+    for i, line in enumerate(lines):
+        was = fence
+        fence, boundary = tracker._fence_step(fence, line)
+        if was or fence or boundary:
+            out.add(i)
+            continue
+        if comment or line.lstrip().startswith("<!--"):
+            out.add(i)
+        opened, closed = line.rfind("<!--"), line.rfind("-->")
+        if opened > closed:
+            comment = True
+        elif closed >= 0:
+            comment = False
+    return out
 
 
 def state_block(lines):
-    """(start, end) of the newest state line and its indented lines, or None. Newest is the
-    latest date on the line, then the later line. A line with a ladder marker stays: the
-    ladder reads it where it is."""
-    found = [i for i, line in enumerate(lines)
-             if STATE_LINE.match(line) and not tracker.has_marker(line)]
+    """(start, end) of the newest state line under `## Open blockers` and the indented lines
+    under it, or None. Newest is the latest date on the line, then the later line. A block with
+    a ladder marker anywhere in it stays: the ladder reads it where it is."""
+    inside, skip = set(tracker.blocker_indices(lines)), hidden(lines)
+
+    def end_of(start):
+        end = i = start + 1
+        while i in inside and (not lines[i].strip() or lines[i].startswith((" ", "\t"))):
+            i += 1
+            if lines[i - 1].strip():
+                end = i
+        return end
+
+    found = [i for i in sorted(inside - skip)
+             if STATE_LINE.match(lines[i]) and not any(map(tracker.has_marker, lines[i:end_of(i)]))]
     if not found:
         return None
 
@@ -70,10 +100,7 @@ def state_block(lines):
         return (m[0] if m else "", i)
 
     start = max(found, key=when)
-    end = start + 1
-    while end < len(lines) and lines[end].startswith((" ", "\t")) and lines[end].strip():
-        end += 1
-    return start, end
+    return start, end_of(start)
 
 
 def lead_with_qid(line):
@@ -94,7 +121,7 @@ def drop_empty_pending(lines):
     heads = [i for i, _ in tracker._headings("\n".join(lines))]
     gone = set()
     for i in heads:
-        if not re.match(r"##\s+Pending\b", lines[i]):
+        if not re.match(r"##\s+Pending\b", lines[i]) or "<!--" in lines[i]:
             continue
         end = next((h for h in heads if h > i), len(lines))
         if not any(line.strip() for line in lines[i + 1:end]):
@@ -102,25 +129,38 @@ def drop_empty_pending(lines):
     return [line for i, line in enumerate(lines) if i not in gone]
 
 
-def has_state(goal):
-    lines = goal.splitlines()
+def state_section(lines):
+    """(head, end) of the goal page's `## State`, or None."""
     heads = [i for i, _ in tracker._headings("\n".join(lines))]
-    head = next((i for i in heads if re.match(r"##\s+State\s*$", lines[i])), None)
+    head = next((i for i in heads if STATE_HEAD.match(lines[i])), None)
     if head is None:
-        return False
-    end = next((h for h in heads if h > head), len(lines))
-    return any(STATE_LINE.match(line) for line in lines[head + 1:end])
+        return None
+    return head, next((h for h in heads if h > head), len(lines))
+
+
+def state_body(goal):
+    lines = goal.splitlines()
+    found = state_section(lines)
+    return lines[found[0] + 1:found[1]] if found else []
+
+
+def on_page(goal, block):
+    """Are these very lines, whole and together, in the goal page's `## State`?"""
+    body = state_body(goal)
+    return any(body[i:i + len(block)] == block for i in range(len(body) - len(block) + 1))
 
 
 def new_tracker(text, goal):
     """(the new tracker, the state lines taken out of it). A goal page that already has a state
-    line takes no other: only a line already on it, after a run that stopped halfway, goes."""
+    line takes no other: only a block already on it, after a run that stopped halfway, goes."""
     lines = text.splitlines()
     block = state_block(lines)
     state = []
-    if block and (not has_state(goal) or "\n".join(lines[block[0]:block[1]]) in "\n".join(goal.splitlines())):
-        state = lines[block[0]:block[1]]
-        del lines[block[0]:block[1]]
+    if block:
+        found = lines[block[0]:block[1]]
+        if on_page(goal, found) or not any(map(STATE_LINE.match, state_body(goal))):
+            state = found
+            del lines[block[0]:block[1]]
     for i in tracker.blocker_indices(lines):
         lines[i] = lead_with_qid(lines[i])
     lines = drop_empty_pending(lines)
@@ -135,18 +175,21 @@ def new_goal(text, state, today):
             i += 1
         lines[i:i] = ["", "Priority: Next"]
 
-    heads = [i for i, _ in tracker._headings("\n".join(lines))]
-    head = next((i for i in heads if re.match(r"##\s+State\s*$", lines[i])), None)
-    if head is None:
+    placeholder = [f"- STATE LINE {today} No wrap-up line to start from."]
+    found = state_section(lines)
+    if found is None:
         while lines and not lines[-1].strip():
             lines.pop()
-        lines += ["", "## State", ""]
-        lines += state or [f"- STATE LINE {today} No wrap-up line to start from."]
-    elif state and "\n".join(state) not in "\n".join(lines):
-        end = next((h for h in heads if h > head), len(lines))
-        while end > head + 1 and not lines[end - 1].strip():
-            end -= 1
-        lines[end:end] = state
+        lines += ["", "## State", "", *(state or placeholder)]
+    else:
+        head, end = found
+        blank = not any(line.strip() for line in lines[head + 1:end])
+        if blank:
+            lines[head + 1:end] = ["", *(state or placeholder)] + ([""] if end < len(lines) else [])
+        elif state and not on_page("\n".join(lines), state):
+            while not lines[end - 1].strip():
+                end -= 1
+            lines[end:end] = state
     return _join(lines, text)
 
 
@@ -163,13 +206,17 @@ def read(path):
 def left_over(text):
     """What the new tracker still holds for a person to sort."""
     lines = text.splitlines()
-    out = []
+    out, under = [], False
     for i in tracker.blocker_indices(lines):
         line = lines[i]
+        if not line.strip() or (under and line.startswith((" ", "\t"))):
+            continue
         bullet = frontier.BLOCKER_BULLET.match(line)
-        if bullet and not (frontier.OPENING_REF.match(bullet[1]) or frontier.WRITTEN.match(bullet[1])
-                           or frontier.cleared(line) or frontier.NO_BLOCKER.match(bullet[1])):
-            out.append(f"left: tracker line {i + 1}: {line[:100]}")
+        under = bool(bullet) and bool(
+            frontier.OPENING_REF.match(bullet[1]) or frontier.WRITTEN.match(bullet[1])
+            or frontier.cleared(line) or frontier.NO_BLOCKER.match(bullet[1]))
+        if not under:
+            out.append(f"left: tracker line {i + 1}: {line.strip()[:100]}")
     out += [f"left: tracker line {i + 1}: {line[:100]}" for i, line in enumerate(lines)
             if re.match(r"##\s+Pending\b", line)]
     return out
@@ -182,6 +229,9 @@ def migrate(pm, name, dry_run, today):
     goal, track = pm / f"{name}.goal.md", pm / f"{name}.md"
     if not goal.is_file():
         raise Refused(f"{name}: no goal page")
+    for path in (goal, track):
+        if path.is_symlink():
+            raise Refused(f"{path.name}: is a symbolic link")
     old_goal = read(goal)
     check_open(old_goal, name)
     old_track = read(track) if track.is_file() else None
@@ -200,7 +250,12 @@ def migrate(pm, name, dry_run, today):
     # The goal page first: the state line is on it before it leaves the tracker.
     _write(goal, lambda text: new_goal(text, state, today), old_goal)
     if old_track is not None and new_track != old_track:
-        _write(track, lambda text: new_tracker(text, page)[0], old_track)
+        def without_state(text):
+            if state and not on_page(read(goal), state):
+                raise Refused(f"{goal.name}: changed while this ran; run it again")
+            return new_tracker(text, page)[0]
+
+        _write(track, without_state, old_track)
     return diff, notes
 
 
@@ -220,7 +275,8 @@ def _write(path, change, seen):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("track")
-    parser.add_argument("--pm", type=Path, default=Path.home() / ".claude" / "pm")
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    parser.add_argument("--pm", type=Path, default=config / "pm")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     try:

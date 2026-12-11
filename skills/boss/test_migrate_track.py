@@ -120,3 +120,85 @@ def test_refuses_a_track_that_is_not_open_or_paused(tmp_path, status):
 def test_refuses_an_archive_name(tmp_path):
     with pytest.raises(m.Refused):
         m.migrate(tmp_path, "demo.archive", False, TODAY)
+
+
+STATE = "- STATE AT WRAP-UP 2026-01-05: two PRs open"
+
+
+def blockers(body):
+    return f"# demo\n\n## Open blockers\n\n{body}"
+
+
+@pytest.mark.parametrize("example", [
+    "```\n- STATE 2026-02-01 example\n```\n",
+    "<!--\n- STATE 2026-02-01 example\n-->\n",
+    "\n## Notes\n\n- STATE 2026-02-01 example\n",
+])
+def test_an_example_is_not_the_wrap_up(tmp_path, example):
+    pm = make(tmp_path, tracker=blockers(f"{STATE}\n{example}"))
+    run(pm)
+    assert "two PRs open" in (pm / "demo.goal.md").read_text()
+    assert "example" in (pm / "demo.md").read_text()
+
+
+def test_a_marker_under_the_state_line_keeps_the_block(tmp_path):
+    pm = make(tmp_path, tracker=blockers(f"{STATE}\n  - q4 ask {MARKER}\n"))
+    run(pm)
+    assert "two PRs open" in (pm / "demo.md").read_text()
+
+
+def test_a_second_paragraph_goes_with_the_state_line(tmp_path):
+    pm = make(tmp_path, tracker=blockers(f"{STATE}\n  one\n\n  two\n\n- q4 x\n"))
+    run(pm)
+    assert f"{STATE}\n  one\n\n  two\n" in (pm / "demo.goal.md").read_text()
+    assert "two\n" not in (pm / "demo.md").read_text()
+
+
+def test_a_quote_elsewhere_on_the_page_is_not_the_state(tmp_path):
+    pm = make(tmp_path, goal=GOAL + f"\n## History\n\n{STATE}\n\n## State\n",
+              tracker=blockers(f"{STATE}\n"))
+    run(pm)
+    assert (pm / "demo.goal.md").read_text().endswith(f"## State\n\n{STATE}\n")
+
+
+def test_a_state_heading_with_a_comment_and_an_empty_section(tmp_path):
+    head = "## State<!-- sheaf-comment id=c3 status=open -->"
+    pm = make(tmp_path, goal=GOAL + f"\n{head}\n", tracker=None)
+    run(pm)
+    goal = (pm / "demo.goal.md").read_text()
+    assert goal.count("## State") == 1 and f"{head}\n\n- STATE LINE {TODAY}" in goal
+
+
+def test_a_commented_pending_heading_stays(tmp_path):
+    pm = make(tmp_path, tracker="## Pending<!-- sheaf-comment id=c1 -->\n")
+    run(pm)
+    assert "sheaf-comment" in (pm / "demo.md").read_text()
+
+
+def test_the_first_status_line_decides(tmp_path):
+    pm = make(tmp_path, goal="# x\nStatus - MET\n_Status: OPEN_\n")
+    with pytest.raises(m.Refused):
+        run(pm)
+
+
+def test_prose_under_open_blockers_is_reported(tmp_path):
+    pm = make(tmp_path, tracker=blockers("loose words\n  and more\n"))
+    assert len(run(pm)[1]) == 2
+
+
+@pytest.mark.parametrize("name", ["demo.goal.md", "demo.md"])
+def test_refuses_a_symlink(tmp_path, name):
+    pm = make(tmp_path)
+    (pm / name).rename(pm / "other")
+    (pm / name).symlink_to(pm / "other")
+    with pytest.raises(m.Refused):
+        run(pm)
+    assert (pm / "other").read_text() in (GOAL, TRACKER)
+
+
+def test_default_folder_follows_the_config_dir(tmp_path, monkeypatch, capsys):
+    (tmp_path / "pm").mkdir()
+    make(tmp_path / "pm")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    assert m.main(["demo", "--dry-run"]) == 0
+    assert str(tmp_path) in capsys.readouterr().out
