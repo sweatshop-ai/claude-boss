@@ -128,7 +128,7 @@ class LadderCardCase(unittest.TestCase):
         self.assertEqual(posts, [])
 
     def test_a_card_answered_while_an_earlier_rung_posts_gets_none(self):
-        two = ('- first [ladder id=aaa1 t0=2026-09-18T10:00+02:00 last=0 '
+        two = ('- 01: first [ladder id=aaa1 t0=2026-09-18T10:00+02:00 last=0 '
                'next=2026-09-18T10:05+02:00 ask="first"]\n' + LINE)
         (self.pm / "maple.md").write_text("## Open blockers\n" + two)
         (self.qdir / "q1.json").write_text("{}")

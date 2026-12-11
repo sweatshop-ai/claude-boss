@@ -188,16 +188,6 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
             pass
         report_malformed(n, lines[n], "it stands under a later `## Open blockers` heading, "
                                       "which the ladder does not read")
-    # An entry naming no ticket or q id is a defect of the line, not of its marker: said once,
-    # keyed on the text before the marker so a rung rewriting it says nothing again.
-    for n in blocker_indices(lines):
-        if not is_unnamed(lines[n]):
-            continue
-        text = lines[n].split("[ladder")[0].strip()
-        print(f"  {path.name}:{n + 1} names no ticket or q id")
-        say_once(n, f"{track}/unnamed/{hashlib.sha1(text.encode()).hexdigest()[:12]}",
-                 f"{track}: the open blocker at {path.name}:{n + 1} names no ticket or q id — "
-                 f"write the ticket and open the line with its id", "names no ticket or q id")
     for n in range(lo, hi):
         line = lines[n]
         try:
@@ -309,6 +299,21 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
         changed = True
         counts["posted"] += 1
 
+    # An entry naming no ticket or q id is a defect of the line, not of its marker. Said after
+    # the rungs, so a slow post never costs a due one, and once: keyed on the marker's id, or on
+    # the text where there is none.
+    for n in blocker_indices(lines):
+        if not is_unnamed(lines[n]):
+            continue
+        try:
+            found = scan_marker(lines[n])
+        except MarkerError:
+            found = None
+        ident = (found and found[1].get("id")) or lines[n].split("[ladder")[0].strip()
+        print(f"  {path.name}:{n + 1} names no ticket or q id")
+        say_once(n, f"{track}/unnamed/{hashlib.sha1(ident.encode()).hexdigest()[:12]}",
+                 f"{track}: the open blocker at {path.name}:{n + 1} names no ticket or q id — "
+                 f"write the ticket and open the line with its id", "names no ticket or q id")
     if not changed:
         return None
     fresh = path.stat()

@@ -429,6 +429,11 @@ def kinds(decision):
 
 
 class UnnamedBlockers(unittest.TestCase):
+    def test_a_line_is_named_before_it_is_asked(self):
+        d = pulse.decide(pulse.Facts(track="demo", unnamed=("- sign in",), blockers=("sign in",)))
+        names = [a.kind for a in d.actions]
+        self.assertLess(names.index("name-blockers"), names.index("ask"))
+
     def test_the_pulse_names_a_blocker_line_without_a_ticket_or_card(self):
         facts = pulse.Facts(track="demo", unnamed=("- sign in to the registrar",))
         d = pulse.decide(facts)

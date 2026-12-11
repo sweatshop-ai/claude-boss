@@ -362,6 +362,8 @@ OPENING_REF = re.compile(r"^(?:\d{4}-\d\d-\d\d +)?(?:\*\*)?(?:\[(q\d+)\]|(q\d+)\
 # What codex_blocker.py and boss_recheck.py write. Their own tests run their output through
 # check_tracker, so a writer and this reader cannot drift apart unnoticed.
 WRITTEN = re.compile(r"^Codex (?:down:|NO-GO on merged [^\s#]+#\d+ \(round \d+\)) .*\[ladder id=(?:cd|fx)[0-9a-f]+ ")
+
+
 def cleared(line):
     try:
         marker = scan_marker(line)
@@ -372,7 +374,7 @@ def cleared(line):
 
 # A card id anywhere on the line names it, as park.names_question reads it; a ticket only where
 # frontier.py reads one, at the start.
-CARD_ID = re.compile(r"(?<![\w-])q\d+(?![\w-])")
+CARD_ID = re.compile(r"(?<![\w/.-])q\d+(?![\w/-]|\.\w)")
 
 
 def is_unnamed(line: str) -> bool:

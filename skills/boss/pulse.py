@@ -187,10 +187,10 @@ def decide(facts):
     actions = []
     if facts.answered:
         actions.append(Action("read-answer"))
-    if facts.blockers:
-        actions.append(Action("ask"))
     if facts.unnamed:
         actions.append(Action("name-blockers"))
+    if facts.blockers:
+        actions.append(Action("ask"))
     if facts.refused:
         actions.append(Action("fix-ledger"))
     if facts.closes:
@@ -252,8 +252,8 @@ def _read_answer(facts, action):
 
 def _name_blockers(facts, action):
     return ("These Open-blockers lines name no ticket or `q` id: %s. For each, write the ticket first (a "
-            "`.scratch` ticket with `**Party:**` for who holds it), then open the line with its id and keep "
-            "its ladder marker. A line that is met is deleted." % "; ".join(
+            "`.scratch` ticket with `**Party:**` for who holds it; a track with no ticket folder takes a card "
+            "id), then open the line with its id and keep its ladder marker. A line that is met is deleted." % "; ".join(
                 line[:80] for line in facts.unnamed[:policy.LIST_MAX]))
 
 
