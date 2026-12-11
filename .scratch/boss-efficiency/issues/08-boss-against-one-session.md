@@ -13,7 +13,9 @@ No bar is set in advance. In his words: "I think we'll just look at the numbers 
 
 **Claimed by:**
 
-**Status:** waits for the owner (starts arm A)
+**Status:** ready-for-human
+
+**Party:** thierry
 
 - [x] The graph chosen; no bar in advance, by the owner's choice
 - [ ] Both runs measured the same way and put in front of the owner
@@ -34,3 +36,5 @@ Setup only; neither arm started. Nothing under agentview's own repo or `dev` was
 - [x] Clean-ticket script, proven by grep
 - [x] Two copies, private repo with `replay-A` / `replay-B`, CI on t-compute proven
 - Kwame, 2026-11-05: briefs written at `/home/tiroir/Projects/ab-replay/brief-A.md` and `brief-B.md` (outside every repo; identical except the staffing paragraph and the arm letter; scrub list: no hit). `test.yml`'s pull_request trigger proven: a throwaway PR into `replay-A` ran `test` on `t-compute-3`, 572 tests, green; PR closed, branch deleted, `replay-A` still `b6be213`.
+
+2026-12-11 (Boris): still waiting; the only PR in the replay repository is the closed CI proof.

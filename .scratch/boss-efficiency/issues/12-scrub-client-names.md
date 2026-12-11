@@ -17,7 +17,9 @@ The dry run answers, with the commands and what came back:
 
 **Claimed by:**
 
-**Status:** waits for the owner (GitHub Support request for the 69 refs/pull refs)
+**Status:** ready-for-human
+
+**Party:** thierry
 
 - [x] The dry-run report exists under `~/.claude/pm/`, outside the repo, with the commands and results above (reports: `~/.claude/pm/boss-efficiency.scrub-dryrun.md`, `~/.claude/pm/boss-efficiency.scrub-dryrun-2.md`)
 - [x] The owner has given consent in the boss's own question, on that report (the owner ran the force-push themselves on 2026-11-05)
@@ -30,3 +32,5 @@ The dry run answers, with the commands and what came back:
 **Stay on purpose, locally:** worktree `03-fallback-confined` (uncommitted edits in 4 files) and worktree `merge` (detached at a local merge commit that was never pushed and is not in the backup). The shared checkout, the second clone and worktrees 02 and 07 are moved or removed.
 
 **Stale references:** old commit ids cited in tickets and verdict comments no longer exist on the branches; `scrub3/rewrite.git/filter-repo/commit-map` maps old to new. They are not rewritten.
+
+2026-12-11 (Boris): the request was sent (GitHub Support ticket 4964229). Support asked on 3 December which option: delete the pull requests, or delete only their references. No answer went out and the ticket was closed on 9 December; a reply within 7 days (about 16 December) reopens it. Asked to the owner by the boss as q15.

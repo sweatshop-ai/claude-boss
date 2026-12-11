@@ -11,11 +11,9 @@
 7. **(d) The `find(">", f.end())` slice has no test.** Reverting that hunk alone keeps all 70 tests green. Fix: a test with text containing `>` before the tag.
 8. **(c) `ASK_MSG` misses a backticked `ASK q1:`, and the sender is never checked**, so any peer whose message starts `ASK x:` flags its receiver as a concierge (it adds nothing unless the receiver has the tool). Leave unless seen.
 
-**Blocked by:**
-- External: the weekly run of 2026-11-09 (Anton reads whether the questions alert fired on a track with a concierge)
+**Blocked by:** None
 
-
-**Status:** waiting
+**Status:** done
 
 Decisions and findings (Rumi, 2026-11-05, PR 70 merged as 904c1d6):
 
@@ -35,4 +33,6 @@ Decisions and findings (Rumi, 2026-11-05, PR 70 merged as 904c1d6):
 - [x] Item 4: a decision, then a test (the decision: stays in `build`; no test, nothing changes)
 - [x] Items 5, 6, 7: the fix and the two tests, one PR
 - [x] Item 8: (not built) class c
-- [ ] Item 2: nothing to build; after the run of 2026-11-09, say whether the alert fired
+- [x] Item 2: nothing to build; after the run of 2026-11-09, say whether the alert fired
+
+2026-12-11 (Boris): item 2: the run of 9 November raised no alert (`0 window(s) with something to say`).

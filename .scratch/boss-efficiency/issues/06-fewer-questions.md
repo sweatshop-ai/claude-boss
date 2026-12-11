@@ -19,12 +19,11 @@
 - The weekly efficiency routine (ticket 04) counts the reports and, when one kind recurs, proposes a rule for the skill. A rule still goes through the normal review; no question is filtered automatically.
 - These reports are labels from the owner, given when he is in the moment, so Jev can be measured on them later if enough pile up.
 
-**Blocked by:**
-- External: the first time the owner makes such a report in a real session, after they update the plugin (ticket 21); Anton reads the line it wrote
+**Blocked by:** None
 
 **Claimed by:**
 
-**Status:** waiting. Merged as 5afec09 (PR 71); the live test is the owner's first real report
+**Status:** ready-for-agent
 
 - [x] The owner labels a sample of past questions
 - [x] Measured on it: the sample holds too few of the other kind to measure a filter, so none is built
@@ -38,3 +37,5 @@
 - `TRACK_RE` in `boss_store.py` ends in `$` and accepts a trailing newline.
 - Kind slugs are free per session; two names for one kind under-count. Look again when real reports exist.
 - Should it also hold outside boss sessions? That would be a rule in `~/.claude/CLAUDE.md`; not changed here, for the owner to decide.
+
+2026-12-11 (Boris): reports now exist (4 lines in `~/.claude/pm/unwanted-questions.jsonl`, 12 Nov to 1 Dec). The external wait is over; whether each was honoured in its track is not checked.
