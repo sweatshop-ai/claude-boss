@@ -115,6 +115,22 @@ TRACKER = """# PM Tracker — t
 
 
 class OpenBlockers(unittest.TestCase):
+    def test_an_example_section_ends_with_its_fence(self):
+        text = "## Notes\n```\n## Open blockers\n- example\n```\n- history\n"
+        self.assertEqual(tracker.blocker_lines(text), ["- example"])
+
+    def test_a_fence_inside_a_real_section_does_not_end_it(self):
+        text = "## Open blockers\n```\n## Open blockers\n```\n- q2 real\n"
+        self.assertIn("- q2 real", tracker.blocker_lines(text))
+
+    def test_an_unclosed_fence_anywhere_keeps_every_line(self):
+        text = "## Notes\n```\n## Open blockers\n- q2 real\n```\n- q3 real\n```\n"
+        self.assertIn("- q3 real", tracker.blocker_lines(text))
+
+    def test_a_heading_in_an_html_comment_does_not_end_the_section(self):
+        text = "## Open blockers\n<!--\n## Example\n-->\n- q2 real\n"
+        self.assertIn("- q2 real", tracker.blocker_lines(text))
+
     def test_only_blockers_sections_are_read(self):
         self.assertEqual(tracker.open_blockers(TRACKER),
                          ["one", "two", 'three [ladder id=ab12 ask="x"]', "from the second section"])

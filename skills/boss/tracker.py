@@ -317,15 +317,30 @@ def blocker_indices(lines: list[str]) -> list[int]:
 
     Nothing hides a line: a code fence or a sheaf comment in a body is part of it, and an
     example of the heading is read like the heading. A section ends only at a `## ` line
-    that is a heading, outside every comment and fence. So a doubt shows a line too many,
+    that is a heading, outside every comment and fence; one that an example opened also ends
+    where its fence closes, if every fence in the file closes. So a doubt shows a line too many,
     never a blocker too few. `frontier.py --tracker` says which lines have an accepted shape."""
     lines = [ln.rstrip("\r\n") for ln in lines]
-    heads = {i for i, _ in _headings("\n".join(lines))}
-    out, inside = [], False
+    text = "\n".join(lines)
+    heads = {i for i, _ in _headings(text)}
+    for m in re.finditer(r"<!--.*?-->", text, re.S):     # lines that start inside an HTML comment
+        heads -= set(range(text.count("\n", 0, m.start()) + 1, text.count("\n", 0, m.end()) + 1))
+    fence, opened, closers = None, 0, {}
+    for i, ln in enumerate(objective._masked(text).split("\n")):
+        fence, marker = _fence_step(fence, ln)
+        if marker and fence is not None:
+            opened = i
+        elif marker:
+            closers.update(dict.fromkeys(range(opened + 1, i), i))
+    if fence is not None:       # a stray fence pairs with the wrong lines: trust none of them
+        closers = {}
+    out, inside, end = [], False, None
     for i, line in enumerate(lines):
         if BLOCKERS_RE.match(line):
+            if not inside:
+                end = closers.get(i)
             inside = True
-        elif inside and i in heads:
+        elif inside and (i in heads or i == end):
             inside = False
         elif inside:
             out.append(i)
