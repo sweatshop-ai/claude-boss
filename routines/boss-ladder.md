@@ -63,7 +63,7 @@ the boss and this timer both post the same rung.
 2. `flock` on `~/.claude/pm/.<track>.md.lock` — a sibling, not the tracker's own
    inode, because both writers replace that inode by rename. Berit's hook takes
    the same lock.
-3. **Only the `## Open blockers` sections**, every one of them, like `boss-pulse.py`'s `due_rungs`.
+3. **Only the `## Open blockers` sections**, every one of them. A later heading quoted in a code fence or an HTML comment starts none (`boss-pulse.py` does read it).
    A marker means nothing anywhere else, and reading the whole file makes prose
    that *documents* the format — a roster row, a state note — parse as a
    malformed marker. That happened at 14:59 on 2026-09-18 and put the routine

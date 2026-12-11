@@ -311,39 +311,47 @@ def blockers_range(lines: list[str]) -> tuple[int, int]:
     return (start, len(lines)) if start is not None else (0, 0)
 
 
-def blocker_indices(lines: list[str]) -> list[int]:
+def _commented(lines: list[str]) -> set:
+    """The lines inside a closed HTML comment that opens a line outside a code fence."""
+    fence, opened, out = None, None, set()
+    for i, ln in enumerate(lines):
+        if opened is None:
+            fence, marker = _fence_step(fence, ln)
+            if fence is None and not marker and ln.lstrip().startswith("<!--") and "-->" not in ln:
+                opened = i
+        elif "-->" in ln:
+            out.update(range(opened + 1, i + 1))
+            opened = None
+    return out
+
+
+def blocker_indices(lines: list[str], quoted: bool = True) -> list[int]:
     """The line indices of every `## Open blockers` body, in file order: a tracker
     may carry more than one. blockers_range, the first, is where a new line goes.
 
     Nothing hides a line: a code fence or a sheaf comment in a body is part of it, and an
     example of the heading is read like the heading. A section ends only at a `## ` line
-    that is a heading, outside every comment and fence; one that an example opened also ends
-    where its fence closes, if every fence in the file closes. So a doubt shows a line too many,
-    never a blocker too few. `frontier.py --tracker` says which lines have an accepted shape."""
+    that is a heading, outside every comment and fence. So a doubt shows a line too many,
+    never a blocker too few. `frontier.py --tracker` says which lines have an accepted shape.
+
+    `quoted=False` is for the ladder, which posts and rewrites: the first section as
+    blockers_range reads it, and a later one only when its heading is not quoted in a
+    fence or a comment."""
     lines = [ln.rstrip("\r\n") for ln in lines]
-    text = "\n".join(lines)
-    heads = {i for i, _ in _headings(text)}
-    for m in re.finditer(r"<!--.*?-->", text, re.S):     # lines that start inside an HTML comment
-        heads -= set(range(text.count("\n", 0, m.start()) + 1, text.count("\n", 0, m.end()) + 1))
-    fence, opened, closers = None, 0, {}
-    for i, ln in enumerate(objective._masked(text).split("\n")):
-        fence, marker = _fence_step(fence, ln)
-        if marker and fence is not None:
-            opened = i
-        elif marker:
-            closers.update(dict.fromkeys(range(opened + 1, i), i))
-    if fence is not None:       # a stray fence pairs with the wrong lines: trust none of them
-        closers = {}
-    out, inside, end = [], False, None
+    heads = {i for i, _ in _headings("\n".join(lines))}
+    starts = range(len(lines))
+    if not quoted:
+        starts = heads - _commented(objective._masked("\n".join(lines)).split("\n"))
+    out, inside = [], False
     for i, line in enumerate(lines):
-        if BLOCKERS_RE.match(line):
-            if not inside:
-                end = closers.get(i)
+        if i in starts and BLOCKERS_RE.match(line):
             inside = True
-        elif inside and (i in heads or i == end):
+        elif inside and i in heads:
             inside = False
         elif inside:
             out.append(i)
+    if not quoted:
+        return sorted(set(out) | set(range(*blockers_range(lines))))
     return out
 
 

@@ -172,7 +172,7 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
         # while an earlier rung is posting, and BOSS_LADDER_PM may point away from the config dir.
         return any(st == "answered" and park.names_question(line, i)
                    for i, st in ask.cards(track, pm=PM_DIR).items())
-    for n in blocker_indices(lines):
+    for n in blocker_indices(lines, quoted=False):
         line = lines[n]
         try:
             found = scan_marker(line)
