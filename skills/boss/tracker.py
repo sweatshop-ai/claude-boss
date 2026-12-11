@@ -593,6 +593,15 @@ def _span(lines: list[str], heads: list[tuple[int, str]], title: str):
     n = hits[0]
     i = heads[n][0]
     stop = _bounds(lines, heads, n)
+    # No heading is read inside a fence nobody closes, so `stop` may lie past `## ` lines: the move
+    # ends at the first one, and the blockers behind a stray fence stay in the live file.
+    fence, opened = None, i
+    for j, ln in enumerate(lines[i + 1:stop], i + 1):
+        fence, marker = _fence_step(fence, ln)
+        if marker and fence is not None:
+            opened = j
+    if fence is not None:
+        stop = next((j for j in range(opened + 1, stop) if NEXT_H2_RE.match(lines[j])), stop)
     while stop > i + 1 and not lines[stop - 1].strip():
         stop -= 1
     return n, i + 1, stop
