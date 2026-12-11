@@ -58,7 +58,7 @@ from policy import STOP_MIN, next_rung, rung_for  # noqa: E402,F401
 # The marker, the Open blockers section and the lock live in skills/boss/tracker.py,
 # the objective's status in skills/boss/objective.py; boss-pulse reads both too.
 from objective import is_open  # noqa: E402
-from tracker import (PLACEHOLDER, MarkerError, blockers_range,  # noqa: E402,F401
+from tracker import (PLACEHOLDER, MarkerError, blocker_indices, blockers_range,  # noqa: E402,F401
                      lock_path, parse_ts, rewrite, scan_marker, validate)
 
 
@@ -173,6 +173,19 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
         # while an earlier rung is posting, and BOSS_LADDER_PM may point away from the config dir.
         return any(st == "answered" and park.names_question(line, i)
                    for i, st in ask.cards(track, pm=PM_DIR).items())
+    # A marker under a later heading is said, never acted on: which later headings are real
+    # takes more markdown reading than a line that gets rewritten can rest on.
+    for n in blocker_indices(lines):
+        if lo <= n < hi:
+            continue
+        try:
+            found = scan_marker(lines[n])
+            if not found or validate(found[1])["cleared"]:
+                continue
+        except MarkerError:
+            pass
+        report_malformed(n, lines[n], "it stands under a later `## Open blockers` heading, "
+                                      "which the ladder does not read")
     for n in range(lo, hi):
         line = lines[n]
         try:
