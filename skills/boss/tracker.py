@@ -3,7 +3,8 @@
 
   pm/<track>.md        the tracker. Its `## Open blockers` section holds one
                        line per thing blocked on the owner; a line the ladder
-                       escalates carries a marker.
+                       escalates carries a marker. The accepted line shapes are
+                       listed once, in hand-to-boss/frontier.py's docstring.
 
 The objective, pm/<track>.goal.md, has its own module: objective.py.
 
@@ -24,8 +25,9 @@ what they wrote with this module, so the two cannot drift apart unnoticed.
     render_marker(id, t0, nxt)  the token scan_marker reads back
     marker_tag(id)              the text that finds one marker by id
     rewrite(raw, last, nxt)     last= and next= updated, the rest byte for byte
-    blockers_range(lines)       the Open blockers body, as line indices
-    blocker_lines(text)         the same, as lines
+    blockers_range(lines)       the first Open blockers body, as line indices
+    blocker_indices(lines)      the line indices of every Open blockers body
+    blocker_lines(text)         those lines
     open_blockers(text)         its bulleted entries
     insert_in_section(body, title, line)
     mark_cleared(raw, when)     the line with cleared= before ask=
@@ -309,11 +311,31 @@ def blockers_range(lines: list[str]) -> tuple[int, int]:
     return (start, len(lines)) if start is not None else (0, 0)
 
 
+def blocker_indices(lines: list[str]) -> list[int]:
+    """The line indices of every `## Open blockers` body, in file order: a tracker
+    may carry more than one. blockers_range, the first, is where a new line goes.
+
+    Nothing hides a line: a code fence or a sheaf comment in a body is part of it, and an
+    example of the heading is read like the heading. A section ends only at a `## ` line
+    that is a heading, outside every comment and fence. So a doubt shows a line too many,
+    never a blocker too few. `frontier.py --tracker` says which lines have an accepted shape."""
+    lines = [ln.rstrip("\r\n") for ln in lines]
+    heads = {i for i, _ in _headings("\n".join(lines))}
+    out, inside = [], False
+    for i, line in enumerate(lines):
+        if BLOCKERS_RE.match(line):
+            inside = True
+        elif inside and i in heads:
+            inside = False
+        elif inside:
+            out.append(i)
+    return out
+
+
 def blocker_lines(text: str) -> list[str]:
-    """The raw lines of the Open blockers body, without their line ends."""
+    """The raw lines of every Open blockers body, without their line ends."""
     lines = text.splitlines()
-    lo, hi = blockers_range(lines)
-    return lines[lo:hi]
+    return [lines[i] for i in blocker_indices(lines)]
 
 
 def open_blockers(text: str) -> list[str]:
@@ -516,18 +538,32 @@ KEPT = {
     "Decisions in force": "codex_blocker.py, which records and reads choices there",
     "Pending": "the boss when it picks the next dispatch",
 }
-FENCE_RE = re.compile(r"^\s*(```|~~~)")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+
+
+def _fence_step(fence: "str | None", line: str) -> "tuple[str | None, bool]":
+    """(the fence open after `line`, whether `line` opened or closed one). A fence closes
+    only on its own character, at least as long, with nothing after it."""
+    m = FENCE_RE.match(line)
+    if not m:
+        return fence, False
+    mark, rest = m.groups()
+    if fence is None:
+        # ```a``` on one line is inline code, not an opener
+        return (None, False) if mark[0] == "`" and "`" in rest else (mark, True)
+    if mark[0] == fence[0] and len(mark) >= len(fence) and not rest.strip():
+        return None, True
+    return fence, False
 
 
 def _headings(text: str) -> list[tuple[int, str]]:
     """(line index, heading without sheaf comments) of each `## ` line outside a
-    sheaf comment and outside a fenced code block."""
+    sheaf comment and outside a fenced code block. A fence nobody closes runs to the end:
+    no heading is read inside it, so no section starts or ends there."""
     out, fence = [], None
     for i, ln in enumerate(objective._masked(text).split("\n")):
-        m = FENCE_RE.match(ln)
-        if m:
-            fence = None if fence == m.group(1) else (fence or m.group(1))
-        elif fence is None and NEXT_H2_RE.match(ln):
+        fence, marker = _fence_step(fence, ln)
+        if not marker and fence is None and NEXT_H2_RE.match(ln):
             out.append((i, ln.rstrip()))
     return out
 

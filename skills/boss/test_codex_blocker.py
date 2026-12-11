@@ -24,6 +24,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import codex_blocker  # noqa: E402
 import codex_health  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hand-to-boss"))
+import frontier  # noqa: E402
 import policy  # noqa: E402
 import tracker  # noqa: E402
 from hermetic import Sandbox  # noqa: E402
@@ -94,7 +96,18 @@ class Base(unittest.TestCase):
         return bool(CD.search(ln)) and tracker.has_marker(ln)
 
 
+def tracker_errors(path):
+    """What `frontier.py --tracker` says of a tracker a writer has written."""
+    return frontier.check_tracker(path, set())
+
+
 class Raise(Base):
+    def test_the_line_it_writes_passes_the_tracker_check(self):
+        self.add(F, F, F)
+        self.sync()
+        self.assertEqual(len(self.cd_lines()), 1)
+        self.assertEqual(tracker_errors(self.path), [])
+
     def test_numbers_are_the_policys(self):
         self.assertEqual((policy.CODEX_DOWN_AFTER, policy.CODEX_UP_AFTER), (3, 2))
 

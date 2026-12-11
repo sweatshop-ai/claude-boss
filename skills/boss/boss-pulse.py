@@ -320,9 +320,8 @@ def _decided_entries(body):
     status, id_, choice = codex_blocker._state(lines)
     if status != "chosen":
         return {}
-    lo, hi = tracker.blockers_range(lines)
     out = {}
-    for line in lines[lo:hi]:
+    for line in (lines[i] for i in tracker.blocker_indices(lines)):
         try:
             found = codex_blocker._is_cd(line) and tracker.scan_marker(line)
         except tracker.MarkerError:

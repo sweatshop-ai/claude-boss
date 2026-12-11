@@ -130,9 +130,8 @@ def _is_cd(line: str) -> bool:
 def _classify(lines: list[str]):
     """(open_ids, broken) over the Open blockers body: indices of the open valid `cd` lines, and of the
     `cd` lines that cannot be read and are not closed by hand (each with its reason)."""
-    lo, hi = tracker.blockers_range(lines)
     opened, broken = [], []
-    for i in range(lo, hi):
+    for i in tracker.blocker_indices(lines):
         line = lines[i]
         if not _is_cd(line):
             continue
@@ -153,9 +152,8 @@ def _classify(lines: list[str]):
 def _newest_clear(lines: list[str], now: datetime, name: str) -> datetime | None:
     """Minute start of the newest usable `cleared=` on a readable `cd` line in the Open blockers body.
     One later than now + CLEAR_SLACK is ignored and said on stderr."""
-    lo, hi = tracker.blockers_range(lines)
     newest = None
-    for i in range(lo, hi):
+    for i in tracker.blocker_indices(lines):
         line = lines[i]
         if not _is_cd(line):
             continue

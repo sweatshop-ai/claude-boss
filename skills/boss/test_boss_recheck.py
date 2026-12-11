@@ -28,6 +28,8 @@ sys.path.insert(0, str(HERE))
 import boss_recheck as rk  # noqa: E402
 import boss_review as br  # noqa: E402
 import tracker  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hand-to-boss"))
+import frontier  # noqa: E402
 from hermetic import Sandbox  # noqa: E402
 from test_boss_review import git  # noqa: E402
 
@@ -417,6 +419,7 @@ class TheNoGo(Base):
         self.assertEqual(marker["next"] - marker["t0"], timedelta(minutes=5))
         self.assertEqual((marker["last"], marker["cleared"]), (0, ""))
         self.assertIn("pm/reviews/owner/repo/pr5/round02.out", marker["ask"])
+        self.assertEqual(frontier.check_tracker(self.tracker, set()), [])
         self.assertIn("worker-z", marker["ask"])
         self.assertEqual(len(tracker.open_blockers(self.text())), 1)
         lo, hi = tracker.blockers_range(self.text().split("\n"))

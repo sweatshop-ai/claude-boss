@@ -99,6 +99,36 @@ class Form(GoalCase):
         self.assertIn("…", label)
         self.assertTrue(label.endswith("<br/>Farid"))
 
+    def test_external_objects_open_ones_drawn_and_people_counted(self):
+        ticket = {"num": "01", "title": "T", "state": "for-human", "claimed_by": "", "blocked_by": [],
+                  "external": [{"id": "q1", "party": None, "what": "an open one", "closed": False},
+                               {"id": "q2", "party": None, "what": "a shut one", "closed": True},
+                               "a cached bare string"]}
+        got = "\n".join(goal_graph.block({"tickets": [ticket]}, NOW))
+        self.assertIn("an open one", got)
+        self.assertIn("a cached bare string", got)
+        self.assertNotIn("a shut one", got)
+        self.assertIn("0 waiting, 1 on a person", got)
+
+
+    def test_two_named_blockers_with_one_text_are_two_nodes(self):
+        base = {"title": "T", "state": "waiting", "claimed_by": "", "blocked_by": []}
+        def ext(i):
+            return [{"id": i, "party": None, "what": "sign the order", "closed": False}]
+        got = goal_graph.diagram({"tickets": [dict(base, num="01", external=ext("q1")),
+                                              dict(base, num="02", external=ext("q2")),
+                                              dict(base, num="03", external=ext("03/x1")),
+                                              dict(base, num="04", external=ext("04/x1"))]})
+        self.assertEqual(sum(1 for ln in got if ln.startswith('  x') and '["' in ln), 3)
+
+
+    def test_an_id_and_a_text_that_spell_alike_stay_two_nodes(self):
+        base = {"title": "T", "state": "waiting", "claimed_by": "", "blocked_by": []}
+        got = goal_graph.diagram({"tickets": [
+            dict(base, num="01", external=[{"id": "legal", "party": None, "what": "sign", "closed": False}]),
+            dict(base, num="02", external=[{"id": "02/x1", "party": None, "what": "legal", "closed": False}])]})
+        self.assertEqual(sum(1 for ln in got if ln.startswith('  x') and '["' in ln), 2)
+
 
 class Activity(GoalCase):
     def setUp(self):

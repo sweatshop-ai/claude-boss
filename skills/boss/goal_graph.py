@@ -146,6 +146,20 @@ def _second_line(t, signs):
     return "%s %s" % (sign, t["state"]) if sign else t["state"]
 
 
+def _open_external(t):
+    """(node key, text) of each open external blocker of a ticket: one node per id the
+    ticket file names, else per text. A GitHub frontier cached by an older frontier.py
+    holds the bare text."""
+    out = []
+    for e in t["external"]:
+        if not isinstance(e, dict):
+            out.append((("what", e), e))
+        elif not e["closed"]:
+            made_up = "/x" in e["id"]          # `<ticket>/x<n>`, given by frontier.py
+            out.append((("what", e["what"]) if made_up else ("id", e["id"]), e["what"]))
+    return out
+
+
 def diagram(out, signs=None):
     """The mermaid block for one `frontier.py --json` output, as lines. `signs` is
     `activity`'s answer."""
@@ -159,17 +173,17 @@ def diagram(out, signs=None):
         word = _second_line(t, signs or {})
         lines.append('  t%s["%s · %s<br/>%s"]' % (t["num"], t["num"], _label(_cut(t["title"])), _label(word)))
         by_class[state if state in by_class else "waiting"].append("t" + t["num"])
-        for e in t["external"]:
-            externals.setdefault(e, "x%d" % (len(externals) + 1))
-    for what, xid in externals.items():
+        for key, what in _open_external(t):
+            externals.setdefault(key, ("x%d" % (len(externals) + 1), what))
+    for xid, what in externals.values():
         lines.append('  %s["%s<br/>external"]' % (xid, _label(_cut(what, 60))))
         by_class["external"].append(xid)
     for t in tickets:
         for b in t["blocked_by"]:
             if b in nums:
                 lines.append("  t%s --> t%s" % (b, t["num"]))
-        for e in t["external"]:
-            lines.append("  %s -.-> t%s" % (externals[e], t["num"]))
+        for key, _ in _open_external(t):
+            lines.append("  %s -.-> t%s" % (externals[key][0], t["num"]))
     # No linkStyle and no %%{init}%% line: the edges keep mermaid's own colour, and the block
     # carries only what the spec names (removed in 0.29.1 while chasing a page that would not load).
     for name, style in CLASSES:
@@ -183,8 +197,9 @@ def diagram(out, signs=None):
 
 def summary(out, now):
     count = lambda s: sum(1 for t in out["tickets"] if t["state"] == s)
-    return "%d tickets: %d done, %d in progress, %d ready, %d waiting · read %s" % (
-        len(out["tickets"]), count("done"), count("claimed"), count("ready"), count("waiting"),
+    human = ", %d on a person" % count("for-human") if count("for-human") else ""
+    return "%d tickets: %d done, %d in progress, %d ready, %d waiting%s · read %s" % (
+        len(out["tickets"]), count("done"), count("claimed"), count("ready"), count("waiting"), human,
         time.strftime("%H:%M", time.localtime(now)))
 
 

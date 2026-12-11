@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`frontier.py --json` is a complete work source, and blocker prose it cannot read is reported.** Each ticket carries `party`, `person`, `path` and `last_update`; `External` blockers are objects (`id`, `party`, `what`, `closed`); a ticket for a person reads `for-human` and is not ready for agents; `--tracker <pm/track.md>` checks every line under `## Open blockers`. Both the `Blocked by` field and that section are now a closed list of shapes (`frontier.py` docstring, hand-to-boss skill): any other line, among them prose, a code fence, a comment or a wrapped line, exits 2 with file and line, where it was dropped before. A folder with such a line stops pulse hand-out and claim until it is fixed. An issue marked `ready-for-human` reads `for-human` on a `gh:` source too. Pulse reads every `## Open blockers` section, not only the first, and no fence or comment hides a line in one; the goal graph counts tickets on a person and draws one node per named blocker. Tests: `test_frontier.py`, `test_tracker.py`, `test_goal_graph.py`.
+
 ## 0.40.1
 
 - **`resolved` counts as done in a ticket folder (2026-12-10).** Wayfinder writes `Status: resolved` on its decision tickets, and `frontier.py` `is_done()` took only `done`, so a boss handed a folder holding a resolved map read those tickets as READY and would dispatch them again (seen on one map: five decision tickets listed as ready). `is_done()` now takes `done` or `resolved` as the leading word, in any case; `unresolved` stays open. `close_check.py` takes `resolved` as done too, so a worker's close of a decision ticket is not refused. Tests: `test_close_check.py` (`test_a_resolved_decision_ticket_passes_like_done`), `test_frontier.py` (`test_a_resolved_decision_ticket_is_done`).
