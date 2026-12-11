@@ -149,6 +149,26 @@ class OpenBlockers(unittest.TestCase):
             tracker.move_section(live, Path(d) / "a.md", "Log", time.monotonic() + 5)
             self.assertEqual(live.read_text(), "## Log\n## Open blockers\n- q2 real\n")
 
+    def test_a_fence_inside_a_comment_does_not_close_a_stray_one(self):
+        text = ("## Log\n<!-- sheaf-comment a\n```\n-->\n- old\n```\n- pasted\n"
+                "## Open blockers\n- q2 real\n")
+        with tempfile.TemporaryDirectory() as d:
+            live = Path(d) / "t.md"
+            live.write_text(text)
+            tracker.move_section(live, Path(d) / "a.md", "Log", time.monotonic() + 5)
+            self.assertEqual(live.read_text(), "## Log\n## Open blockers\n- q2 real\n")
+
+    def test_a_move_that_would_carry_a_kept_heading_is_refused(self):
+        text = ("## Log\n```\n- pasted\n## Open blockers\n- q2 real\n"
+                "## Notes\n```\ncode\n```\n")
+        with tempfile.TemporaryDirectory() as d:
+            live, archive = Path(d) / "t.md", Path(d) / "a.md"
+            live.write_text(text)
+            got = tracker.move_section(live, archive, "Log", time.monotonic() + 5)
+            self.assertTrue(got.startswith("kept:"), got)
+            self.assertEqual(live.read_text(), text)
+            self.assertFalse(archive.exists())
+
     def test_a_commented_heading_does_not_lose_the_next_section(self):
         text = "## Notes\n<!-- sheaf-comment\n-->\n## Open blockers\n- real\n## Roster\n- Mei\n"
         self.assertEqual(tracker.open_blockers(text), ["real"])

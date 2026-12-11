@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **A stray code fence no longer lets `boss-tracker archive` take the blockers.** With an unclosed fence in the moved section, no heading behind it was read, so the move carried a later `## Open blockers` section into the archive. The move now ends at the first `## ` line inside that fence. Test: `test_tracker.py`.
-- **`frontier.py --tracker` reads the wrap-up state line.** The boss skill now gives its opening, `- STATE LINE <date> …`, and the reader accepts that form and no other. Tests: `test_frontier.py`.
+- **A stray code fence no longer lets `boss-tracker archive` take the blockers.** With an unclosed fence in the moved section, no heading behind it was read, so the move carried a later `## Open blockers` section into the archive. The move now ends at the first `## ` line inside that fence, and a move that would still carry a kept heading is refused. Test: `test_tracker.py`.
+- **`frontier.py --tracker` reads the wrap-up state line.** The boss skill now gives its opening, `- STATE LINE <date> <time> (<name>): …`, and the reader accepts that form and no other. Tests: `test_frontier.py`.
 - **`frontier.py --json` is a complete work source, and blocker prose it cannot read is reported.** Each ticket carries `party`, `person`, `path` and `last_update`; `External` blockers are objects (`id`, `party`, `what`, `closed`); a ticket for a person reads `for-human` and is not ready for agents; `--tracker <pm/track.md>` checks every line under `## Open blockers`. Both the `Blocked by` field and that section are now a closed list of shapes (`frontier.py` docstring, hand-to-boss skill): any other line, among them prose, a code fence, a comment or a wrapped line, exits 2 with file and line, where it was dropped before. A folder with such a line stops pulse hand-out and claim until it is fixed. An issue marked `ready-for-human` reads `for-human` on a `gh:` source too. Pulse reads every `## Open blockers` section, not only the first, and no fence or comment hides a line in one; the goal graph counts tickets on a person and draws one node per named blocker. Tests: `test_frontier.py`, `test_tracker.py`, `test_goal_graph.py`.
 
 ## 0.40.1

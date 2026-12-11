@@ -39,7 +39,7 @@ Under a tracker's `## Open blockers` heading (with --tracker), only these:
   `- ... [ladder ... cleared=...]`, `- none`
   `- Codex down: ...`,  the marked lines codex_blocker.py and
   `- Codex NO-GO on merged ...`   boss_recheck.py write
-  `- STATE LINE <date> ...`       the boss's wrap-up line
+  `- STATE LINE <date> <time> (<name>): ...`       the boss's wrap-up line
   indented lines        under such a bullet
 
 No code fence and no comment anywhere in the section.
@@ -402,6 +402,8 @@ def claim_github(repo, parent, num, name):
     print("https://github.com/%s/issues/%s" % (repo, num))
     return 0
 
+# The boss skill's wrap-up step gives this opening.
+STATE_LINE = re.compile(r"^STATE LINE \d{4}-\d\d-\d\d \d\d:\d\d \([^)]+\):")
 
 BLOCKER_BULLET = re.compile(r"^[-*] +(.*)$")
 # The reference opens the line: nothing is searched for further in, so a PR link, a URL
@@ -410,7 +412,6 @@ OPENING_REF = re.compile(r"^(?:\d{4}-\d\d-\d\d +)?(?:\*\*)?(?:\[(q\d+)\]|(q\d+)\
                          r"|(\d+[a-z]?)(?=:(?!\d))|(?<=\*\*)(\d+[a-z]?)(?=\*\*))")
 # What codex_blocker.py and boss_recheck.py write. Their own tests run their output through
 # check_tracker, so a writer and this reader cannot drift apart unnoticed.
-STATE_LINE = re.compile(r"^STATE LINE \d{4}-\d\d-\d\d\b")      # the boss skill's wrap-up step
 WRITTEN = re.compile(r"^Codex (?:down:|NO-GO on merged [^\s#]+#\d+ \(round \d+\)) .*\[ladder id=(?:cd|fx)[0-9a-f]+ ")
 HIDING = re.compile(r"<!--|-->|```|~~~")
 MISSPELLED = re.compile(r"(?i)^#{1,6}\s*open\s+blockers")
