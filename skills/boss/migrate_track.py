@@ -1,24 +1,16 @@
 #!/usr/bin/env python3
 """The mechanical part of moving a track to the new goal page form. Run once per track.
 
-    migrate_track.py TRACK [--pm DIR] [--dry-run]
+    migrate_track.py TRACK [--now] [--pm DIR] [--dry-run]
 
-It does four things and sorts no prose:
-
-- adds `Priority: Next` under the goal page's status, if the page has no `Priority:`;
-- if the goal page has no `## State`, adds one and moves the tracker's newest `- STATE ...`
-  wrap-up line into it;
-- puts the q id first on an open blocker line that has a ladder marker and one q id further in;
-- removes `## Pending ...` headings with nothing under them.
-
-It handles the plain shape only. Anything else is left as it is and reported as
-`skipped <track>: <reason>`, for a person. A second run changes nothing. Every tracker line it
-leaves to be sorted is printed as `left: ...`.
+Adds `Priority: Next` (`Now` with --now) under the status; adds `## State` with the tracker's newest `- STATE ...`
+wrap-up line, if the page has none; puts the q id first on a blocker line with a ladder marker;
+removes empty `## Pending ...` headings. It handles the plain shape only: anything else is left
+as it is and reported as `skipped <track>: <reason>`. Tracker lines still to sort print `left:`.
 """
 import argparse
-import contextlib
 import difflib
-import fcntl
+import hashlib
 import os
 import re
 import sys
@@ -43,6 +35,7 @@ STATE_LINE = re.compile(r"^[-*] +\**STATE\b")
 DATE = re.compile(r"\d{4}-\d\d-\d\d")
 QID = re.compile(r"\bq\d+\b")
 HIDES = re.compile(r"<!--|```|~~~")
+ODD = re.compile(r"````|~~~|[\r\v\f\x1c-\x1e\x85\u2028\u2029]|\A---[ \t]*\n")  # shapes no rule below reads right
 QUOTED_BLOCKERS = re.compile(r"(?im)^\s*>.*open\s+blockers")
 FENCE_LINE = re.compile(r"(?m)^\s*(```|~~~)")
 WAIT_SECONDS = 10
@@ -54,6 +47,8 @@ class Refused(Exception):
 
 def check_goal(text):
     """Refuses unless the status is plain to see and a line added at the end would show."""
+    if ODD.search(text):
+        raise Refused("goal page: a long or ~~~ fence, front matter or a carriage return")
     lines = text.splitlines()
     i = next((i for i, line in enumerate(lines) if ANY_STATUS.match(line)), None)
     found = None if i is None else STATUS.match(lines[i])
@@ -72,26 +67,21 @@ def check_goal(text):
 
 
 def check_tracker(text):
-    if HIDES.search(text):
-        raise Refused("tracker: has a fence or a comment")
+    if ODD.search(text) or HIDES.search(text):
+        raise Refused("tracker: has a fence, a comment, front matter or a carriage return")
     if QUOTED_BLOCKERS.search(text):
         raise Refused("tracker: has a quoted Open blockers heading")
 
 
 def state_block(lines):
-    """(start, end) of the newest state line under `## Open blockers` and the indented lines
-    under it, or None. Newest is the latest date on the line, then the later line. A ladder
-    marker in the newest keeps it there, and no older one passes for the state."""
+    """(start, end) of the newest `- STATE` block under `## Open blockers` (latest date, then
+    later line), or None. A ladder marker in the newest keeps it, and no older one moves."""
     inside = set(tracker.blocker_indices(lines))
     found = [i for i in sorted(inside) if STATE_LINE.match(lines[i])]
     if not found:
         return None
 
-    def when(i):
-        m = DATE.search(lines[i])
-        return (m[0] if m else "", i)
-
-    start = max(found, key=when)
+    start = max(found, key=lambda i: ((DATE.findall(lines[i]) or [""])[0], i))
     end = i = start + 1
     while i in inside and (not lines[i].strip() or lines[i].startswith((" ", "\t"))):
         i += 1
@@ -104,13 +94,11 @@ def lead_with_qid(line):
     """The blocker line with its q id first, or the line as it was."""
     bullet = frontier.BLOCKER_BULLET.match(line)
     try:
-        marker = tracker.scan_marker(line)
+        marker = bullet and tracker.scan_marker(line)
     except tracker.MarkerError:
         return line
-    if not bullet or not marker:
-        return line
-    rest = bullet[1]
-    if frontier.OPENING_REF.match(rest) or frontier.WRITTEN.match(rest) or frontier.cleared(line):
+    rest = bullet and bullet[1]
+    if not marker or frontier.OPENING_REF.match(rest) or frontier.WRITTEN.match(rest) or frontier.cleared(line):
         return line
     ids = set(QID.findall(line.replace(marker[0], "")))
     if len(ids) != 1:
@@ -148,7 +136,7 @@ def new_tracker(text, take_state):
     return _join(lines, text), state, renamed, dropped
 
 
-def new_goal(text, state, today):
+def new_goal(text, state, today, priority):
     after_status = check_goal(text)
     lines = text.splitlines()
     if not any(map(STATE_HEAD.match, lines)):
@@ -157,13 +145,12 @@ def new_goal(text, state, today):
         lines += ["", "## State", "",
                   *(state or [f"- STATE LINE {today} No wrap-up line to start from."])]
     if not any(map(PRIORITY.match, lines)):
-        lines[after_status:after_status] = ["", "Priority: Next"]
+        lines[after_status:after_status] = ["", f"Priority: {priority}"]
     return _join(lines, text)
 
 
 def check_lines(old_goal, goal, old_track, track, state, renamed, dropped):
-    """Every input line is in the output or named as removed; a removed line is a blank, an
-    empty Pending heading, or a state line that is on the goal page now."""
+    """Every input line is in the output or removed: a blank, an empty Pending, a moved state."""
     added = Counter(goal.splitlines()) - Counter(old_goal.splitlines())
     lost = Counter(old_goal.splitlines()) - Counter(goal.splitlines())
     if lost or Counter(state) - added:
@@ -176,13 +163,11 @@ def check_lines(old_goal, goal, old_track, track, state, renamed, dropped):
 
 
 def _join(lines, was):
-    end = "\r\n" if "\r\n" in was else "\n"
-    return end.join(lines) + (end if was.endswith("\n") else "")
+    return "\n".join(lines) + ("\n" if was.endswith("\n") else "")
 
 
 def read(path):
-    with open(path, encoding="utf-8", newline="") as fh:
-        return fh.read()
+    return path.read_bytes().decode()
 
 
 def left_over(text):
@@ -210,13 +195,11 @@ def left_over(text):
     return out
 
 
-def migrate(pm, name, dry_run, today):
+def migrate(pm, name, dry_run, today, priority="Next"):
     """Returns (diff, notes). Writes unless `dry_run`."""
-    if ".archive" in name or "/" in name:
-        raise Refused("not a live track name")
     goal, track = pm / f"{name}.goal.md", pm / f"{name}.md"
-    if not goal.is_file():
-        raise Refused("no goal page")
+    if ".archive" in name or "/" in name or not goal.is_file():
+        raise Refused("no goal page of a live track")
     for path in (goal, track):
         if path.is_symlink():
             raise Refused(f"{path.name}: is a symbolic link")
@@ -229,7 +212,7 @@ def migrate(pm, name, dry_run, today):
         check_tracker(old_track)
         has_state = any(map(STATE_HEAD.match, old_goal.splitlines()))
         new_track, state, renamed, dropped = new_tracker(old_track, not has_state)
-    page = new_goal(old_goal, state, today)
+    page = new_goal(old_goal, state, today, priority)
     check_lines(old_goal, page, old_track or "", new_track or "", state, renamed, dropped)
 
     diff = []
@@ -243,30 +226,24 @@ def migrate(pm, name, dry_run, today):
     return diff, notes
 
 
-@contextlib.contextmanager
-def _lock(path):
-    """The lock `tracker.update` takes, for the goal page, held across both writes."""
-    deadline = time.monotonic() + WAIT_SECONDS
-    with open(tracker.lock_path(path), "a") as fh:
-        while True:
-            try:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    raise Refused(f"{path.name}: lock held past the deadline") from None
-                time.sleep(0.01)
-        yield
+def _sha(data):
+    return hashlib.sha256(data).hexdigest()
 
 
-def _put(path, text):
-    """`text` into `path` by a temp file and a rename."""
+def _recheck(path, sha):
+    if _sha(path.read_bytes()) != sha:
+        raise Refused(f"changed during migration: {path.name}")
+
+
+def _put(path, text, sha):
+    """`text` into `path` by a temp file and a rename, if `path` still has `sha`."""
     mode = path.stat().st_mode & 0o7777
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".boss-tracker-")
     try:
         with os.fdopen(fd, "w", newline="", encoding="utf-8") as fh:
             fh.write(text)
         os.chmod(tmp, mode)
+        _recheck(path, sha)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
@@ -274,52 +251,56 @@ def _put(path, text):
 
 
 def _apply(goal, old_goal, page, track, old_track, new_track):
-    """Goal page first, then the tracker; if the tracker is not renamed into place, the goal
-    page goes back to what it was."""
+    """Goal page, then tracker, each rechecked before its rename; the goal page goes back
+    if the tracker is not renamed."""
+    was = _sha(old_goal.encode())
     written = []
 
     def write_goal():
-        if read(goal) != old_goal:
-            raise Refused(f"{goal.name}: changed while this ran; run it again")
-        if page != old_goal:
-            _put(goal, page)
-            written.append(True)
+        if page == old_goal:
+            return _recheck(goal, was)
+        _put(goal, page, was)
+        written.append(True)
 
-    def checked(text):
-        if text != old_track:
-            raise Refused(f"{track.name}: changed while this ran; run it again")
+    if old_track is None or new_track == old_track:
+        write_goal()
+        return
+    sha = _sha(old_track.encode())
+
+    def before_rename():
+        write_goal()
+        _recheck(track, sha)
+
+    def checked(_):
+        _recheck(track, sha)
         return new_track
 
-    with _lock(goal):
-        if old_track is None or new_track == old_track:
-            write_goal()
-            return
-        result = None
-        try:
-            result = tracker.update(track, checked, time.monotonic() + WAIT_SECONDS,
-                                    before_rename=write_goal)
-        finally:
-            if result != "done" and written:
-                _put(goal, old_goal)
-        if result != "done":
-            raise Refused(f"{track.name}: {result}")
+    result = None
+    try:
+        result = tracker.update(track, checked, time.monotonic() + WAIT_SECONDS,
+                                before_rename=before_rename)
+    finally:
+        if result != "done" and written:
+            _put(goal, old_goal, _sha(page.encode()))
+    if result != "done":
+        raise Refused(f"{track.name}: {result}")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("track")
+    parser.add_argument("--now", action="store_true")
     config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     parser.add_argument("--pm", type=Path, default=config / "pm")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     try:
-        diff, notes = migrate(args.pm, args.track, args.dry_run, date.today().isoformat())
+        diff, notes = migrate(args.pm, args.track, args.dry_run, date.today().isoformat(),
+                              "Now" if args.now else "Next")
     except (Refused, OSError, UnicodeDecodeError) as error:
         print(f"skipped {args.track}: {error}")
         return 1
-    print("\n".join(diff) if diff else "no change")
-    for note in notes:
-        print(note)
+    print("\n".join([*(diff or ["no change"]), *notes]))
     return 0
 
 
