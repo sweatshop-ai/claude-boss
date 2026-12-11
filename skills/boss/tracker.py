@@ -311,47 +311,24 @@ def blockers_range(lines: list[str]) -> tuple[int, int]:
     return (start, len(lines)) if start is not None else (0, 0)
 
 
-def _commented(lines: list[str]) -> set:
-    """The lines inside a closed HTML comment that opens a line outside a code fence."""
-    fence, opened, out = None, None, set()
-    for i, ln in enumerate(lines):
-        if opened is None:
-            fence, marker = _fence_step(fence, ln)
-            if fence is None and not marker and ln.lstrip().startswith("<!--") and "-->" not in ln:
-                opened = i
-        elif "-->" in ln:
-            out.update(range(opened + 1, i + 1))
-            opened = None
-    return out
-
-
-def blocker_indices(lines: list[str], quoted: bool = True) -> list[int]:
+def blocker_indices(lines: list[str]) -> list[int]:
     """The line indices of every `## Open blockers` body, in file order: a tracker
     may carry more than one. blockers_range, the first, is where a new line goes.
 
     Nothing hides a line: a code fence or a sheaf comment in a body is part of it, and an
     example of the heading is read like the heading. A section ends only at a `## ` line
     that is a heading, outside every comment and fence. So a doubt shows a line too many,
-    never a blocker too few. `frontier.py --tracker` says which lines have an accepted shape.
-
-    `quoted=False` is for the ladder, which posts and rewrites: the first section as
-    blockers_range reads it, and a later one only when its heading is not quoted in a
-    fence or a comment."""
+    never a blocker too few. `frontier.py --tracker` says which lines have an accepted shape."""
     lines = [ln.rstrip("\r\n") for ln in lines]
     heads = {i for i, _ in _headings("\n".join(lines))}
-    starts = range(len(lines))
-    if not quoted:
-        starts = heads - _commented(objective._masked("\n".join(lines)).split("\n"))
     out, inside = [], False
     for i, line in enumerate(lines):
-        if i in starts and BLOCKERS_RE.match(line):
+        if BLOCKERS_RE.match(line):
             inside = True
         elif inside and i in heads:
             inside = False
         elif inside:
             out.append(i)
-    if not quoted:
-        return sorted(set(out) | set(range(*blockers_range(lines))))
     return out
 
 

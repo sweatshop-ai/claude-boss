@@ -115,28 +115,6 @@ TRACKER = """# PM Tracker — t
 
 
 class OpenBlockers(unittest.TestCase):
-    def ladder(self, text):
-        lines = text.split("\n")
-        return [lines[i] for i in tracker.blocker_indices(lines, quoted=False) if lines[i].startswith("- ")]
-
-    def test_the_ladder_takes_no_quoted_later_section(self):
-        real = "## Open blockers\n- q1\n## Notes\n"
-        for quoted in ("```\n## Open blockers\n- x\n```\n- history",
-                       "```\n## Open blockers\n- x\n```\n- history\n```\nstray",
-                       "<!--\n## Open blockers\n-->\n- history"):
-            self.assertEqual(self.ladder(real + quoted), ["- q1"], quoted)
-
-    def test_the_ladder_takes_a_later_section_past_a_quoted_comment_opener(self):
-        for before in ("```\n<!--\n```\n", "`<!--` is the opener\n", "<!--\n```\n-->\n<!--\n```\n-->\n"):
-            text = "## Open blockers\n- q1\n## Log\n" + before + "## Open blockers\n- q2\n<!-- b -->\n- q3"
-            got = self.ladder(text)
-            self.assertIn("- q1", got)
-            if before.startswith(("```", "`")):
-                self.assertEqual(got, ["- q1", "- q2", "- q3"], before)
-
-    def test_the_ladder_always_takes_the_first_section(self):
-        self.assertEqual(self.ladder("```\n## Open blockers\n- q1"), ["- q1"])
-
     def test_only_blockers_sections_are_read(self):
         self.assertEqual(tracker.open_blockers(TRACKER),
                          ["one", "two", 'three [ladder id=ab12 ask="x"]', "from the second section"])

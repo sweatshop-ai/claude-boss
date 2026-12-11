@@ -92,10 +92,28 @@ class LadderCardCase(unittest.TestCase):
         posts, _ = self._run()
         self.assertEqual(len(posts), 1)
 
-    def test_a_marker_under_a_second_heading_gets_its_rung(self):
-        (self.pm / "maple.md").write_text("## Open blockers\n\n## Roster\n\n## Open blockers (more)\n" + LINE)
+    LATER = "## Open blockers\n\n## Roster\n\n## Open blockers (more)\n"
+
+    def test_a_marker_under_a_second_heading_is_reported_once(self):
+        (self.pm / "maple.md").write_text(self.LATER + LINE)
+        self._run()
         posts, _ = self._run()
         self.assertEqual(len(posts), 1)
+        self.assertTrue(posts[0].startswith("0\t"), posts[0])
+        self.assertIn("maple.md:6", posts[0])
+        self.assertIn("later `## Open blockers` heading", posts[0])
+
+    def test_a_marker_under_a_second_heading_is_never_rewritten(self):
+        text = self.LATER + LINE + LINE.replace("due1", "due2").replace("last=0", "last=bad")
+        (self.pm / "maple.md").write_text(text)
+        posts, _ = self._run()
+        self.assertEqual((self.pm / "maple.md").read_text(), text)
+        self.assertEqual([p.split("\t")[0] for p in posts], ["0", "0"])
+
+    def test_a_cleared_marker_under_a_second_heading_says_nothing(self):
+        (self.pm / "maple.md").write_text(self.LATER + LINE.replace("last=0", "last=0 cleared=2026-09-18T10:10+02:00"))
+        posts, _ = self._run()
+        self.assertEqual(posts, [])
 
     def test_cards_are_read_from_the_ladders_own_directory(self):
         other = self.cfg / "elsewhere"

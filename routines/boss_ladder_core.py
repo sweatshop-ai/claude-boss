@@ -165,6 +165,7 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
     stat = path.stat()
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
     changed = False
+    lo, hi = blockers_range(lines)
     # Cards the owner has answered and nobody has read: the blocker is decided, the boss's
     # `boss-ask --wait` only has not read it yet. boss-pulse posts nothing for these either.
     def answered_card(line: str) -> bool:
@@ -172,7 +173,20 @@ def _attempt(track: str, path: Path, now: datetime, state: dict, counts: dict,
         # while an earlier rung is posting, and BOSS_LADDER_PM may point away from the config dir.
         return any(st == "answered" and park.names_question(line, i)
                    for i, st in ask.cards(track, pm=PM_DIR).items())
-    for n in blocker_indices(lines, quoted=False):
+    # A marker under a later heading is said, never acted on: which later headings are real
+    # takes more markdown reading than a line that gets rewritten can rest on.
+    for n in blocker_indices(lines):
+        if lo <= n < hi:
+            continue
+        try:
+            found = scan_marker(lines[n])
+            if not found or validate(found[1])["cleared"]:
+                continue
+        except MarkerError:
+            pass
+        report_malformed(n, lines[n], "it stands under a later `## Open blockers` heading, "
+                                      "which the ladder does not read")
+    for n in range(lo, hi):
         line = lines[n]
         try:
             found = scan_marker(line)
