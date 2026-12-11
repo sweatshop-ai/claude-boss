@@ -499,6 +499,33 @@ class FencesAndComments(unittest.TestCase):
         self.assertEqual(objective.section(page, "State"), "real")
         self.assertEqual(objective.excerpt(page, "State"), "## State\nreal\n")
 
+    def test_a_rewrite_that_would_drop_a_heading_line_is_refused(self):
+        page = ("## State\n```\nold\n\n## Done when\n- [ ] a\n\n"
+                "## Notes\n```\nlog\n```\n")
+        with self.assertRaises(ValueError):
+            objective.set_state(page, "new")
+
+    def test_a_comment_opener_inside_a_fence_opens_no_comment(self):
+        page = ("## State\n```\n<!-- sheaf-comment\n```\nold\n\n## Done when\n- [ ] a\n"
+                "<!-- sheaf-comment id=c2 -->\n")
+        self.assertEqual(objective.unmet(page), ["a"])
+        self.assertIn("## Done when\n- [ ] a", objective.set_state(page, "new"))
+
+    def test_an_inline_code_span_of_three_backticks_opens_no_fence(self):
+        page = "## Outcome\n```x``` is the flag\n\n## State\nreal\n\n## Log\n```\n"
+        self.assertEqual(objective.excerpt(page, "State"), "## State\nreal\n\n")
+
+    def test_fenced_examples_are_neither_next_items_nor_criteria(self):
+        page = ("## Next, in priority order\n1. demo/01\n```\n1. demo/99\n```\n\n"
+                "## Done when\n```\n- [ ] example\n```\n- [x] real\n")
+        self.assertEqual(objective.next_items(page), ["1. demo/01"])
+        self.assertEqual(objective.criteria(page), [(True, "real")])
+
+    def test_a_priority_quoted_in_a_section_of_the_new_body_is_not_its_priority(self):
+        page = "# Objective — demo\n_Status: OPEN_\nPriority: Now\n## Outcome\nx\n"
+        body = "## Outcome\nPriority: Later\n"
+        self.assertIn("\nPriority: Now\n", objective.with_body(page, body))
+
     def test_prose_that_opens_with_priority_is_not_the_priority(self):
         page = "# Objective — demo\n_Status: OPEN_\nPriority: Now\n## Outcome\nx\n"
         body = "## Outcome\nPriority: resolve the outstanding issue\n"

@@ -137,10 +137,14 @@ def _block_spans(text: str, strict: bool = True) -> list:
     comment as `-&#45;`, so that is its end. A block that never closes is a
     ValueError when `strict`, else the scan stops there."""
     out, at = [], 0
+    fences = _scan(text)[2]
     while True:
         m = COMMENT_OPEN_RE.search(text, at)
         if not m:
             return out
+        if any(a <= m.start() < b for a, b in fences):
+            at = m.end()
+            continue
         end = text.find("-->", m.end())
         if end < 0:
             if not strict:
@@ -223,11 +227,23 @@ def _reglue(old_lines, body: str) -> str:
     return "\n".join(new)
 
 
+def _has_priority(body: str) -> bool:
+    """Whether `body` has its own `Priority:`: above its first section, or under
+    `## Ticket graph`, which is drawn above the header's line."""
+    section_ = ""
+    for ln in _seen(body):
+        if ln.startswith("## "):
+            section_ = ln
+        elif PRIORITY_RE.match(ln) and (not section_ or section_.startswith("## Ticket graph")):
+            return True
+    return False
+
+
 def _carried(text: str, body: str) -> str:
     """`body` with what only `text` has of the `Priority:` line and `## State`."""
     lines = text.split("\n")
     priority = next((ln for ln, seen in zip(lines, _seen(text)) if PRIORITY_RE.match(seen)), None)
-    if priority and not any(map(PRIORITY_RE.match, _seen(body))):
+    if priority and not _has_priority(body):
         body = "\n%s\n\n%s" % (priority, body.lstrip("\n"))
     span = _section_span(lines, STATE)
     if span and _section_span(body.split("\n"), STATE) is None:
@@ -276,28 +292,41 @@ def excerpt(text: str, title: str):
     return "\n".join(lines[at:end]) + ("\n" if end < len(lines) else "")
 
 
-def _unfenced(lines) -> tuple:
-    """(`lines` with fenced code blanked, where a fence that never closes opens or
-    None). Such a fence blanks nothing: it must not hide the headings after it."""
-    out, fence, opened = [], "", None
-    for i, ln in enumerate(lines):
-        m = re.match(r"\s*(`{3,}|~{3,})", ln)
-        if not fence:
-            fence, opened = (m.group(1), i) if m else ("", None)
-            out.append("" if m else ln)
+# A line that opens a code fence; three backticks with another backtick after them are inline code.
+FENCE_RE = re.compile(r"^[ \t]*(`{3,}(?=[^`\n]*$)|~{3,})", re.M)
+
+
+def _scan(text: str) -> tuple:
+    """(`text` with sheaf comments and code fences blanked, newlines kept; whether a
+    fence opens and never closes; the (start, end) of each fence). Whichever opens first holds the other, and an
+    opener that never closes blanks nothing: it must not hide what follows."""
+    out, done, at, unclosed, fences = [], 0, 0, False, []
+    while True:
+        found = [m for m in (COMMENT_OPEN_RE.search(text, at), FENCE_RE.search(text, at)) if m]
+        if not found:
+            return "".join(out) + text[done:], unclosed, fences
+        m = min(found, key=lambda m: m.start())
+        if m.re is FENCE_RE:
+            close = re.compile(r"^[ \t]*%s{%d,}[ \t]*$" % (m.group(1)[0], len(m.group(1))), re.M)
+            eol = text.find("\n", m.end())
+            end = close.search(text, eol + 1) if eol >= 0 else None
+            end = end.end() if end else None
+            unclosed = unclosed or end is None
         else:
-            if m and m.group(1).startswith(fence) and not ln.strip().strip(fence[0]):
-                fence, opened = "", None
-            out.append("")
-    if opened is not None:
-        out[opened:] = lines[opened:]
-    return out, opened
+            end = text.find("-->", m.end())
+            end = end + 3 if end >= 0 else None
+        if end is None:
+            at = m.end()
+            continue
+        if m.re is FENCE_RE:
+            fences.append((m.start(), end))
+        out += [text[done:m.start()], re.sub(r"[^\n]", " ", text[m.start():end])]
+        done = at = end
 
 
 def _seen(text: str) -> list:
-    """The lines of `text` as its headings are looked for: sheaf comments first
-    (a fence marker in a thread opens nothing), then code fences, blanked."""
-    return _unfenced(_masked(text).split("\n"))[0]
+    """The lines of `text` as headings, boxes and items are looked for."""
+    return _scan(text)[0].split("\n")
 
 
 def _section_span(lines, title):
@@ -342,8 +371,9 @@ def next_items(text: str) -> list:
     if not span:
         return []
     gone = _masked("\n".join(lines), "\0").split("\n")
-    return [r for r in (_read(ln, g) for ln, g in zip(lines[slice(*span)], gone[slice(*span)]))
-            if r.strip()]
+    seen = _seen("\n".join(lines))
+    return [_read(ln, g) for ln, g, s in zip(*(x[slice(*span)] for x in (lines, gone, seen)))
+            if s.strip()]
 
 
 ITEM_RE = re.compile(r"^(\d+[.)]|[-*+])\s")
@@ -394,7 +424,7 @@ def _set_section(text: str, title: str, body: str) -> str:
     it stay. A file without the section gets it at the end. The sheaf comments of
     the lines it replaces stay at the end of the section."""
     lines = text.split("\n")
-    if _unfenced(_masked(body).split("\n"))[1] is not None:
+    if _scan(body)[1]:
         raise ValueError("a code fence opens and never closes")
     span = _section_span(lines, title)
     new = body.rstrip("\n").split("\n")
@@ -409,6 +439,10 @@ def _set_section(text: str, title: str, body: str) -> str:
                          "line (sheaf writes it on one); put it on one line by hand before "
                          "rewriting this goal" % heading.split("<!--", 1)[0].strip()) from None
     tail = lines[end:]
+    if any(re.match(r"##\s", ln) for ln in _masked("\n".join(lines[first:end])).split("\n")):
+        # However the fences pair up, a rewrite never takes a heading with it.
+        raise ValueError("`## %s` holds a `## ` line in a code block or after an unclosed "
+                         "fence; fix it by hand before rewriting this goal" % title)
     lost = lost_comments("\n".join(lines[first:end]), body)
     return "\n".join(lines[:first] + new + ([""] + lost if lost else [])
                      + ([""] + tail if tail else [""]))
@@ -433,7 +467,7 @@ def criteria(text: str) -> list:
     """(ticked, text) for each `- [ ]` / `- [x]` line under `## Done when`."""
     lines = text.splitlines()
     span = _section_span(lines, "Done when")
-    seen = _masked("\n".join(lines)).split("\n")
+    seen = _seen("\n".join(lines))
     return [(m.group(1) == "x", m.group(2).rstrip())
             for m in map(BOX_RE.match, seen[slice(*span)] if span else []) if m]
 
@@ -448,7 +482,7 @@ def tick(text: str, done) -> tuple:
     the whole criterion, inside `## Done when` only."""
     lines = text.split("\n")
     span = _section_span(lines, "Done when")
-    seen = _masked(text).split("\n")
+    seen = _seen(text)
     n = 0
     for c in done:
         for i in range(*span) if span else ():
