@@ -574,6 +574,15 @@ class FrontierCase(unittest.TestCase):
             r = self.run_tracker("## Open blockers\n\n%s\n" % other)
             self.assertEqual(r.returncode, 2, other)
 
+    def test_the_state_line_takes_no_continuation_and_may_link_a_ladder_file(self):
+        self.put("01-t.md", ticket("01", "T", "None"))
+        state = "## Open blockers\n\n- STATE LINE 2026-11-20 12:18 (Mei): %s\n"
+        r = self.run_tracker(state % "see [ladder-fix](brief.md)")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.run_tracker(state % "all done" + '  [ladder id=abcd ask="go"]\n')
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("track.md:4:", r.stderr)
+
     # -- the claim is written once, and a second claim is refused (review item 6)
 
     def claim(self, num, name):
