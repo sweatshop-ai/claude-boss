@@ -86,8 +86,8 @@ at which the blocker is raised to the owner again.
 **Tracker**: `pm/<track>.md`, the boss's live state. Its formats — the Open
 blockers section, the marker, the lock — live in `skills/boss/tracker.py`.
 
-**Open blocker**: a bulleted line under the tracker's first `## Open blockers`
-heading. Something is blocked on the owner.
+**Open blocker**: a bulleted line under any of the tracker's `## Open blockers`
+headings. Something is blocked on the owner.
 
 **Marker**: the `[ladder id=… t0=… last=… next=… ask="…"]` token on an open
 blocker. The ladder escalates that line from it, with no boss turn.
