@@ -48,8 +48,6 @@ _Live state only. History lives in $t.archive.md and is not read at session star
 
 ## Open blockers
 
-## Pending / next up
-
 ## Decisions in force
 HDR
   printf 'created %s\n' "$f" ;;

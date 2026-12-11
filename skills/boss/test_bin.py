@@ -152,6 +152,88 @@ class Tools(unittest.TestCase):
         self.assertTrue((self.cfg / "pm" / "demo.goal.md").is_file())
         self.assertFalse((self.home / ".claude").exists())
 
+    def test_a_new_objective_carries_priority_state_and_a_next_list_of_ids(self):
+        self.ok("boss-goal", "init", "demo")
+        text = (self.cfg / "pm" / "demo.goal.md").read_text()
+        self.assertIn("_Status: OPEN_\n\nPriority: Next\n\n## Outcome", text)
+        self.assertIn("\n## State\n", text)
+        queued = objective.next_items(text)
+        self.assertTrue(queued)
+        for item in queued:
+            self.assertRegex(item, r"^\d+\. <REPLACE: ticket id[^>]*>$")
+
+    def test_a_new_tracker_has_no_pending_section(self):
+        self.ok("boss-tracker", "init", "demo", "Boss")
+        self.assertNotIn("Pending", (self.cfg / "pm" / "demo.md").read_text())
+
+    def test_state_overwrites_the_section_and_keeps_the_rest(self):
+        self.ok("boss-goal", "init", "demo")
+        goal = self.cfg / "pm" / "demo.goal.md"
+        before = goal.read_text()
+        self.ok("boss-goal", "state", "demo", stdin="first wrap-up\n")
+        self.ok("boss-goal", "state", "demo", stdin="second wrap-up\n")
+        text = goal.read_text()
+        self.assertEqual(objective.section(text, "State"), "second wrap-up")
+        self.assertEqual(text.split("## State")[0], before.split("## State")[0])
+
+    def test_a_state_with_a_heading_is_refused(self):
+        # A `## ` line would end the section, and the next wrap-up would leave it behind.
+        self.ok("boss-goal", "init", "demo")
+        goal = self.cfg / "pm" / "demo.goal.md"
+        before = goal.read_text()
+        out = self.run_tool("boss-goal", "state", "demo", stdin="done\n## Next, in priority order\n")
+        self.assertNotEqual(out.returncode, 0)
+        self.assertEqual(goal.read_text(), before)
+
+    def test_set_carries_priority_and_state_when_the_body_has_none(self):
+        self.ok("boss-goal", "init", "demo")
+        goal = self.cfg / "pm" / "demo.goal.md"
+        goal.write_text(goal.read_text().replace("Priority: Next", "Priority: Now"))
+        self.ok("boss-goal", "state", "demo", stdin="where it stands\n")
+        self.ok("boss-goal", "set", "demo", stdin="## Outcome\nx\n")
+        self.assertEqual(goal.read_text(), "# Objective — demo\n_Status: OPEN_\n\nPriority: Now\n\n"
+                                           "## Outcome\nx\n\n## State\nwhere it stands\n")
+
+    def test_set_lets_the_body_change_priority_and_state(self):
+        self.ok("boss-goal", "init", "demo")
+        goal = self.cfg / "pm" / "demo.goal.md"
+        self.ok("boss-goal", "set", "demo", stdin="Priority: Later\n\n## State\nnew\n")
+        text = goal.read_text()
+        self.assertEqual(text.count("Priority:"), 1)
+        self.assertEqual(text.count("## State"), 1)
+        self.assertIn("Priority: Later", text)
+        self.assertEqual(objective.section(text, "State"), "new")
+
+    def test_set_does_not_take_a_fenced_example_for_the_pages_own_fields(self):
+        self.ok("boss-goal", "init", "demo")
+        goal = self.cfg / "pm" / "demo.goal.md"
+        self.ok("boss-goal", "state", "demo", stdin="the real state\n")
+        self.ok("boss-goal", "set", "demo", stdin="## Outcome\n```\nPriority: Later\n## State\nan example\n```\n")
+        text = goal.read_text()
+        self.assertIn("\nPriority: Next\n", text)
+        self.assertTrue(text.endswith("```\n\n## State\nthe real state\n"), text)
+
+    def test_a_state_with_a_tab_heading_is_refused(self):
+        self.ok("boss-goal", "init", "demo")
+        out = self.run_tool("boss-goal", "state", "demo", stdin="done\n##\tNotes\n")
+        self.assertNotEqual(out.returncode, 0)
+
+    def test_a_track_created_and_wrapped_up_passes_the_tracker_check(self):
+        issues = self.cfg / "issues"
+        issues.mkdir()
+        (issues / "01-a.md").write_text("# 01: A\n\n**Blocked by:** None\n\n**Status:** ready\n")
+        self.ok("boss-tracker", "init", "demo", "Boss")
+        self.ok("boss-goal", "init", "demo")
+        self.ok("boss-goal", "set", "demo",
+                stdin="## Outcome\nx\n\n## Done when\n- [ ] `x.py` passes\n\n## Tickets\n%s\n\n"
+                      "## Next, in priority order\n1. demo/01\n" % issues)
+        self.ok("boss-goal", "state", "demo", stdin="- 2026-01-02 18:00: 01 open, PR not yet opened\n")
+        self.ok("boss-goal", "status", "demo", "paused", "see ## State")
+        frontier = HERE.parent / "hand-to-boss" / "frontier.py"
+        out = subprocess.run([sys.executable, str(frontier), "--tracker", str(self.cfg / "pm" / "demo.md"),
+                              str(issues)], env=self.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(out.returncode, 0, out.stderr)
+
     def test_a_track_that_is_not_a_plain_name_is_refused(self):
         for tool in ("boss-tracker", "boss-goal"):
             for bad in ("../escape", "Demo Track", ".hidden"):
@@ -202,7 +284,8 @@ class Tools(unittest.TestCase):
         goal = self.goal_status_off_line_two()
         out = self.run_tool("boss-goal", "set", "demo", stdin="## Outcome\nnew\n")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(goal.read_text(), "# Objective — demo\n_Status: OPEN_\n## Outcome\nnew\n")
+        self.assertEqual(goal.read_text(), "# Objective — demo\n_Status: OPEN_\n\nPriority: Next\n\n## Outcome\nnew\n"
+                                           "\n## State\n")
 
     def test_check_counts_next_the_way_the_pulse_hands_it_out(self):
         self.run_tool("boss-goal", "init", "demo")
@@ -260,7 +343,8 @@ class Tools(unittest.TestCase):
         out = self.ok("boss-goal", "set", "demo", stdin="## Outcome\nx\n")
         self.assertNotIn("dropped", out.stderr)
         self.assertEqual((self.cfg / "pm" / "demo.goal.md").read_text(),
-                         "# Objective — demo\n_Status: OPEN_\n## Outcome\nx\n")
+                         "# Objective — demo\n_Status: OPEN_\n\nPriority: Next\n\n## Outcome\nx\n"
+                         "\n## State\n")
 
     def test_through_a_symlink_as_bin_1_installs_it(self):
         # install.sh BIN=1 symlinks bin/ into ~/.local/bin; objective.py must

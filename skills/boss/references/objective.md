@@ -12,6 +12,8 @@ Worked example. What the owner asked for, in one sentence: *"land PR #36 so Priy
 Northwind works with two users."*
 
 ```markdown
+Priority: Next
+
 ## Outcome
 PR #36 is merged on acme/memory-service and a second Northwind user can read
 and write memories without seeing the first user's.
@@ -35,9 +37,11 @@ and write memories without seeing the first user's.
 - the lab-0 deploy: the owner's explicit go, per the runbook
 
 ## Next, in priority order
-1. rebase #39 onto main and merge it
-2. triage the two remaining red runner-env tests on acme-voice #6
-3. close out the merge inventory: compute-node #8, acme-docs #18
+1. 39
+2. 43
+3. 35
+
+## State
 ```
 
 A track that works local tickets names them in its criteria as `<feature>/<NN>`
@@ -80,12 +84,13 @@ a dozen is the tracker's job.
 
 ## The Next list
 
-**Three deep, refilled the moment it empties.** It is the answer to "a worker just
+**Ids only, three deep, refilled the moment it empties.** What an item means is on its
+ticket or issue. It is the answer to "a worker just
 went idle, what does it get", and answering that without a round-trip to the owner is
 most of what a boss is for.
 
-Sources, in order: the objective's own remaining criteria, the GitHub board, the
-tracker's pending items. Never invented (safety rule 12).
+Sources, in order: the objective's own remaining criteria, the effort's open tickets,
+the GitHub board. Never invented (safety rule 12).
 
 When the list is genuinely empty and the criteria are genuinely met, the track is
 over — close it rather than leaving the boss circling.

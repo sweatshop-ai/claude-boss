@@ -39,7 +39,7 @@ Under a tracker's `## Open blockers` heading (with --tracker), only these:
   `- ... [ladder ... cleared=...]`, `- none`
   `- Codex down: ...`,  the marked lines codex_blocker.py and
   `- Codex NO-GO on merged ...`   boss_recheck.py write
-  `- STATE LINE <date> <time> (<name>): ...`       the boss's wrap-up line, one line: nothing under it
+  `- STATE LINE <date> <time> (<name>): ...`       an older boss's wrap-up line, one line: nothing under it
   indented lines        under such a bullet
 
 No code fence and no comment anywhere in the section.
@@ -402,7 +402,7 @@ def claim_github(repo, parent, num, name):
     print("https://github.com/%s/issues/%s" % (repo, num))
     return 0
 
-# The boss skill's wrap-up step gives this opening.
+# The opening wrap-up gave this line before the state moved to the goal page.
 LADDER_TOKEN = re.compile(r"\[ladder[ \t\]]")     # as tracker.scan_marker finds it
 STATE_LINE = re.compile(r"^- STATE LINE \d{4}-\d\d-\d\d \d\d:\d\d \([^)]+\):")
 

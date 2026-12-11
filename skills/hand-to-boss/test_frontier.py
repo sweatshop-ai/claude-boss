@@ -9,7 +9,6 @@ ticket, a `**Blocked by:**` field either inline or as a bullet list, a
 """
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -558,10 +557,9 @@ class FrontierCase(unittest.TestCase):
         self.assertNotIn("track.md:7:", r.stderr)
         self.assertNotIn("track.md:11:", r.stderr)
 
-    def test_the_wrap_up_state_line_the_boss_skill_writes_is_read(self):
-        skill = (FRONTIER.parent.parent / "boss" / "SKILL.md").read_text(encoding="utf-8")
-        form = re.search(r"`(- STATE LINE [^`]*)`", skill).group(1)
-        line = form.replace("<YYYY-MM-DD HH:MM>", "2026-11-20 12:18").replace("<your name>", "Mei")
+    def test_the_state_line_an_older_wrap_up_wrote_is_still_read(self):
+        # Wrap-up writes `## State` on the goal page now; trackers on disk still hold this line.
+        line = "- STATE LINE 2026-11-20 12:18 (Mei): no open PR"
         self.put("01-t.md", ticket("01", "T", "None"))
         r = self.run_tracker("## Open blockers\n\n%s\n" % line)
         self.assertEqual(r.returncode, 0, r.stderr)

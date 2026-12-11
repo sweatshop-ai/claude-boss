@@ -475,5 +475,87 @@ class CommandLine(unittest.TestCase):
         self.assertFalse((self.dir / "nope.goal.md").exists())
 
 
+class FencesAndComments(unittest.TestCase):
+    """What counts as a heading is the same for every reader and writer."""
+
+    def test_a_state_with_an_unclosed_fence_is_refused(self):
+        for write in (objective.set_state, objective.set_next):
+            with self.subTest(write=write.__name__), self.assertRaises(ValueError):
+                write("## State\nold\n\n## Done when\n- [ ] a\n", "```\nlog\n")
+
+    def test_an_unclosed_fence_on_a_page_hides_no_heading(self):
+        page = "## State\n```\nold\n\n## Done when\n- [ ] a\n"
+        self.assertIn("## Done when\n- [ ] a", objective.set_state(page, "new"))
+
+    def test_a_fence_marker_inside_a_comment_opens_no_fence(self):
+        page = ("## State\n<!-- sheaf-comment id=c1\n```\n-->\nold\n\n"
+                "## Done when\n- [ ] a\n```\nx\n```\n")
+        self.assertIn("## Done when\n- [ ] a", objective.set_state(page, "new"))
+
+    def test_a_fenced_example_is_not_read_as_a_section(self):
+        page = ("## Outcome\n```\n## Next, in priority order\n1. demo/99\n## State\nexample\n```\n\n"
+                "## Next, in priority order\n1. demo/01\n\n## State\nreal\n")
+        self.assertEqual(objective.next_items(page), ["1. demo/01"])
+        self.assertEqual(objective.section(page, "State"), "real")
+        self.assertEqual(objective.excerpt(page, "State"), "## State\nreal\n")
+
+    def test_a_rewrite_that_would_drop_a_heading_line_is_refused(self):
+        page = ("## State\n```\nold\n\n## Done when\n- [ ] a\n\n"
+                "## Notes\n```\nlog\n```\n")
+        with self.assertRaises(ValueError):
+            objective.set_state(page, "new")
+
+    def test_a_comment_opener_inside_a_fence_opens_no_comment(self):
+        page = ("## State\n```\n<!-- sheaf-comment\n```\nold\n\n## Done when\n- [ ] a\n"
+                "<!-- sheaf-comment id=c2 -->\n")
+        self.assertEqual(objective.unmet(page), ["a"])
+        self.assertIn("## Done when\n- [ ] a", objective.set_state(page, "new"))
+
+    def test_an_inline_code_span_of_three_backticks_opens_no_fence(self):
+        page = "## Outcome\n```x``` is the flag\n\n## State\nreal\n\n## Log\n```\n"
+        self.assertEqual(objective.excerpt(page, "State"), "## State\nreal\n\n")
+
+    def test_fenced_examples_are_neither_next_items_nor_criteria(self):
+        page = ("## Next, in priority order\n1. demo/01\n```\n1. demo/99\n```\n\n"
+                "## Done when\n```\n- [ ] example\n```\n- [x] real\n")
+        self.assertEqual(objective.next_items(page), ["1. demo/01"])
+        self.assertEqual(objective.criteria(page), [(True, "real")])
+
+    def test_a_priority_quoted_in_a_section_of_the_new_body_is_not_its_priority(self):
+        page = "# Objective — demo\n_Status: OPEN_\nPriority: Now\n## Outcome\nx\n"
+        body = "## Outcome\nPriority: Later\n"
+        self.assertIn("\nPriority: Now\n", objective.with_body(page, body))
+
+    def test_a_state_or_next_list_holds_no_code_fence(self):
+        for write in (objective.set_state, objective.set_next):
+            with self.subTest(write=write.__name__), self.assertRaises(ValueError):
+                write("## State\nold\n", "```\n## Example\n```\n")
+
+    def test_a_delimiter_indented_four_spaces_closes_no_fence(self):
+        page = "## Done when\n```\n    ```\n- [ ] example\n```\n- [x] real\n"
+        self.assertEqual(objective.criteria(page), [(True, "real")])
+
+    def test_a_fenced_heading_with_a_comment_does_not_stop_set(self):
+        page = ("# Objective — demo\n_Status: OPEN_\n## Outcome\n```\n"
+                "## Demo <!-- sheaf-comment id=example -->\n```\n")
+        body = "## Outcome\n```\n## Demo <!-- sheaf-comment id=example -->\n```\n"
+        self.assertEqual(objective.with_body(page, body), page)
+        self.assertNotIn("## Demo <!--", objective.with_body(page, "## Demo\nreal\n"))
+
+    def test_only_the_graph_heading_itself_may_hold_the_priority(self):
+        page = "# Objective — demo\n_Status: OPEN_\nPriority: Now\n## Outcome\nx\n"
+        body = "## Ticket graph examples\nPriority: Later\n"
+        self.assertIn("\nPriority: Now\n", objective.with_body(page, body))
+
+    def test_a_priority_sample_on_the_old_page_is_not_promoted(self):
+        page = "# Objective — demo\n_Status: OPEN_\n## Outcome\nPriority: Later\n"
+        self.assertNotIn("Priority", objective.with_body(page, "## Outcome\ny\n"))
+
+    def test_prose_that_opens_with_priority_is_not_the_priority(self):
+        page = "# Objective — demo\n_Status: OPEN_\nPriority: Now\n## Outcome\nx\n"
+        body = "## Outcome\nPriority: resolve the outstanding issue\n"
+        self.assertIn("\nPriority: Now\n", objective.with_body(page, body))
+
+
 if __name__ == "__main__":
     unittest.main()

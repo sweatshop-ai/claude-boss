@@ -1820,18 +1820,29 @@ class SkillText(unittest.TestCase):
         self.assertIn("A gate refusal is not handed over", p14)
         self.assertIn("goes to the desk", self.text("references", "escalation.md"))
 
-    def test_wrap_up_lists_the_desk_items_in_the_state_line(self):
+    def test_wrap_up_lists_the_desk_items_in_the_state(self):
         skill = self.text("SKILL.md")
         phase = skill[skill.rindex("## Phase E: Wrap-up"):skill.rindex("## Safety rules")]
-        state = phase[phase.index("Write the state line"):phase.index("Close the panes")]
+        state = phase[phase.index("Write the state"):phase.index("Close the panes")]
         self.assertIn("desk status", state)
         self.assertIn("desk item", state)
+
+    def test_wrap_up_overwrites_the_goal_page_state_and_adds_no_blocker(self):
+        skill = self.text("SKILL.md")
+        phase = skill[skill.rindex("## Phase E: Wrap-up"):skill.rindex("## Safety rules")]
+        self.assertIn("boss-goal state <track>", phase)
+        self.assertIn("Write nothing under `## Open blockers`", phase)
+        self.assertNotIn("STATE LINE", phase)
+
+    def test_no_instruction_sends_the_boss_to_a_pending_list(self):
+        for parts in (("SKILL.md",), ("references", "objective.md")):
+            self.assertNotRegex(self.text(*parts), r"Pending stay|pending items|## Pending")
 
     def test_wrap_up_saves_the_state_before_it_closes_a_pane(self):
         skill = self.text("SKILL.md")
         phase = skill[skill.rindex("## Phase E: Wrap-up"):skill.rindex("## Safety rules")]
-        self.assertIn("the state line before closing", phase)
-        self.assertLess(phase.index("Write the state line"), phase.index("Close the panes"))
+        self.assertIn("the state before closing", phase)
+        self.assertLess(phase.index("Write the state"), phase.index("Close the panes"))
         self.assertLess(phase.index("boss-goal verify <track> --tick"), phase.index("Close the panes"))
         self.assertIn("boss-marker is-boss", phase)
         self.assertIn("An open card\n   stays on the owner's page".replace("\n   ", " "), phase)

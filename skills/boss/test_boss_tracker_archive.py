@@ -154,8 +154,7 @@ class Archive(unittest.TestCase):
     def test_a_section_the_tooling_reads_is_refused_with_its_reader(self):
         text = HEAD + "## Provisional GO\n" + HISTORY + "\n## Pending / next up\n- t5\n" + TAIL
         for title, reader in (("Roster", "boss-lifecycle"), ("Open blockers", "ladder"),
-                              ("Provisional GO", "boss_recheck.py"), ("Decisions in force", "codex_blocker.py"),
-                              ("Pending", "next dispatch")):
+                              ("Provisional GO", "boss_recheck.py"), ("Decisions in force", "codex_blocker.py")):
             with self.subTest(title=title):
                 self.write(text)
                 r = self.tool("archive", "alpha", "--section", title)
@@ -163,6 +162,13 @@ class Archive(unittest.TestCase):
                 self.assertIn(reader, r.stderr)
                 self.assertEqual(self.live.read_text(), text)
                 self.assertFalse(self.arch.exists())
+
+    def test_a_pending_section_left_by_an_old_tracker_can_be_archived(self):
+        # Pending is retired: its items are tickets of the effort, so nothing reads the section.
+        self.write(HEAD + "## Pending / next up\n- t5\n" + TAIL)
+        r = self.tool("archive", "alpha", "--section", "Pending")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.live.read_text(), HEAD + "## Pending / next up\n" + TAIL)
 
     def test_an_append_under_the_lock_is_not_lost(self):
         self.write(HEAD + "## Resolved blockers\n" + HISTORY + TAIL)

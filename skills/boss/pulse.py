@@ -336,8 +336,8 @@ def _dispatch_next(facts, action):
 
 
 def _refill_next(facts, action):
-    return ("NEXT empty or stale? Refill it from the board or the "
-            "tracker (`boss-goal next %s`), then dispatch." % facts.track)
+    return ("NEXT empty or stale? Refill it from the effort's tickets or "
+            "the board (`boss-goal next %s`), then dispatch." % facts.track)
 
 
 def _retire(facts, action):

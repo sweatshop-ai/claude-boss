@@ -522,6 +522,7 @@ could read it. `boss-goal` owns that now: one file per track,
 boss-goal init <track>                          # template
 boss-goal set <track>                           # body on stdin
 boss-goal next <track>                          # replace the priority list only
+boss-goal state <track>                         # overwrite `## State`, stdin
 boss-goal check <track>                         # usable? placeholders, criteria, size, pulse
 boss-goal status <track> open|paused|met "<note>"
 ```
@@ -534,7 +535,9 @@ boss-goal status <track> open|paused|met "<note>"
 | **Constraints** | what this track must not do |
 | **Pause when** | what genuinely needs the owner |
 | **Tickets** | optional: the ticket graph this track works, a folder (`/abs/path/issues`) or `gh:owner/repo#N`; when set, its frontier replaces Next |
-| **Next, in priority order** | what an idle worker gets, without anyone being asked. On a track without a ticket graph, mark each item a worker is on with `(→ Name)`: the pulse counts the items without a mark as unassigned, tells idle workers to take them, asks for one more worker per item left over, and names a mark whose worker no longer exists (that item counts as unassigned too). With a ticket graph the marks are ignored |
+| **Priority** | `Priority: Now`, `Next` or `Later` under the status line, for the effort as a whole; `Next` unless the owner says otherwise |
+| **State** | `## State`: where the effort stands. Wrap-up overwrites it (Phase E); `set` keeps it |
+| **Next, in priority order** | what an idle worker gets, without anyone being asked. Ids only, as a numbered list (`1. <effort>/<NN>`; an issue number without `#`, `1. 39`): the ticket holds the text. On a track without a ticket graph, mark each item a worker is on with `(→ Name)`: the pulse counts the items without a mark as unassigned, tells idle workers to take them, asks for one more worker per item left over, and names a mark whose worker no longer exists (that item counts as unassigned too). With a ticket graph the marks are ignored |
 
 **Write it at session start from what the owner asked for.** They give an outcome in
 a sentence; deriving the fields is your job.
@@ -639,7 +642,7 @@ Run it when a PR merges and again at wrap-up. Anything left needs a human, and
 
 **Keep "Next" three deep.** It is what you dispatch from when a worker frees up.
 An empty list is the reason a worker sits idle while you wait for instructions.
-Refill it from the board or the tracker the moment it empties.
+Refill it from the effort's tickets or the board the moment it empties.
 
 **It outlives your context.** `boss-compact.py` injects this file after an
 autocompact and the pulse reads it after every turn. Neither can read your
@@ -661,6 +664,7 @@ which is the opposite of a pre-mortem the boss settles on its own.
 
 - `~/.claude/pm/<track>.md` — live state, **capped at 15 KB**: roster, current
   assignments, open blockers, decisions in force. Read in full at session start.
+  It holds no list of work to come: that is a ticket of the effort.
 - `~/.claude/pm/<track>.archive.md` — append-only history, never read at start.
 
 ```bash
@@ -676,7 +680,7 @@ boss-tracker check <track>         # size report; over cap, the three largest se
 **Over the cap, move history out the same turn.** `check` and `show` name the three largest
 sections with the `archive --section` command for each one that can move; run it for the
 history sections (`Resolved blockers`, a `Log`, notes) until `check` reports under the cap.
-Roster, Open blockers, Provisional GO, Decisions in force and Pending stay: the tooling reads
+Roster, Open blockers, Provisional GO and Decisions in force stay: the tooling reads
 them by name, and the command refuses them.
 
 `<track>` is the short human name of your mission (`acme-a2`, `example-course`),
@@ -1478,7 +1482,7 @@ are re-invoked is the single easiest way to make a boss expensive.
 | **Pulse fires** | Run plain `list` as well as `--mine`: claim any `unowned` pane in your project, or say why not |
 
 **Next task for an idle worker**: the next ready issue in the same project, per P6.
-Nothing on the board → the tracker's pending items. Still nothing → say so.
+Nothing on the board → the effort's open tickets. Still nothing → say so.
 **Never invent tasks** — GitHub issues or the owner's instructions only.
 
 Every cycle: update the tracker, keep the objective's Next list three deep and
@@ -1490,15 +1494,15 @@ With `voice: ON`, every response to the owner also gets TTS; silent otherwise.
 ## Phase E: Wrap-up
 
 Refuse outside a boss session: if `boss-marker is-boss` exits non-zero you are not a
-registered boss, so say so in one line and stop. Order matters: **the state line
-before closing**, and the closing after both the state line and the objective.
+registered boss, so say so in one line and stop. Order matters: **the state before
+closing**, and the closing after both the state and the objective status.
 
 1. `boss-lifecycle.sh list --mine`, plain `list` (it shows every pane on the server; keep those in
    your own tmux window), and a `SendMessage` round: closing state from every worker —
    what's done, in flight, uncommitted, unpushed, open branches and PRs.
 1b. **The release stop (ticket 10b).** For each repo that has entries, run `boss_recheck.py --track T --repo OWNER/REPO --checkout DIR`
    if Codex answers, then `boss_recheck.py --track T --list`. While it exits 1 (or fails), wrap-up stops: do steps 2 to 4
-   (git check, trim, the state line, with the PRs and blockers it printed as open items), then do not run step 5 (close
+   (git check, trim, the state, with the PRs and blockers it printed as open items), then do not run step 5 (close
    no pane) and do not set the objective to `met`; the recap of step 6 names the PRs and blockers that hold it.
 2. Do not wait on the answers; check git yourself. For each worktree of the project:
    `git status --porcelain` and `git log --branches --not --remotes` (every local commit
@@ -1507,10 +1511,11 @@ before closing**, and the closing after both the state line and the objective.
    answers and what git shows. Nothing passes silently.
 3. Trim: `boss-tracker archive <track>` so the live state is under its cap, and the
    objective file under 4 KB with its Next list refreshed.
-4. **Write the state line, before anything is closed.** One bullet under `## Open blockers`
-   in the live tracker, edited in place, with no `[ladder …]` marker (a marker starts the
-   escalation clock). It opens exactly `- STATE LINE <YYYY-MM-DD HH:MM> (<your name>):`
-   (`frontier.py --tracker` reads no other form) and names every open item:
+4. **Write the state, before anything is closed.** `boss-goal state <track>`, text on stdin:
+   it overwrites `## State` on the goal page, so what the last boss wrote goes. Write nothing
+   under `## Open blockers` for it. It opens with `<YYYY-MM-DD HH:MM> (<your name>)`, holds no
+   `## ` heading or code fence, stays short (the goal page is capped at 4 KB) and names every open item
+   (delete the wrap-up bullet an older boss left under `## Open blockers`):
    - an owner question still unanswered, as its card id: the next boss runs `boss-ask <track> <id> --wait`
      on it, never asks it again under a new id;
    - each open PR and what it waits on;
@@ -1519,10 +1524,10 @@ before closing**, and the closing after both the state line and the objective.
    - the brief file to resume each piece from.
 
    Then settle the objective: `boss-goal verify <track> --tick`, and `boss-goal status <track> met "<evidence>"`
-   when every criterion is met, otherwise `boss-goal status <track> paused "<reason pointing to the state line>"`.
+   when every criterion is met, otherwise `boss-goal status <track> paused "<reason pointing to ## State>"`.
    Either switches the pulse off; an objective left OPEN over a track nobody is working is what makes it noise.
 5. **Close the panes, after step 4 and never before.** Every pane you own. An open card
-   stays on the owner's page: write its question into the state line, and the recap says so. When the owner says to ("close all the panes of this window"),
+   stays on the owner's page: write its question into `## State`, and the recap says so. When the owner says to ("close all the panes of this window"),
    also the unowned leftover panes of your tmux window. Never your own pane: it stays for
    the owner to close.
    - Per worker: `boss-lifecycle.sh retire <pane> --require-idle --kill`.
@@ -1533,7 +1538,7 @@ before closing**, and the closing after both the state line and the objective.
    - **A worker with uncommitted code, or commits on no remote, is not closed.** Name it,
      name what is at risk, and stop for it: the owner or the worker saves the work first.
 6. Present the recap per `references/reports.md`, sourced from tracker and board: what got
-   done (PR and merge ids), each open item from the state line (the desk items with it; a waiting desk item is the owner's), what the next boss picks up
+   done (PR and merge ids), each open item from `## State` (the desk items with it; a waiting desk item is the owner's), what the next boss picks up
    first. A worker left open with work at risk is left for the owner: name it. With `voice: ON`, speak it.
 
 ---
