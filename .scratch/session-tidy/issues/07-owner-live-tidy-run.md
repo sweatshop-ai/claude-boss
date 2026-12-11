@@ -6,7 +6,7 @@
 
 **Status:** ready-for-human
 
-**Party:** owner
+**Party:** thierry
 
 - [ ] `tidy-test6` is closed and its tmux session is gone.
 - [ ] `tidy-test7` saves its own note, then is closed.
