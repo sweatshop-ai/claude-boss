@@ -24,7 +24,7 @@
 Closed rows keep their open next step and say who carries it now (the owner, another session, or
 "nobody: finished").
 
-**Blocked by:** 01: The boss kills the pane when it retires a worker; 04: /tidy asks idle sessions and fills in the table
+**Blocked by:** 01: The boss kills the pane when it retires a worker; 04: /tidy asks idle sessions and fills in the table; 07: The owner's live /tidy run
 
 **Claimed by:** Signe 2026-12-09 16:51
 
