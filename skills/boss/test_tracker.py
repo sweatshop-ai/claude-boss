@@ -820,7 +820,7 @@ class UnnamedBlockers(unittest.TestCase):
 
     def test_a_card_id_names_a_line_only_where_frontier_reads_one(self):
         for line in ("- the org name q3", "- see https://example.test/?ref=q3",
-                     '- sign in <!-- note quote="q3" -->', "- q1234567: sign in",
+                     '- sign in <!-- note quote="q3" -->', "- q1234567: sign in", "- q\u0663: sign in", "- q3/release.md needs review",
                      '- sign in [ladder id=ab12 ask="sign in"] (q3)'):
             self.assertTrue(tracker.is_unnamed(line), line)
 
