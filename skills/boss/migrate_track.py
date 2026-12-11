@@ -6,19 +6,25 @@
 It does four things and sorts no prose:
 
 - adds `Priority: Next` under the goal page's status, if the page has no `Priority:`;
-- moves the tracker's newest `- STATE ...` wrap-up line into the goal page's `## State`;
+- if the goal page has no `## State`, adds one and moves the tracker's newest `- STATE ...`
+  wrap-up line into it;
 - puts the q id first on an open blocker line that has a ladder marker and one q id further in;
 - removes `## Pending ...` headings with nothing under them.
 
-Only a goal page whose status is OPEN or PAUSED is touched. A second run changes nothing.
-Every line it leaves for a person is printed as `left: ...`.
+It handles the plain shape only. Anything else is left as it is and reported as
+`skipped <track>: <reason>`, for a person. A second run changes nothing. Every tracker line it
+leaves to be sorted is printed as `left: ...`.
 """
 import argparse
+import contextlib
 import difflib
+import fcntl
 import os
 import re
 import sys
+import tempfile
 import time
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -31,11 +37,14 @@ import tracker  # noqa: E402
 
 STATUS = re.compile(r"^_?\**Status:\**[ \t]*([A-Za-z]+)")
 ANY_STATUS = re.compile(r"^[\W_]*Status(?![A-Za-z])", re.IGNORECASE)
-STATE_HEAD = re.compile(r"##\s+State\s*(<!--.*)?$")
 PRIORITY = re.compile(r"^_?\**Priority:")
+STATE_HEAD = re.compile(r"##\s+State\b")
 STATE_LINE = re.compile(r"^[-*] +\**STATE\b")
 DATE = re.compile(r"\d{4}-\d\d-\d\d")
 QID = re.compile(r"\bq\d+\b")
+HIDES = re.compile(r"<!--|```|~~~")
+QUOTED_BLOCKERS = re.compile(r"(?im)^\s*>.*open\s+blockers")
+FENCE_LINE = re.compile(r"(?m)^\s*(```|~~~)")
 WAIT_SECONDS = 10
 
 
@@ -43,64 +52,38 @@ class Refused(Exception):
     pass
 
 
-def visible(lines):
-    """The lines with every line of a code fence or a comment blanked: an example is never an
-    entry, so all detection reads these. Output is built from the real lines."""
-    out, fence, comment = [], None, False
-    for line in lines:
-        was = fence
-        fence, boundary = tracker._fence_step(fence, line)
-        if was or fence or boundary:
-            out.append("")
-            continue
-        shown = "" if comment or line.lstrip().startswith("<!--") else line
-        bare = re.sub(r"`[^`]*`", "", line)
-        opened, closed = bare.rfind("<!--"), bare.rfind("-->")
-        if opened > closed:
-            comment = True
-            shown = shown[:max(shown.rfind("<!--"), 0)]  # so a second pass reads it the same
-        elif closed >= 0:
-            comment = False
-        out.append(shown)
-    return out
-
-
-def status_index(lines):
-    """The first status line. It decides, also when it cannot be read."""
-    return next((i for i, line in enumerate(visible(lines)) if ANY_STATUS.match(line)), None)
-
-
-def check_open(text, name):
+def check_goal(text):
+    """Refuses unless the status is plain to see and a line added at the end would show."""
     lines = text.splitlines()
-    i = status_index(lines)
+    i = next((i for i, line in enumerate(lines) if ANY_STATUS.match(line)), None)
     found = None if i is None else STATUS.match(lines[i])
     if not found:
-        raise Refused(f"{name}: no readable Status line")
+        raise Refused("no readable Status line")
     if found[1].upper() not in ("OPEN", "PAUSED"):
-        raise Refused(f"{name}: status is {found[1]}, not OPEN or PAUSED")
+        raise Refused(f"status is {found[1]}, not OPEN or PAUSED")
+    end = i + 1
+    while end < len(lines) and lines[end].strip() and not lines[end].startswith("#"):
+        end += 1
+    if any(map(HIDES.search, lines[:end])):
+        raise Refused("a comment or a fence at or above the status")
+    if len(FENCE_LINE.findall(text)) % 2 or text.rfind("<!--") > text.rfind("-->"):
+        raise Refused("goal page: a fence or a comment is never closed")
+    return end
+
+
+def check_tracker(text):
+    if HIDES.search(text):
+        raise Refused("tracker: has a fence or a comment")
+    if QUOTED_BLOCKERS.search(text):
+        raise Refused("tracker: has a quoted Open blockers heading")
 
 
 def state_block(lines):
     """(start, end) of the newest state line under `## Open blockers` and the indented lines
-    under it, or None. Newest is the latest date on the line, then the later line. A block with
-    a ladder marker anywhere in it stays: the ladder reads it where it is."""
-    seen = visible(lines)
-    inside = set(tracker.blocker_indices(seen))
-
-    def end_of(start):
-        end = i = start + 1
-        while i in inside and (not lines[i].strip() or lines[i].startswith((" ", "\t"))):
-            i += 1
-            if lines[i - 1].strip():
-                end = i
-        return end
-
-    def movable(start):
-        """No marker in it, and no fence or comment opening or closing in it."""
-        block = lines[start:end_of(start)]
-        return not any(map(tracker.has_marker, block)) and not any(map(frontier.HIDING.search, block))
-
-    found = [i for i in sorted(inside) if STATE_LINE.match(seen[i]) and movable(i)]
+    under it, or None. Newest is the latest date on the line, then the later line. A ladder
+    marker in the newest keeps it there, and no older one passes for the state."""
+    inside = set(tracker.blocker_indices(lines))
+    found = [i for i in sorted(inside) if STATE_LINE.match(lines[i])]
     if not found:
         return None
 
@@ -109,7 +92,12 @@ def state_block(lines):
         return (m[0] if m else "", i)
 
     start = max(found, key=when)
-    return start, end_of(start)
+    end = i = start + 1
+    while i in inside and (not lines[i].strip() or lines[i].startswith((" ", "\t"))):
+        i += 1
+        if lines[i - 1].strip():
+            end = i
+    return None if any(map(tracker.has_marker, lines[start:end])) else (start, end)
 
 
 def lead_with_qid(line):
@@ -130,82 +118,61 @@ def lead_with_qid(line):
     return f"{line[:bullet.start(1)]}{ids.pop()} {rest}"
 
 
-def drop_empty_pending(lines):
+def empty_pending(lines):
+    """The indices of the `## Pending` headings with nothing under them, and their blanks."""
     heads = [i for i, _ in tracker._headings("\n".join(lines))]
     gone = set()
     for i in heads:
-        if not re.match(r"##\s+Pending\b", lines[i]) or "<!--" in lines[i]:
-            continue
         end = next((h for h in heads if h > i), len(lines))
-        if not any(line.strip() for line in lines[i + 1:end]):
+        if re.match(r"##\s+Pending\b", lines[i]) and not any(x.strip() for x in lines[i + 1:end]):
             gone.update(range(i, end))
-    return [line for i, line in enumerate(lines) if i not in gone]
+    return gone
 
 
-def state_section(lines):
-    """(head, end) of the goal page's `## State`, or None."""
-    seen = visible(lines)
-    heads = [i for i, _ in tracker._headings("\n".join(lines))]
-    head = next((i for i in heads if STATE_HEAD.match(seen[i])), None)
-    if head is None:
-        return None
-    return head, next((h for h in heads if h > head), len(lines))
-
-
-def state_body(goal):
-    lines = visible(goal.splitlines())
-    found = state_section(lines)
-    return lines[found[0] + 1:found[1]] if found else []
-
-
-def on_page(goal, block):
-    """Are these very lines, whole and together, in the goal page's `## State`?"""
-    body = state_body(goal)
-    return any(body[i:i + len(block)] == block for i in range(len(body) - len(block) + 1))
-
-
-def new_tracker(text, goal):
-    """(the new tracker, the state lines taken out of it). A goal page that already has a state
-    line takes no other: only a block already on it, after a run that stopped halfway, goes."""
+def new_tracker(text, take_state):
+    """(new text, state lines taken out, {line as it is now: as it was}, lines removed)."""
     lines = text.splitlines()
-    block = state_block(lines)
-    state = []
+    block = state_block(lines) if take_state else None
+    state = lines[block[0]:block[1]] if block else []
     if block:
-        found = lines[block[0]:block[1]]
-        if on_page(goal, found) or not any(map(STATE_LINE.match, state_body(goal))):
-            state = found
-            del lines[block[0]:block[1]]
-    for i in tracker.blocker_indices(visible(lines)):
-        if visible(lines)[i]:
-            lines[i] = lead_with_qid(lines[i])
-    lines = drop_empty_pending(lines)
-    return _join(lines, text), state
+        del lines[block[0]:block[1]]
+    renamed = {}
+    for i in tracker.blocker_indices(lines):
+        new = lead_with_qid(lines[i])
+        if new != lines[i]:
+            renamed[new] = lines[i]
+            lines[i] = new
+    gone = empty_pending(lines)
+    dropped = [lines[i] for i in sorted(gone)]
+    lines = [line for i, line in enumerate(lines) if i not in gone]
+    return _join(lines, text), state, renamed, dropped
 
 
 def new_goal(text, state, today):
+    after_status = check_goal(text)
     lines = text.splitlines()
-    if not any(map(PRIORITY.match, visible(lines))):
-        i = status_index(lines) + 1
-        while i < len(lines) and lines[i].strip() and not lines[i].startswith("#"):
-            i += 1
-        lines[i:i] = ["", "Priority: Next"]
-
-    placeholder = [f"- STATE LINE {today} No wrap-up line to start from."]
-    found = state_section(lines)
-    if found is None:
+    if not any(map(STATE_HEAD.match, lines)):
         while lines and not lines[-1].strip():
             lines.pop()
-        lines += ["", "## State", "", *(state or placeholder)]
-    else:
-        head, end = found
-        blank = not any(line.strip() for line in lines[head + 1:end])
-        if blank:
-            lines[head + 1:end] = ["", *(state or placeholder)] + ([""] if end < len(lines) else [])
-        elif state and not on_page("\n".join(lines), state):
-            while not lines[end - 1].strip():
-                end -= 1
-            lines[end:end] = state
+        lines += ["", "## State", "",
+                  *(state or [f"- STATE LINE {today} No wrap-up line to start from."])]
+    if not any(map(PRIORITY.match, lines)):
+        lines[after_status:after_status] = ["", "Priority: Next"]
     return _join(lines, text)
+
+
+def check_lines(old_goal, goal, old_track, track, state, renamed, dropped):
+    """Every input line is in the output or named as removed; a removed line is a blank, an
+    empty Pending heading, or a state line that is on the goal page now."""
+    added = Counter(goal.splitlines()) - Counter(old_goal.splitlines())
+    lost = Counter(old_goal.splitlines()) - Counter(goal.splitlines())
+    if lost or Counter(state) - added:
+        raise Refused("line check: the goal page would lose a line")
+    kept = Counter(renamed.get(line, line) for line in track.splitlines())
+    if kept + Counter(state) + Counter(dropped) != Counter(old_track.splitlines()):
+        raise Refused("line check: the tracker would lose or gain a line")
+    if any(line.strip() and not re.match(r"##\s+Pending\b", line) for line in dropped):
+        raise Refused("line check: a line that is not an empty Pending heading would go")
 
 
 def _join(lines, was):
@@ -221,19 +188,21 @@ def read(path):
 def left_over(text):
     """What the new tracker still holds for a person to sort."""
     lines = text.splitlines()
-    seen = visible(lines)
     out, under, previous = [], False, None
-    for i in tracker.blocker_indices(seen):
+    for i in tracker.blocker_indices(lines):
         if previous != i - 1:
             under = False
         previous = i
-        line = seen[i]
+        line = lines[i]
         if not line.strip() or (under and line.startswith((" ", "\t"))):
             continue
         bullet = frontier.BLOCKER_BULLET.match(line)
+        if frontier.NO_BLOCKER.match(bullet[1] if bullet else line):
+            under = True
+            continue
         under = bool(bullet) and bool(
             frontier.OPENING_REF.match(bullet[1]) or frontier.WRITTEN.match(bullet[1])
-            or frontier.cleared(line) or frontier.NO_BLOCKER.match(bullet[1]))
+            or frontier.cleared(line))
         if not under:
             out.append(f"left: tracker line {i + 1}: {line.strip()[:100]}")
     out += [f"left: tracker line {i + 1}: {line[:100]}" for i, line in enumerate(lines)
@@ -244,18 +213,24 @@ def left_over(text):
 def migrate(pm, name, dry_run, today):
     """Returns (diff, notes). Writes unless `dry_run`."""
     if ".archive" in name or "/" in name:
-        raise Refused(f"{name}: not a live track name")
+        raise Refused("not a live track name")
     goal, track = pm / f"{name}.goal.md", pm / f"{name}.md"
     if not goal.is_file():
-        raise Refused(f"{name}: no goal page")
+        raise Refused("no goal page")
     for path in (goal, track):
         if path.is_symlink():
             raise Refused(f"{path.name}: is a symbolic link")
     old_goal = read(goal)
-    check_open(old_goal, name)
+    check_goal(old_goal)
     old_track = read(track) if track.is_file() else None
-    new_track, state = new_tracker(old_track, old_goal) if old_track is not None else (None, [])
+
+    state, renamed, dropped, new_track = [], {}, [], None
+    if old_track is not None:
+        check_tracker(old_track)
+        has_state = any(map(STATE_HEAD.match, old_goal.splitlines()))
+        new_track, state, renamed, dropped = new_tracker(old_track, not has_state)
     page = new_goal(old_goal, state, today)
+    check_lines(old_goal, page, old_track or "", new_track or "", state, renamed, dropped)
 
     diff = []
     for path, old, new in ((goal, old_goal, page), (track, old_track, new_track)):
@@ -263,37 +238,71 @@ def migrate(pm, name, dry_run, today):
             diff += difflib.unified_diff(old.splitlines(), new.splitlines(),
                                          str(path), str(path), lineterm="")
     notes = left_over(new_track) if new_track is not None else ["left: no tracker file"]
-    if dry_run:
-        return diff, notes
-
-    # The goal page first: the state line is on it before it leaves the tracker.
-    _write(goal, lambda text: new_goal(text, state, today), old_goal)
-    if old_track is not None and new_track != old_track:
-        def while_the_goal_page_is_locked(text):
-            if state and not on_page(text, state):
-                raise Refused(f"{goal.name}: changed while this ran; run it again")
-            _write(track, lambda old: new_tracker(old, page)[0], old_track)
-
-        _locked(goal, while_the_goal_page_is_locked)
+    if not dry_run:
+        _apply(goal, old_goal, page, track, old_track, new_track)
     return diff, notes
 
 
-def _write(path, change, seen):
-    """Write `change(text)`, only over the text this run read."""
-    def fn(text):
-        if text != seen:
-            raise Refused(f"{path.name}: changed while this ran; run it again")
-        new = change(text)
-        return None if new == text else new
+@contextlib.contextmanager
+def _lock(path):
+    """The lock `tracker.update` takes, for the goal page, held across both writes."""
+    deadline = time.monotonic() + WAIT_SECONDS
+    with open(tracker.lock_path(path), "a") as fh:
+        while True:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise Refused(f"{path.name}: lock held past the deadline") from None
+                time.sleep(0.01)
+        yield
 
-    _locked(path, fn)
+
+def _put(path, text):
+    """`text` into `path` by a temp file and a rename."""
+    mode = path.stat().st_mode & 0o7777
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".boss-tracker-")
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
-def _locked(path, fn):
-    """`tracker.update`: the new text of `path`, or None, from `fn` while its lock is held."""
-    result = tracker.update(path, fn, time.monotonic() + WAIT_SECONDS)
-    if not result.startswith("done"):
-        raise Refused(f"{path.name}: {result}")
+def _apply(goal, old_goal, page, track, old_track, new_track):
+    """Goal page first, then the tracker; if the tracker is not renamed into place, the goal
+    page goes back to what it was."""
+    written = []
+
+    def write_goal():
+        if read(goal) != old_goal:
+            raise Refused(f"{goal.name}: changed while this ran; run it again")
+        if page != old_goal:
+            _put(goal, page)
+            written.append(True)
+
+    def checked(text):
+        if text != old_track:
+            raise Refused(f"{track.name}: changed while this ran; run it again")
+        return new_track
+
+    with _lock(goal):
+        if old_track is None or new_track == old_track:
+            write_goal()
+            return
+        result = None
+        try:
+            result = tracker.update(track, checked, time.monotonic() + WAIT_SECONDS,
+                                    before_rename=write_goal)
+        finally:
+            if result != "done" and written:
+                _put(goal, old_goal)
+        if result != "done":
+            raise Refused(f"{track.name}: {result}")
 
 
 def main(argv=None):
@@ -306,7 +315,7 @@ def main(argv=None):
     try:
         diff, notes = migrate(args.pm, args.track, args.dry_run, date.today().isoformat())
     except (Refused, OSError, UnicodeDecodeError) as error:
-        print(error, file=sys.stderr)
+        print(f"skipped {args.track}: {error}")
         return 1
     print("\n".join(diff) if diff else "no change")
     for note in notes:
