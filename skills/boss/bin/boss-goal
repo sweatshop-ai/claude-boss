@@ -25,6 +25,7 @@
 #   boss-goal init <track>                 write the template (refuses to clobber)
 #   boss-goal set <track>                  replace the body from stdin
 #   boss-goal next <track>                 replace just the priority list, stdin
+#   boss-goal state <track>                overwrite just `## State`, stdin
 #   boss-goal show <track>
 #   boss-goal check <track>                is it actually usable by the pulse?
 #   boss-goal verify <track> [--tick]      run the checkable criteria against GitHub
@@ -99,6 +100,8 @@ init)
 # Objective — TRACK
 _Status: OPEN_
 
+Priority: Next
+
 ## Outcome
 <REPLACE: one sentence. The single thing that must be true for this track to be
 over. Not a list of activities — the state of the world afterwards.>
@@ -119,10 +122,12 @@ wish, and the pulse cannot tell you have met it.
 - <REPLACE: what genuinely needs the owner and cannot be decided here>
 
 ## Next, in priority order
-1. <REPLACE: what to dispatch when a worker frees up>
-2. <REPLACE: and then this>
+1. <REPLACE: ticket id to dispatch when a worker frees up, e.g. TRACK/01>
+2. <REPLACE: ticket id after that, ids only>
+
+## State
 TPL
-  sed -i "s/^# Objective — TRACK/# Objective — $t/" "$f"
+  sed -i "s/^# Objective — TRACK/# Objective — $t/; s|e\.g\. TRACK/01|e.g. $t/01|" "$f"
   printf 'created %s — fill it in, then: boss-goal check %s\n' "$f" "$t" ;;
 
 set)
@@ -142,6 +147,15 @@ next)
   [[ -n "$body" ]] || die "nothing on stdin"
   printf '%s\n' "$body" | obj set-next "$f" || exit 1
   printf 'priority list replaced in %s\n' "$f" ;;
+
+state)
+  t=${2:-}; f=$(need "${2:-}")
+  body=$(cat)
+  [[ -n "$body" ]] || die "nothing on stdin"
+  printf '%s\n' "$body" | obj set-state "$f" || exit 1
+  sz=$(stat -c%s "$f")
+  (( sz > CAP )) && printf 'WARN: %s B, over the %s B cap — this file is read on every turn.\n' "$sz" "$CAP" >&2
+  printf 'state replaced in %s\n' "$f" ;;
 
 show)
   f=$(need "${2:-}"); cat "$f" ;;
@@ -354,5 +368,5 @@ list)
     printf '%-28s %s\n' "$(basename "${f%.goal.md}")" "$(obj status "$f")"
   done ;;
 
-*) die "usage: boss-goal {init|set|next|show|check|verify|review|premortem|status|list} <track>" ;;
+*) die "usage: boss-goal {init|set|next|state|show|check|verify|review|premortem|status|list} <track>" ;;
 esac

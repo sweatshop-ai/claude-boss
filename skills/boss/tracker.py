@@ -536,7 +536,6 @@ KEPT = {
     BLOCKERS: "the escalation ladder, the pulse and the compaction restore",
     "Provisional GO": "boss_recheck.py, which removes an entry once Codex says GO",
     "Decisions in force": "codex_blocker.py, which records and reads choices there",
-    "Pending": "the boss when it picks the next dispatch",
 }
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 

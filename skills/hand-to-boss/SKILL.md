@@ -75,7 +75,7 @@ The shapes are a closed list (`frontier.py`'s docstring is the same list):
 - **Under `## Open blockers`** (checked with `--tracker`): blank lines, bullets
   that open with `q6`, `#12`, `ticket 12`, `12:` or `**12**` (a date may come
   first), cleared ladder lines, the `Codex down` and `Codex NO-GO on merged` lines
-  the tools write, the boss's wrap-up line `- STATE LINE <date> <time> (<name>): …` (one line, nothing indented under it), `- none`, and indented lines under them. No code
+  the tools write, an older boss's wrap-up line `- STATE LINE <date> <time> (<name>): …` (one line, nothing indented under it), `- none`, and indented lines under them. No code
   fence and no comment.
 
 **No plan, no tickets, or exit 2: stop.** Tell the owner which is missing and
@@ -110,6 +110,8 @@ that holds the `issues/` folder, and fill every `{{placeholder}}`:
   path in a throwaway `git worktree add --detach`, then `git worktree remove` it.
   Where no own copy exists, write "none: one at a time"; where the repo runs nothing
   shared, write "nothing shared".
+- **Priority**: `Now`, `Next` or `Later`, as the owner said it for this work; none said →
+  `Next`.
 - **Time windows**: any date and time when something must stay untouched (a demo,
   a call, a release freeze), from the plan, the tickets and the conversation, with
   the timezone. None found → "None stated on <date>."

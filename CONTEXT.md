@@ -103,7 +103,8 @@ gathers the facts and owns the gate and the state file.
 **Objective status**: the first `_Status: …_` line of `pm/<track>.goal.md`,
 wherever it sits; `boss-goal status` rewrites that same line. A track is open
 when it starts with OPEN. The objective's format — status, sections, ticket
-source, where a leading section goes — lives in `skills/boss/objective.py`;
+source, `Priority:`, `## State` (rewritten at each wrap-up), where a leading
+section goes — lives in `skills/boss/objective.py`;
 `boss-goal` reads and writes it through that module's command line.
 
 **Ticket graph**: the section `## Ticket graph` at the top of a goal page with a

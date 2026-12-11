@@ -3,7 +3,9 @@
 
     # Objective — <track>
     _Status: OPEN_            or `PAUSED — <why> (since …)`, `MET <date> — <proof>`
+    Priority: Next            Now, Next or Later; Next when absent
     ## Outcome … ## Done when … ## Tickets … ## Next, in priority order …
+    ## State                  where the effort stands, rewritten at each wrap-up
 
 The status is the first `_Status:` line, wherever it sits; reading and writing
 agree on that one line. On 2026-10-02 six of nineteen objectives had their
@@ -22,13 +24,15 @@ Who uses it:
     is_open(text)
     set_status(text, value)     the first status line rewritten, or one inserted
     strip_header(body)          (body without a leading header, whether it had one)
-    with_body(text, body)       `body` under the heading and the status line,
-                                the sheaf comments it drops kept at the end
+    with_body(text, body)       `body` under the heading and the status line;
+                                `Priority:` and `## State` stay unless `body` has its own,
+                                the sheaf comments it drops are kept at the end
     section(text, title)        the body of `## <title>`
     tickets_source(text)        the first line under `## Tickets`
     next_items(text)            the lines of `## Next, in priority order`
     next_count(text)            how many items those lines hold
     set_next(text, body)        that section replaced, the ones after it kept
+    set_state(text, body)       `## State` replaced the same way
     criteria(text)              (ticked, text) for each box under `## Done when`
     unmet(text)                 the unticked ones
     tick(text, criteria)        (text with those boxes ticked, how many)
@@ -38,7 +42,7 @@ bad call):
 
     objective.py status|tickets|next-count|criteria FILE   print
     objective.py set-status FILE VALUE                     rewrite the status line
-    objective.py set-body|set-next FILE < body             replace that part
+    objective.py set-body|set-next|set-state FILE < body   replace that part
     objective.py tick FILE < criteria                      tick them, print how many
 """
 import os
@@ -49,6 +53,8 @@ from pathlib import Path
 STATUS_RE = re.compile(r"^_Status:\s*(.+?)_\s*$")
 HEADING = "# Objective — "
 NEXT = "Next, in priority order"
+STATE = "State"
+PRIORITY_RE = re.compile(r"^_?\**Priority:")
 
 
 def status(text: str) -> str:
@@ -217,10 +223,25 @@ def _reglue(old_lines, body: str) -> str:
     return "\n".join(new)
 
 
+def _carried(text: str, body: str) -> str:
+    """`body` with what only `text` has of the `Priority:` line and `## State`."""
+    lines, new = text.split("\n"), body.split("\n")
+    priority = next((ln for ln, seen in zip(lines, _masked(text).split("\n")) if PRIORITY_RE.match(seen)), None)
+    if priority and not any(map(PRIORITY_RE.match, _masked(body).split("\n"))):
+        body = "\n%s\n\n%s" % (priority, body.lstrip("\n"))
+    span = _section_span(lines, STATE)
+    if span and _section_span(new, STATE) is None:
+        state = "\n".join(lines[span[0] - 1:span[1]]).rstrip("\n")
+        body = "%s\n\n%s" % (body.rstrip("\n"), state)
+    return body
+
+
 def with_body(text: str, body: str) -> str:
     """`body` under the header of `text`: its `# ` heading and its status line,
     in the order they stand. The status stays as it was; only `set_status`
-    changes it. The sheaf comments of the lines it drops go at the end."""
+    changes it. Its `Priority:` line and its `## State` stay when `body` has none.
+    The sheaf comments of the lines it drops go at the end."""
+    body = _carried(text, body)
     lines = text.splitlines()
     keep = {_heading_at(lines)}
     keep.add(next((i for i, ln in enumerate(lines) if ln.startswith("_Status:")), -1))
@@ -344,15 +365,15 @@ def next_count(text: str) -> int:
     return len(entries(next_items(text)))
 
 
-def set_next(text: str, body: str) -> str:
-    """`text` with `## Next, in priority order` holding `body`; the sections after
+def _set_section(text: str, title: str, body: str) -> str:
+    """`text` with `## <title>` holding `body`; the sections after
     it stay. A file without the section gets it at the end. The sheaf comments of
     the lines it replaces stay at the end of the section."""
     lines = text.split("\n")
-    span = _section_span(lines, NEXT)
+    span = _section_span(lines, title)
     new = body.rstrip("\n").split("\n")
     if span is None:
-        return text.rstrip("\n") + "\n\n## %s\n%s\n" % (NEXT, "\n".join(new))
+        return text.rstrip("\n") + "\n\n## %s\n%s\n" % (title, "\n".join(new))
     first, end = span
     heading = lines[first - 1]
     try:
@@ -365,6 +386,18 @@ def set_next(text: str, body: str) -> str:
     lost = lost_comments("\n".join(lines[first:end]), body)
     return "\n".join(lines[:first] + new + ([""] + lost if lost else [])
                      + ([""] + tail if tail else [""]))
+
+
+def set_next(text: str, body: str) -> str:
+    return _set_section(text, NEXT, body)
+
+
+def set_state(text: str, body: str) -> str:
+    """`## State` is rewritten whole, so it cannot hold a `## ` line of its own: the
+    next rewrite would stop there and leave the rest behind."""
+    if any(ln.startswith("## ") for ln in _masked(body).split("\n")):
+        raise ValueError("the state cannot hold a `## ` heading")
+    return _set_section(text, STATE, body)
 
 
 BOX_RE = re.compile(r"^- \[([ x])\] (.*)$")
@@ -402,7 +435,7 @@ def tick(text: str, done) -> tuple:
 
 # ----------------------------------------------------------- command line
 
-USAGE = ("usage: objective.py {status|tickets|next-count|criteria|set-body|set-next|tick} FILE"
+USAGE = ("usage: objective.py {status|tickets|next-count|criteria|set-body|set-next|set-state|tick} FILE"
          " | set-status FILE VALUE")
 
 
@@ -422,7 +455,7 @@ def main(argv) -> int:
     reads = {"status": status, "tickets": tickets_source, "next-count": next_count,
              "criteria": lambda t: "\n".join("- [%s] %s" % ("x" if d else " ", c)
                                              for d, c in criteria(t))}
-    stdin_cmds = ("set-body", "set-next", "tick")
+    stdin_cmds = ("set-body", "set-next", "set-state", "tick")
     cmd, args = (argv[0], argv[1:]) if argv else ("", [])
     if not ((cmd in reads or cmd in stdin_cmds) and len(args) == 1
             or cmd == "set-status" and len(args) == 2 and not set(args[1]) & {"\n", "\r"}):
@@ -455,7 +488,8 @@ def main(argv) -> int:
                 print("objective: nothing on stdin but a header", file=sys.stderr)
                 return 1
         try:
-            new = with_body(text, body) if cmd == "set-body" else set_next(text, body)
+            write = {"set-body": with_body, "set-next": set_next, "set-state": set_state}[cmd]
+            new = write(text, body)
         except ValueError as e:
             print("objective: %s: %s" % (path, e), file=sys.stderr)
             return 1
