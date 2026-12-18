@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Review rounds capped at two; small tickets go in one PR (the owner, 2026-12-18).** After PRs that ran 5, 7 and 9 Codex rounds: one full round per PR, a second only on the fix diff (`--since`) and only after a class a or b finding, never a third. A class a or b still open after round 2 means the PR is split or the guarded code goes back for a redesign (a ticket); the c and d findings left become tickets and the PR merges through `--rounds-out`. `boss_merge.py` `ROUNDS` is 2. Dispatch (P6) batches a track's few-line tickets into one PR with one round and one CI run, and cuts a ticket that will pass 500 added lines before a worker gets it. Tests: `test_boss_merge.py`.
+- **Review rounds capped at two; small tickets go in one PR (the owner, 2026-12-18).** After PRs that ran 5, 7 and 9 Codex rounds: one full round per PR, a second only on the fix diff (`--since`) and only after a class a or b finding, never a third. A class a or b still open after round 2 means the PR is split or the guarded code goes back for a redesign (a ticket); the c and d findings left become tickets and the PR merges through `--rounds-out`, which needs one verdict round when every finding is class c or d (a or b is refused as before). Dispatch (P6) batches a track's few-line tickets into one PR with one round and one CI run, and cuts a ticket that will pass 500 added lines before a worker gets it. Tests: `test_boss_merge.py`.
 
 ## 0.41.0
 

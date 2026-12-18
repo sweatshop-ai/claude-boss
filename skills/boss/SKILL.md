@@ -1158,8 +1158,7 @@ machine (one file may hold several). `--sensitive` is your call from "Sensitive"
 result, a crash, data loss, a security or privacy breach: class a or b) is never called minor: it goes back to the
 worker. The class is your judgement and the gate does not check it, whatever tag the reviewer gave: read each
 finding before you class it. The gate refuses, naming the condition: a base that deploys (`deploying-base`, the
-owner's), `rounds-left` (a docs- or tests-only PR, by the gate's own classification, has one round whatever its
-size), `base-moved` (the base moved while the gate read the PR: run it again), `finding-without-ticket`, `wrong-findings`, `serious-finding`, `no-ticket-file`,
+owner's), `rounds-left` (no round with a verdict on this base is on file; one round is enough when every finding is class c or d), `base-moved` (the base moved while the gate read the PR: run it again), `finding-without-ticket`, `wrong-findings`, `serious-finding`, `no-ticket-file`,
 `round-changed` (ROUND is not the round that decides now: read the new one), `too-large` (over 500 added lines),
 `fix-diff-needs-full-round`, `findings-unknown`, `no-go-above`, `ci-not-green`. A merge records your call in `merges.jsonl` and in a PR comment.
 Run it with `--dry-run` first.

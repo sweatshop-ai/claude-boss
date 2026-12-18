@@ -71,10 +71,7 @@ round is ROUND, the one whose findings the boss read (a later one on the same he
 is listed in `non_deploying`; no NO-GO stands above that round; a round of a fix diff (`since`) counts as it would for a GO
 (it touches no file the round before did not review, and so on down to a full round); the PR adds at most 500 lines (larger is split, not merged); the record counts the round's `FINDING:` lines; every
 one of them, by its number in the order the review posted them, is given once as `--minor N:c|d=TICKET.md` (classes of
-SKILL.md; `a` or `b` is a serious defect and refuses) with a ticket that is an existing `.md` file; and the PR's rounds
-that gave a verdict on this base have reached the limit of its size (1 under 100 added lines and `--sensitive no`,
-else 2; and 1 whatever the size when every file the PR changes against the pinned base is docs or a test by rule 2's
-`files_problem`). The PR's size is the added lines of the compare against the pinned base, never `gh pr view`'s, which follows
+SKILL.md; `a` or `b` is a serious defect and refuses) with a ticket that is an existing `.md` file; and the PR has at least one round that gave a verdict on this base (every finding is class c or d, so one full round is enough: the owner, 2026-12-18; a second round exists only for an a or b finding, and it is the last). The PR's size is the added lines of the compare against the pinned base, never `gh pr view`'s, which follows
 a moving base; a compare that cannot be read refuses as `compare-failed`, and the base's tip is read again after the PR's
 head and base are checked, a base that moved refusing as `base-moved`. The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
 `rounds_out` of its `merges.jsonl` lines and in a PR comment posted before the merge (no comment, no merge). No GO
@@ -123,7 +120,7 @@ STATUSES = ("posted", "head-moved", "no-verdict", "post-failed", "list-failed")
 NOT_A_REVIEW = ("head-moved", "no-verdict", "list-failed")      # rounds that decide nothing
 
 ROUNDS_OUT_REASON = "rounds-out-minor"
-SMALL_PR, SPLIT_PR, SMALL_ROUNDS, ROUNDS = 100, 500, 1, 2      # a copy of SKILL.md "How many rounds": change both
+SPLIT_PR = 500      # a copy of SKILL.md "How many rounds": change both
 
 _MINOR = re.compile(r"([0-9]{1,4}):([a-d])=(.+)")     # --minor: the finding's number, its class, its ticket
 _ROUND_FILE = re.compile(r"round([0-9]+)\.json")
@@ -806,21 +803,14 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
     added = own.added
     if added > SPLIT_PR:
         return refuse("too-large", "%d added lines: over %d is split, not merged this way" % (added, SPLIT_PR))
-    limit = SMALL_ROUNDS if added < SMALL_PR and not sensitive else ROUNDS
-    limit_note = ""
-    if limit > SMALL_ROUNDS:        # a docs/tests-only PR gets one pass whatever its size (ticket headless-workers 12)
-        why = files_problem(own.files, deploy)
-        if why is None:
-            limit = SMALL_ROUNDS
-        else:
-            limit_note = "; not the docs/tests-only limit: " + why
+    # Every finding reaching here is class c or d (a or b refused above), so one full round is enough (the owner,
+    # 2026-12-18): a PR whose first round finds only c/d merges, and a second round exists only for an a/b finding.
     done = sum(1 for r in rounds if (rec := _valid(r, owner)) is not None and rec["base"] == seen.base
                and rec["verdict"] is not None and rec["status"] not in NOT_A_REVIEW and rec.get("kind") != "waived")
-    if done < limit:
-        return refuse("rounds-left", "%d of %d rounds used (%d added lines, sensitive %s)%s" % (
-            done, limit, added, "yes" if sensitive else "no", limit_note))
+    if done < 1:
+        return refuse("rounds-left", "no round that gave a verdict on this base is on file")
     call = {"findings": [{"n": m.n, "class": m.cls, "ticket": m.ticket} for m in sorted(minor)],
-            "sensitive": sensitive, "added": added, "rounds": done, "limit": limit}
+            "sensitive": sensitive, "added": added, "rounds": done, "limit": 1}
     return Decision(EXIT_MERGED, ROUNDS_OUT_REASON, got.round, got.kind), "", call
 
 
