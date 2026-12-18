@@ -73,7 +73,7 @@ is listed in `non_deploying`; no NO-GO stands above that round; a round of a fix
 one of them, by its number in the order the review posted them, is given once as `--minor N:c|d=TICKET.md` (classes of
 SKILL.md; `a` or `b` is a serious defect and refuses) with a ticket that is an existing `.md` file; and the PR's rounds
 that gave a verdict on this base have reached the limit of its size (1 under 100 added lines and `--sensitive no`,
-else 3; and 1 whatever the size when every file the PR changes against the pinned base is docs or a test by rule 2's
+else 2; and 1 whatever the size when every file the PR changes against the pinned base is docs or a test by rule 2's
 `files_problem`). The PR's size is the added lines of the compare against the pinned base, never `gh pr view`'s, which follows
 a moving base; a compare that cannot be read refuses as `compare-failed`, and the base's tip is read again after the PR's
 head and base are checked, a base that moved refusing as `base-moved`. The severity is the boss's call, not the reviewer's tag, and the gate cannot check it: it records it, in the
@@ -123,7 +123,7 @@ STATUSES = ("posted", "head-moved", "no-verdict", "post-failed", "list-failed")
 NOT_A_REVIEW = ("head-moved", "no-verdict", "list-failed")      # rounds that decide nothing
 
 ROUNDS_OUT_REASON = "rounds-out-minor"
-SMALL_PR, SPLIT_PR, SMALL_ROUNDS, ROUNDS = 100, 500, 1, 3      # a copy of SKILL.md "How many rounds": change both
+SMALL_PR, SPLIT_PR, SMALL_ROUNDS, ROUNDS = 100, 500, 1, 2      # a copy of SKILL.md "How many rounds": change both
 
 _MINOR = re.compile(r"([0-9]{1,4}):([a-d])=(.+)")     # --minor: the finding's number, its class, its ticket
 _ROUND_FILE = re.compile(r"round([0-9]+)\.json")

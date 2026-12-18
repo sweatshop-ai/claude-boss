@@ -757,22 +757,20 @@ class RoundsOut(Base):
                 self.assertRefused(self.run_out(), 3, "ci-not-green")
 
     def test_rounds_left_refuses(self):
-        for additions, sensitive, limit in ((100, False, 3), (500, False, 3), (99, True, 3)):
+        for additions, sensitive, limit in ((100, False, 2), (500, False, 2), (99, True, 2)):
             with self.subTest(additions=additions, sensitive=sensitive):
                 self.gh.set_pr(additions=additions)
                 self.no_go(1)
+                (self.pr_dir / "round02.json").unlink(missing_ok=True)
+                self.assertRefused(self.run_out(sensitive=sensitive), 3, "rounds-left", "1 of %d" % limit)
                 self.no_go(2)
-                (self.pr_dir / "round03.json").unlink(missing_ok=True)
-                self.assertRefused(self.run_out(sensitive=sensitive), 3, "rounds-left", "2 of %d" % limit)
-                self.no_go(3)
                 self.assertEqual(self.run_out(sensitive=sensitive, dry_run=True), 0, self.err)
 
     def test_a_waived_round_is_not_counted(self):
         self.gh.set_pr(additions=200)
         self.put(1, reviewer="tests", model=None, kind="waived", head_sha=OTHER, tests={"cmd": "t", "exit": 0})
         self.no_go(2)
-        self.no_go(3)
-        self.assertRefused(self.run_out(), 3, "rounds-left", "2 of 3")
+        self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 2")
 
     def test_a_later_round_than_the_one_classed_refuses(self):
         self.gh.set_pr(additions=200)
@@ -857,7 +855,7 @@ class RoundsOut(Base):
         self.put(2, status="head-moved", head_sha=OTHER)
         self.put(3, base="release", verdict="NO-GO")
         self.no_go(4)
-        self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 3")
+        self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 2")
 
     def test_a_finding_without_a_ticket_refuses(self):
         self.no_go(findings=3)
@@ -943,7 +941,7 @@ class RoundsOut(Base):
             with self.subTest(name):
                 files = kw.pop("files")
                 self.one_round_of(*files, **kw)
-                self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 3")
+                self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 2")
 
     def test_a_pr_whose_compare_cannot_be_read_refuses_naming_it(self):
         self.one_round_of(listed={"rc": 1, "err": "HTTP 502"})

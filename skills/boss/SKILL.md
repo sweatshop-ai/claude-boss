@@ -726,6 +726,12 @@ in the next pulse rather than up to 30 s later. Without a graph, Next works the 
 way: one item per idle worker, top first, skipping an item that waits on work
 still in progress.
 
+**Batch small tickets (the owner, 2026-12-18).** Tickets of one track that are a few lines each
+and raise no design question go to one worker together, as ONE PR with one review round and one CI
+run, not one PR each (seven PRs of 5 to 32 lines each had their own round and CI). Name every
+ticket in the dispatch. A ticket with a design question, or one that would take the PR past 500
+added lines, stays its own PR: split before dispatch, never after review.
+
 Dispatch prompts must be **self-contained** — workers do not inherit your context.
 
 **Your dispatch carries the owner's authority (2026-09-08).** Workers are told in
@@ -893,15 +899,23 @@ runs at about 75k tokens each used up the weekly Codex quota.
 
 **How many rounds: graded by risk and size (the owner, 2026-11-05).** PR 11 ran twelve
 rounds and its late findings were edge cases of the wrapper itself; a flat cap
-of three treated every PR alike. Added lines are those of the PR's diff.
+treated every PR alike. Capped at two on 2026-12-18 (the owner), after PRs that ran
+5, 7 and 9 rounds. Added lines are those of the PR's diff.
+
+One full review round per PR, always. A second round reads only the diff of the fixes
+(`--since`), and only when the first found a defect of class a or b. There is no third round.
 
 - Under 100 added lines and not sensitive: one Codex round; another only if it finds a defect of class a or b.
-- 100 to 500 added lines and not sensitive: up to three rounds, and the stop rule below can end them earlier.
-- Sensitive: up to three rounds.
+- 100 to 500 added lines and not sensitive: up to two rounds (round 2 is the fix diff only), and the stop rule below can end them earlier.
+- Sensitive: up to two rounds.
+- A class a or b finding still open after round 2 never brings a round 3. You decide: split the PR,
+  or send the guarded code back for a redesign (a ticket). The c and d findings left become tickets and
+  the PR merges through `--rounds-out`.
 - Every PR (the stop rule): when a round brings only tests, docs, style or far-fetched cases, those
   become tickets and the PR closes: it merges on its last GO, the open findings are not owed a fix. With no GO
   to merge on and the rounds run out, it merges through `--rounds-out` (below), on a branch that deploys nothing.
-- Over 500 added lines, sensitive or not: split before review.
+- Over 500 added lines, sensitive or not: split before review. Check it at dispatch (P6): a ticket
+  whose diff will pass 500 lines is cut into tickets before a worker gets it, not after the PR is open.
 - The standards review (`code-review`) runs once per PR, not on every head.
 
 Classes. **a**: a security property broken, data loss, or wrong behaviour on a normal path.
@@ -1326,8 +1340,10 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
    criteria. For review, add: *"Your PR gets Codex rounds by size and risk. Under 100 added
    lines and not sensitive: one round, another only for a defect of class a or b (a security
    property broken, data loss, wrong behaviour on a normal path; or wrong behaviour on a
-   realistic unusual path). 100 to 500 and not sensitive: up to three. Sensitive: up to
-   three. (The next sentence, review by risk, wins where it differs.) I decide sensitive (login, auth or access rights; secrets, and code that screens
+   realistic unusual path). 100 to 500 and not sensitive: up to two. Sensitive: up to
+   two. Round 2 reads only the diff of your fixes (`--since`); a class a or b finding still open
+   after it is not given a round 3: report it and I split the PR or send the code back for a
+   redesign. (The next sentence, review by risk, wins where it differs.) I decide sensitive (login, auth or access rights; secrets, and code that screens
    them; deleting, migrating or overwriting data; anything on a production host; a CI
    workflow that runs an AI agent) and record it on the PR; you may raise it, never lower
    it; in doubt it is sensitive. Only a PR that touches gates, security, deploys or data gets

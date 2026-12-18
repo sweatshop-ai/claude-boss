@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Review rounds capped at two; small tickets go in one PR (the owner, 2026-12-18).** After PRs that ran 5, 7 and 9 Codex rounds: one full round per PR, a second only on the fix diff (`--since`) and only after a class a or b finding, never a third. A class a or b still open after round 2 means the PR is split or the guarded code goes back for a redesign (a ticket); the c and d findings left become tickets and the PR merges through `--rounds-out`. `boss_merge.py` `ROUNDS` is 2. Dispatch (P6) batches a track's few-line tickets into one PR with one round and one CI run, and cuts a ticket that will pass 500 added lines before a worker gets it. Tests: `test_boss_merge.py`.
+
 ## 0.41.0
 
 - **`migrate_track.py` moves a track to the new goal page form.** `python3 skills/boss/migrate_track.py <track> [--now] [--dry-run]` does the mechanical part: the `Priority:` line, the `## State` section, the card id first on a blocker line with a ladder marker, and empty `## Pending` headings. A shape it cannot read is left as it is and reported as `skipped`. Test: `test_migrate_track.py`.
