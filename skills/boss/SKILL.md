@@ -907,7 +907,7 @@ One full review round per PR, always. A second round reads only the diff of the 
 A fix that touches a file the first round did not review cannot be read as a fix diff (the gate
 refuses it); round 2 is then a full round, and it is still the last.
 Fixes made after the last round get one `--since` pass on the fix diff only, counted as part of that
-round: not a full round, and not another round against the cap.
+round: not another round against the cap. It is a full read only when a fix adds or changes a file the previous round did not review (the gate refuses a fix diff then).
 
 - Under 100 added lines and not sensitive: one Codex round; another only if it finds a defect of class a or b.
 - 100 to 500 added lines and not sensitive: up to two rounds (round 2 is the fix diff only), and the stop rule below can end them earlier.
@@ -1344,7 +1344,7 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
    lines and not sensitive: one round, another only for a defect of class a or b (a security
    property broken, data loss, wrong behaviour on a normal path; or wrong behaviour on a
    realistic unusual path). 100 to 500 and not sensitive: up to two. Sensitive: up to
-   two. Round 2 reads only the diff of your fixes (`--since`; a fix that adds a file round 1 did not review makes round 2 a full round, the gate refuses a fix diff there); a class a or b finding still open
+   two. Round 2 reads only the diff of your fixes (`--since`; a fix that adds or changes any file the previous round did not review makes that pass a full round: the gate refuses a fix diff there); a class a or b finding still open
    after it is not given a round 3: report it and I split the PR or send the code back for a
    redesign. (The next sentence, review by risk, wins where it differs.) I decide sensitive (login, auth or access rights; secrets, and code that screens
    them; deleting, migrating or overwriting data; anything on a production host; a CI
@@ -1359,7 +1359,7 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
    never `gh pr merge`. The standards review (`code-review`) runs once per PR,
    not on every head. Run no review subagents of your own beyond these: no extra
    'fresh agent' rounds, no review burst. After fixes, a re-read covers only the diff
-   of the fixes."* (2026-11-15: 767 of 808 subagents over two days were reviews, 29% of
+   of the fixes, unless a fix adds or changes a file the previous round did not review: then it is a full read."* (2026-11-15: 767 of 808 subagents over two days were reviews, 29% of
    the fleet's spend.) You do not launch a review of your own on a PR its worker has
    had reviewed: read the round file. For a branch that deploys nothing, add: *"Run only the test files your
    change touches; the CI runs the full suite (P15)."* When that CI runs on a
