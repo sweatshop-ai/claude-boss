@@ -906,6 +906,8 @@ One full review round per PR, always. A second round reads only the diff of the 
 (`--since`), and only when the first found a defect of class a or b. There is no third round.
 A fix that touches a file the first round did not review cannot be read as a fix diff (the gate
 refuses it); round 2 is then a full round, and it is still the last.
+Fixes made after the last round get one `--since` pass on the fix diff only, counted as part of that
+round: not a full round, and not another round against the cap.
 
 - Under 100 added lines and not sensitive: one Codex round; another only if it finds a defect of class a or b.
 - 100 to 500 added lines and not sensitive: up to two rounds (round 2 is the fix diff only), and the stop rule below can end them earlier.
