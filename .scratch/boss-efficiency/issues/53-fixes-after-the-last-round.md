@@ -6,6 +6,8 @@
 
 **Blocked by:** None
 
-**Status:** open, the SKILL.md sentence is in PR 229
+**Status:** open, the SKILL.md sentence merged with PR 229
+
+**Round 5 of PR 229 (2026-12-18):** a `--since` pass after a GO with no findings is refused by the gate (`boss_merge.py:225-228`), so the rule "fixes after the last round get a `--since` pass" cannot be followed there: the gate needs a full round. Make the text and the gate agree.
 
 - [ ] Decide whether the gate should enforce it (a head newer than the last round's with no fix-diff round) or the text is enough
