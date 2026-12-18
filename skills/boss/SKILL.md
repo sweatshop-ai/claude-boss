@@ -729,7 +729,7 @@ still in progress.
 **Batch small tickets (the owner, 2026-12-18).** Tickets of one track that are a few lines each
 and raise no design question go to one worker together, as ONE PR with one review round and one CI
 run, not one PR each (seven PRs of 5 to 32 lines each had their own round and CI). Name every
-ticket in the dispatch. A ticket with a design question, or one that would take the PR past 500
+ticket in the dispatch. Claim all of them for that one worker, so the pulse stops listing them as ready. A ticket with a design question, or one that would take the PR past 500
 added lines, stays its own PR: split before dispatch, never after review.
 
 Dispatch prompts must be **self-contained** — workers do not inherit your context.
@@ -904,6 +904,8 @@ treated every PR alike. Capped at two on 2026-12-18 (the owner), after PRs that 
 
 One full review round per PR, always. A second round reads only the diff of the fixes
 (`--since`), and only when the first found a defect of class a or b. There is no third round.
+A fix that touches a file the first round did not review cannot be read as a fix diff (the gate
+refuses it); round 2 is then a full round, and it is still the last.
 
 - Under 100 added lines and not sensitive: one Codex round; another only if it finds a defect of class a or b.
 - 100 to 500 added lines and not sensitive: up to two rounds (round 2 is the fix diff only), and the stop rule below can end them earlier.
