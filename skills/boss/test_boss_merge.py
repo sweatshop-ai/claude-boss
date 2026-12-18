@@ -711,7 +711,7 @@ class RoundsOut(Base):
         self.assertEqual((line["decision"], line["reason"], line["round"]), ("merged", "rounds-out-minor", 1))
         want = {"findings": [{"n": 1, "class": "c", "ticket": str(self.ticket)},
                              {"n": 2, "class": "d", "ticket": str(self.ticket)}],
-                "sensitive": False, "added": 50, "rounds": 1, "limit": 1}
+                "sensitive": False, "added": 50, "rounds": 1}
         self.assertEqual(line["rounds_out"], want)
         (comment,) = self.comments()
         body = comment.argv[comment.argv.index("--body") + 1]
@@ -725,7 +725,6 @@ class RoundsOut(Base):
         self.no_go()
         self.assertEqual(self.run_out(dry_run=True), 0, self.err)
         self.assertEqual((self.merges(), self.comments()), ([], []))
-        self.assertEqual(self.last()["rounds_out"]["limit"], 1)
 
     def test_without_the_flag_a_no_go_still_refuses(self):
         self.no_go()
@@ -756,23 +755,25 @@ class RoundsOut(Base):
                 self.gh.configure(checks=[{"raw": json.dumps({"total_count": len(runs), "check_runs": runs})}])
                 self.assertRefused(self.run_out(), 3, "ci-not-green")
 
-    def test_rounds_left_refuses(self):
-        for additions, sensitive, limit in ((100, False, 3), (500, False, 3), (99, True, 3)):
+    def test_one_round_of_only_c_and_d_merges_whatever_the_size(self):
+        for additions, sensitive in ((100, False), (500, False), (99, True)):
             with self.subTest(additions=additions, sensitive=sensitive):
                 self.gh.set_pr(additions=additions)
                 self.no_go(1)
-                self.no_go(2)
-                (self.pr_dir / "round03.json").unlink(missing_ok=True)
-                self.assertRefused(self.run_out(sensitive=sensitive), 3, "rounds-left", "2 of %d" % limit)
-                self.no_go(3)
                 self.assertEqual(self.run_out(sensitive=sensitive, dry_run=True), 0, self.err)
+                self.assertEqual(self.last()["rounds_out"]["rounds"], 1)
+
+    def test_a_class_a_or_b_minor_still_refuses_after_one_round(self):
+        self.gh.set_pr(additions=200)
+        self.no_go(1)
+        self.assertRefused(self.run_out(minor=self.minor("c", "b")), 3, "serious-finding")
 
     def test_a_waived_round_is_not_counted(self):
         self.gh.set_pr(additions=200)
         self.put(1, reviewer="tests", model=None, kind="waived", head_sha=OTHER, tests={"cmd": "t", "exit": 0})
         self.no_go(2)
-        self.no_go(3)
-        self.assertRefused(self.run_out(), 3, "rounds-left", "2 of 3")
+        self.assertEqual(self.run_out(dry_run=True), 0, self.err)
+        self.assertEqual(self.last()["rounds_out"]["rounds"], 1)
 
     def test_a_later_round_than_the_one_classed_refuses(self):
         self.gh.set_pr(additions=200)
@@ -857,7 +858,8 @@ class RoundsOut(Base):
         self.put(2, status="head-moved", head_sha=OTHER)
         self.put(3, base="release", verdict="NO-GO")
         self.no_go(4)
-        self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 3")
+        self.assertEqual(self.run_out(dry_run=True), 0, self.err)
+        self.assertEqual(self.last()["rounds_out"]["rounds"], 1)
 
     def test_a_finding_without_a_ticket_refuses(self):
         self.no_go(findings=3)
@@ -924,26 +926,15 @@ class RoundsOut(Base):
         self.gh.configure(api=[{"raw": deploy_answer(deploy)}, listed or {"raw": compare_answer(*files, additions=additions)}])
         self.no_go(1)
 
-    def test_a_docs_or_tests_only_pr_has_a_limit_of_one_round(self):
+    def test_a_docs_or_tests_only_pr_merges_after_one_round(self):
         for files, additions, sensitive in ((("docs/a.md", "README.md"), 200, False),
                                             (("tests/test_a.py",), 500, False), (("tests/test_a.py",), 50, True)):
             with self.subTest(files=files, additions=additions, sensitive=sensitive):
                 self.one_round_of(*files, additions=additions)
                 self.assertEqual(self.run_out(sensitive=sensitive, dry_run=True), 0, self.err)
-                self.assertEqual((self.last()["rounds_out"]["limit"], self.last()["rounds_out"]["rounds"]), (1, 1))
+                self.assertEqual(self.last()["rounds_out"]["rounds"], 1)
         self.assertEqual({c.argv[1] for c in self.gh_calls("api") if "/compare/" in c.argv[1]},
                          {"repos/%s/compare/%s...%s" % (REPO, BASE_SHA, HEAD)})
-
-    def test_a_pr_that_is_not_docs_or_tests_only_keeps_the_limit_of_its_size(self):
-        for name, kw in (("code", dict(files=("docs/a.md", "src/a.py"))),
-                         ("an instruction file", dict(files=("skills/x/SKILL.md",))),
-                         ("a rename out of the code", dict(files=(("docs/a.md", "src/a.py"),))),
-                         ("no test_paths", dict(files=("docs/a.md",),
-                                                deploy={"version": 1, "non_deploying": ["main"]}))):
-            with self.subTest(name):
-                files = kw.pop("files")
-                self.one_round_of(*files, **kw)
-                self.assertRefused(self.run_out(), 3, "rounds-left", "1 of 3")
 
     def test_a_pr_whose_compare_cannot_be_read_refuses_naming_it(self):
         self.one_round_of(listed={"rc": 1, "err": "HTTP 502"})
