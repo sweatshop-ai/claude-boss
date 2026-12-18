@@ -711,7 +711,7 @@ class RoundsOut(Base):
         self.assertEqual((line["decision"], line["reason"], line["round"]), ("merged", "rounds-out-minor", 1))
         want = {"findings": [{"n": 1, "class": "c", "ticket": str(self.ticket)},
                              {"n": 2, "class": "d", "ticket": str(self.ticket)}],
-                "sensitive": False, "added": 50, "rounds": 1, "limit": 1}
+                "sensitive": False, "added": 50, "rounds": 1}
         self.assertEqual(line["rounds_out"], want)
         (comment,) = self.comments()
         body = comment.argv[comment.argv.index("--body") + 1]
@@ -725,7 +725,6 @@ class RoundsOut(Base):
         self.no_go()
         self.assertEqual(self.run_out(dry_run=True), 0, self.err)
         self.assertEqual((self.merges(), self.comments()), ([], []))
-        self.assertEqual(self.last()["rounds_out"]["limit"], 1)
 
     def test_without_the_flag_a_no_go_still_refuses(self):
         self.no_go()
@@ -762,7 +761,7 @@ class RoundsOut(Base):
                 self.gh.set_pr(additions=additions)
                 self.no_go(1)
                 self.assertEqual(self.run_out(sensitive=sensitive, dry_run=True), 0, self.err)
-                self.assertEqual((self.last()["rounds_out"]["rounds"], self.last()["rounds_out"]["limit"]), (1, 1))
+                self.assertEqual(self.last()["rounds_out"]["rounds"], 1)
 
     def test_a_class_a_or_b_minor_still_refuses_after_one_round(self):
         self.gh.set_pr(additions=200)
@@ -772,7 +771,9 @@ class RoundsOut(Base):
     def test_a_waived_round_is_not_counted(self):
         self.gh.set_pr(additions=200)
         self.put(1, reviewer="tests", model=None, kind="waived", head_sha=OTHER, tests={"cmd": "t", "exit": 0})
-        self.assertRefused(self.run_out(round=1), 3, "no-round", "needs a posted NO-GO")
+        self.no_go(2)
+        self.assertEqual(self.run_out(dry_run=True), 0, self.err)
+        self.assertEqual(self.last()["rounds_out"]["rounds"], 1)
 
     def test_a_later_round_than_the_one_classed_refuses(self):
         self.gh.set_pr(additions=200)
@@ -931,7 +932,7 @@ class RoundsOut(Base):
             with self.subTest(files=files, additions=additions, sensitive=sensitive):
                 self.one_round_of(*files, additions=additions)
                 self.assertEqual(self.run_out(sensitive=sensitive, dry_run=True), 0, self.err)
-                self.assertEqual((self.last()["rounds_out"]["limit"], self.last()["rounds_out"]["rounds"]), (1, 1))
+                self.assertEqual(self.last()["rounds_out"]["rounds"], 1)
         self.assertEqual({c.argv[1] for c in self.gh_calls("api") if "/compare/" in c.argv[1]},
                          {"repos/%s/compare/%s...%s" % (REPO, BASE_SHA, HEAD)})
 

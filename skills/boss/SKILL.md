@@ -1342,7 +1342,7 @@ Parse `$ARGUMENTS`: empty or `status` → **A** · `dispatch <task> [worker]` �
    lines and not sensitive: one round, another only for a defect of class a or b (a security
    property broken, data loss, wrong behaviour on a normal path; or wrong behaviour on a
    realistic unusual path). 100 to 500 and not sensitive: up to two. Sensitive: up to
-   two. Round 2 reads only the diff of your fixes (`--since`); a class a or b finding still open
+   two. Round 2 reads only the diff of your fixes (`--since`; a fix that adds a file round 1 did not review makes round 2 a full round, the gate refuses a fix diff there); a class a or b finding still open
    after it is not given a round 3: report it and I split the PR or send the code back for a
    redesign. (The next sentence, review by risk, wins where it differs.) I decide sensitive (login, auth or access rights; secrets, and code that screens
    them; deleting, migrating or overwriting data; anything on a production host; a CI

@@ -810,7 +810,7 @@ def rounds_out_rule(rounds: list[Round], called: int, got: Decision, seen: Pr, d
     if done < 1:
         return refuse("rounds-left", "no round that gave a verdict on this base is on file")
     call = {"findings": [{"n": m.n, "class": m.cls, "ticket": m.ticket} for m in sorted(minor)],
-            "sensitive": sensitive, "added": added, "rounds": done, "limit": 1}
+            "sensitive": sensitive, "added": added, "rounds": done}
     return Decision(EXIT_MERGED, ROUNDS_OUT_REASON, got.round, got.kind), "", call
 
 
@@ -831,9 +831,9 @@ def post_rounds_out(repo: str, pr: int, head: str, number: int, call: dict, io_t
     except OSError as exc:
         _say("the comment cannot be made safe to publish: %s" % exc)
         return False
-    body = ("Merge with the review rounds run out: round %d is a NO-GO on %s (%d of %d rounds, %d added lines, "
+    body = ("Merge with the review rounds run out: round %d is a NO-GO on %s (%d review rounds on file, %d added lines, "
             "sensitive %s). The boss calls every open finding minor and the gate goes on to merge this head:\n\n%s" % (
-                number, head, call["rounds"], call["limit"], call["added"], "yes" if call["sensitive"] else "no",
+                number, head, call["rounds"], call["added"], "yes" if call["sensitive"] else "no",
                 "\n".join("    " + boss_review._written_out(line) for line in lines)))
     run = boss_review._spawn(["gh", "pr", "comment", str(pr), "--repo", repo, "--body", body], io_timeout)
     if run.timed_out or run.code != 0:
@@ -1018,11 +1018,11 @@ def main(argv: list[str] | None = None) -> int:
                          "base branch that changes none of the PR's own files (40 lowercase hex digits)")
     ap.add_argument("--rounds-out", type=int, metavar="ROUND",
                     help="the review rounds have run out: allow the NO-GO of this round on the live head, on a non-deploying base, "
-                         "when every finding is given as --minor and the PR's size limit of rounds is reached")
+                         "when every finding is given as --minor as class c or d (one round is enough)")
     ap.add_argument("--minor", action="append", metavar="N:CLASS=TICKET.md",
                     help="with --rounds-out, once per finding: its number, your class (c or d), its ticket file")
     ap.add_argument("--sensitive", choices=("yes", "no"),
-                    help="with --rounds-out: whether the PR is sensitive (SKILL.md), which sets the limit")
+                    help="with --rounds-out: whether the PR is sensitive (SKILL.md); recorded in the comment")
     args = ap.parse_args(argv)
     try:
         return merge(args.repo, args.pr, dry_run=args.dry_run, since=args.since, merged_since=args.merged_since,
