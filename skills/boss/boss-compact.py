@@ -27,7 +27,8 @@ under BOUND, cut at a line with a pointer when the inline set is bigger.
 
 Active only for sessions registered as a boss, with a track name in the marker:
     ~/.claude/pm/.boss-sessions/<session_id>   contains <track>
-(SKILL.md session start, step 2, writes it.) Any other session: silent exit 0.
+(SKILL.md session start, step 2, writes it.) Any other session, and any
+subagent of a boss (its hook input carries `agent_id`): silent exit 0.
 """
 import json
 import sys
@@ -114,6 +115,12 @@ def main():
     try:
         payload = json.load(sys.stdin)
     except (ValueError, OSError):
+        return 0
+
+    if payload.get("agent_id"):
+        # A subagent's hook input carries the parent's session_id plus agent_id
+        # (fixtures/askuser/post-bash-in-subagent.json). The restore is the
+        # boss's own context; a subagent that compacts must not receive it.
         return 0
 
     track = track_for(payload.get("session_id") or "")

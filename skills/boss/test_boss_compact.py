@@ -230,6 +230,24 @@ class CompactRestore(unittest.TestCase):
             with self.subTest(payload=payload):
                 self.assertEqual(self.run_hook(payload), "")
 
+    def test_a_subagent_of_the_boss_gets_no_restore(self):
+        # A subagent's hook input carries the parent's session_id plus agent_id
+        # (fixtures/askuser/post-bash-in-subagent.json), so without the check it
+        # would be handed the boss's restore when it compacts.
+        self.install_shape("alpha")
+        out = self.run_hook({"session_id": SID, "hook_event_name": "SessionStart",
+                             "source": "compact", "agent_id": "a1",
+                             "agent_type": "general-purpose"})
+        self.assertEqual(out, "")
+
+    def test_the_boss_itself_still_gets_the_restore(self):
+        self.install_shape("alpha")
+        out = self.run_hook({"session_id": SID, "hook_event_name": "SessionStart",
+                             "source": "compact"})
+        self.assertNotIn("agent_id", out)
+        ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("You are the /boss of track `alpha`, just compacted.", ctx)
+
 
 if __name__ == "__main__":
     unittest.main()
